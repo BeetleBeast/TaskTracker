@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using TaskTracker.Api.Model;
 
 namespace TaskTracker.Api.Controllers;
 

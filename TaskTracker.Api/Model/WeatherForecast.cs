@@ -1,4 +1,4 @@
-namespace TaskTracker.Api;
+namespace TaskTracker.Api.Model;
 
 public class WeatherForecast
 {
