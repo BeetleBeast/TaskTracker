@@ -23,11 +23,18 @@ builder.Services.AddScoped<TaskService>();
 var app = builder.Build();
 
 // Configure the HTTP request pipeline.
+
+// This must come before Swagger. Otherwise the Swagger page is served over http while the
+// OpenAPI document it fetches is redirected to https, which the browser blocks as a
+// cross-origin request ("NetworkError when attempting to fetch resource").
+app.UseHttpsRedirection();
+
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
 
-    // Interactive page to try endpoints: http://localhost:5167/swagger
+    // Interactive page to try endpoints: https://localhost:7025/swagger
+    // (http://localhost:5167/swagger redirects there when the https profile is used)
     app.UseSwaggerUI(options =>
     {
         options.SwaggerEndpoint("/openapi/v1.json", "TaskTracker API v1");
@@ -35,10 +42,11 @@ if (app.Environment.IsDevelopment())
     });
 }
 
-app.UseHttpsRedirection();
-
 app.UseAuthorization();
 
 app.MapControllers();
 
 app.Run();
+
+// Lets the integration tests start the app (WebApplicationFactory<Program>).
+public partial class Program { }
