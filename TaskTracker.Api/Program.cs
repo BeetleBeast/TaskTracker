@@ -1,3 +1,5 @@
+using System.ComponentModel;
+using System.Reflection;
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using TaskTracker.Api.Data;
@@ -12,7 +14,18 @@ builder.Services.AddControllers()
         // Enums travel as names ("InProgress"), never as numbers.
         options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter(allowIntegerValues: false)));
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
-builder.Services.AddOpenApi();
+builder.Services.AddOpenApi(options =>
+{
+    // Show an enum's [Description] on its schema. (Descriptions placed on enum-typed properties
+    // end up on the shared enum schema too, so enums are described once, on the type.)
+    options.AddSchemaTransformer((schema, context, _) =>
+    {
+        var type = context.JsonTypeInfo.Type;
+        if (type.IsEnum && type.GetCustomAttribute<DescriptionAttribute>() is { } description)
+            schema.Description = description.Description;
+        return Task.CompletedTask;
+    });
+});
 
 builder.Services.AddDbContext<TaskDbContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("TaskTracker")));

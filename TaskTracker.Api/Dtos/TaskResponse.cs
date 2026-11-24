@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using TaskTracker.Api.Model;
 
 namespace TaskTracker.Api.Dtos
@@ -11,12 +12,12 @@ namespace TaskTracker.Api.Dtos
         int? Priority,
         IReadOnlyList<string> Tags,
         int? ParentId,
-        DateTime? DueDate,
-        DateTime? ScheduledDate,
-        string? Recurrence,
+        [property: Description("When it must be done. For a repeating task this is the current occurrence; it advances each time the task is completed.")] DateTime? DueDate,
+        [property: Description("When it's planned to be worked on. For a repeating task this advances along with dueDate.")] DateTime? ScheduledDate,
+        [property: Description("The repeat rule (an iCalendar RRULE), or null for a one-off task. If it has COUNT, the number shown is how many occurrences are left including the current one.")] string? Recurrence,
         RepeatFrom RepeatFrom,
-        int CompletionCount,
+        [property: Description("How many times this task has been completed. Repeating tasks reset after each completion, so this is their only history.")] int CompletionCount,
         DateTime CreatedAt,
         DateTime UpdatedAt,
-        DateTime? CompletedAt);
+        [property: Description("When it was last completed, or null if never.")] DateTime? CompletedAt);
 }

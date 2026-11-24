@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
 using TaskTracker.Api.Model;
 using TaskTracker.Api.Service;
@@ -15,25 +16,32 @@ namespace TaskTracker.Api.Dtos
         public const int MaxTagLength = 50;
 
         [Required, StringLength(200)]
+        [Description("What needs doing. Required, up to 200 characters.")]
         public required string Title { get; set; }
 
         [StringLength(4000)]
+        [Description("Extra detail. Optional, up to 4000 characters.")]
         public string? Description { get; set; }
 
         [Range(1, 10)]
+        [Description("How important it is, from 1 to 10. Optional.")]
         public int? Priority { get; set; }
 
         // Nullable on purpose: with nullable reference types on, a non-nullable property
         // would make MVC treat it as required.
+        [Description("Free-form labels such as home or errand. Up to 20 tags of at most 50 characters; duplicates (ignoring case) are merged. Optional.")]
         public List<string>? Tags { get; set; }
 
+        [Description("Id of an existing task to make this one a subtask of. Leave out for a top-level task. It cannot be the task itself or one of its own subtasks.")]
         public int? ParentId { get; set; }
 
+        [Description("When it must be done, e.g. 2026-12-01T00:00:00 (use 00:00:00 if only the day matters). Send no timezone offset: the value is a wall-clock time, not a moment. Optional.")]
         public DateTime? DueDate { get; set; }
+        [Description("When you plan to work on it, in the same format as dueDate. Must not be after dueDate. Optional.")]
         public DateTime? ScheduledDate { get; set; }
 
-        /// <summary>An iCalendar RRULE, e.g. FREQ=WEEKLY;BYDAY=MO</summary>
         [StringLength(500)]
+        [Description("Makes the task repeat. An iCalendar RRULE, e.g. FREQ=DAILY, FREQ=WEEKLY;BYDAY=MO (every Monday), FREQ=WEEKLY;INTERVAL=2;BYDAY=FR (every second Friday), FREQ=MONTHLY;BYMONTHDAY=1, FREQ=DAILY;INTERVAL=7. Add COUNT=10 to stop after 10 occurrences or UNTIL=20271231T000000Z to stop on a date. Must be DAILY or less frequent, and the task needs a dueDate or scheduledDate. Leave out for a one-off task.")]
         public string? Recurrence { get; set; }
 
         [EnumDataType(typeof(RepeatFrom))]

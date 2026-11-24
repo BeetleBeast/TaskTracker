@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
 using TaskTracker.Api.Model;
 
@@ -5,7 +6,6 @@ namespace TaskTracker.Api.Dtos
 {
     public class CreateTaskRequest : TaskInput
     {
-        /// <summary>Where the task starts: Backlog or ToDo (the default).</summary>
         [EnumDataType(typeof(StatusType))]
         public StatusType Status { get; set; } = StatusType.ToDo;
 
