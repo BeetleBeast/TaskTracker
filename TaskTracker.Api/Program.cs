@@ -1,10 +1,24 @@
+using System.Text.Json.Serialization;
+using Microsoft.EntityFrameworkCore;
+using TaskTracker.Api.Data;
+using TaskTracker.Api.Service;
+
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
 
-builder.Services.AddControllers();
+builder.Services.AddControllers()
+    .AddJsonOptions(options =>
+        // Enums travel as names ("InProgress"), never as numbers.
+        options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter(allowIntegerValues: false)));
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
+
+builder.Services.AddDbContext<TaskDbContext>(options =>
+    options.UseSqlServer(builder.Configuration.GetConnectionString("TaskTracker")));
+
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddScoped<TaskService>();
 
 var app = builder.Build();
 

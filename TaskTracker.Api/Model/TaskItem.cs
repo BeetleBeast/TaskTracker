@@ -12,7 +12,7 @@ namespace TaskTracker.Api.Model
 
         public string? Description { get; set; }
 
-        public required StatusType Status { get; set; } = StatusType.Planned;
+        public StatusType Status { get; set; } = StatusType.ToDo;
 
         [Range(1, 10)]
         public int? Priority { get; set; }
@@ -29,7 +29,7 @@ namespace TaskTracker.Api.Model
 
         public int CompletionCount { get; set; }
 
-        public HistorModel History { get; set; } = new HistorModel();
+        public HistoryModel History { get; set; } = new HistoryModel();
 
     }
 }

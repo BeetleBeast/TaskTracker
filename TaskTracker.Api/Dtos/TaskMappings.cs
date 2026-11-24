@@ -1,0 +1,84 @@
+using TaskTracker.Api.Model;
+
+namespace TaskTracker.Api.Dtos
+{
+    /// <summary>
+    /// Hand-written conversions between the API shapes (DTOs) and the stored entity. Every
+    /// field is copied explicitly, so adding a field to a DTO without mapping it shows up here.
+    /// </summary>
+    public static class TaskMappings
+    {
+        /// <summary>Builds a new entity from a create request. The server sets Id and history.</summary>
+        public static TaskItem ToEntity(this CreateTaskRequest request, DateTime now)
+        {
+            var task = new TaskItem
+            {
+                Id = 0, // assigned by the database
+                Title = request.Title.Trim(),
+                Status = request.Status,
+                CompletionCount = 0,
+                History = new HistoryModel { CreatedAt = now, UpdatedAt = now },
+            };
+            CopyInputFields(request, task);
+            return task;
+        }
+
+        /// <summary>
+        /// Copies an update request onto an existing entity. Id, CompletionCount and the
+        /// created/completed history are left alone; UpdatedAt is refreshed.
+        /// </summary>
+        public static void ApplyTo(this UpdateTaskRequest request, TaskItem task, DateTime now)
+        {
+            ArgumentNullException.ThrowIfNull(task);
+
+            task.Title = request.Title.Trim();
+            task.Status = request.Status;
+            CopyInputFields(request, task);
+            task.History.UpdatedAt = now;
+        }
+
+        public static TaskResponse ToResponse(this TaskItem task) => new(
+            task.Id,
+            task.Title,
+            task.Description,
+            task.Status,
+            task.Priority,
+            task.Tags,
+            task.ParentId,
+            task.DueDate,
+            task.ScheduledDate,
+            task.Recurrence,
+            task.RepeatFrom,
+            task.CompletionCount,
+            task.History.CreatedAt,
+            task.History.UpdatedAt,
+            task.History.CompletedAt);
+
+        // The fields create and update have in common (everything on TaskInput except Title,
+        // which both trim themselves above).
+        private static void CopyInputFields(TaskInput input, TaskItem task)
+        {
+            task.Description = string.IsNullOrWhiteSpace(input.Description) ? null : input.Description.Trim();
+            task.Priority = input.Priority;
+            task.Tags = CleanTags(input.Tags);
+            task.ParentId = input.ParentId;
+            task.DueDate = AsFloating(input.DueDate);
+            task.ScheduledDate = AsFloating(input.ScheduledDate);
+            task.Recurrence = string.IsNullOrWhiteSpace(input.Recurrence) ? null : input.Recurrence.Trim();
+            task.RepeatFrom = input.RepeatFrom;
+        }
+
+        // Trim, drop duplicates (ignoring case, keeping the first spelling), keep order.
+        private static List<string> CleanTags(List<string>? tags) =>
+            tags is null
+                ? []
+                : tags.Select(t => t.Trim())
+                      .Distinct(StringComparer.OrdinalIgnoreCase)
+                      .ToList();
+
+        // Task dates are "wall clock" values, not instants: "Friday 17:00" means 17:00 wherever
+        // you are. Drop any UTC/local marker so nothing converts them later.
+        private static DateTime? AsFloating(DateTime? value) =>
+            value is { } v ? DateTime.SpecifyKind(v, DateTimeKind.Unspecified) : null;
+    }
+}

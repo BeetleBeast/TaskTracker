@@ -1,0 +1,26 @@
+using System.ComponentModel.DataAnnotations;
+using TaskTracker.Api.Model;
+
+namespace TaskTracker.Api.Dtos
+{
+    /// <summary>
+    /// Replaces the editable fields of a task (PUT). Everything is sent every time, so
+    /// leaving a field out clears it.
+    /// </summary>
+    public class UpdateTaskRequest : TaskInput
+    {
+        [EnumDataType(typeof(StatusType))]
+        public required StatusType Status { get; set; }
+
+        public override IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+        {
+            foreach (var result in base.Validate(validationContext))
+                yield return result;
+
+            // Completing has side effects (recurring tasks reset), so it goes through
+            // POST /api/tasks/{id}/complete rather than a plain field edit.
+            if (Status == StatusType.Done)
+                yield return new ValidationResult("Use POST /api/tasks/{id}/complete to complete a task.", [nameof(Status)]);
+        }
+    }
+}

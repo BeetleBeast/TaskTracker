@@ -6,7 +6,7 @@
         ToDo = 1,
         InProgress = 2,
         Done = 3,
-        Cannceled = 4
+        Cancelled = 4
 
     }
 }

@@ -1,6 +1,6 @@
 ﻿namespace TaskTracker.Api.Model
 {
-    public class HistorModel
+    public class HistoryModel
     {
         public DateTime CreatedAt { get; set; }
         public DateTime UpdatedAt { get; set; }
