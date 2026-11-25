@@ -1,0 +1,30 @@
+using System.ComponentModel;
+using System.ComponentModel.DataAnnotations;
+
+namespace TaskTracker.Api.Dtos
+{
+    /// <summary>
+    /// The fields a client may set on a group. Create and update (PUT) share them, so leaving
+    /// a field out clears it (archived goes back to false).
+    /// </summary>
+    public class GroupRequest
+    {
+        [Required, StringLength(100)]
+        [Description("The group's name. Required, up to 100 characters. Must be unique among the groups under the same parent (ignoring upper/lower case).")]
+        public required string Name { get; set; }
+
+        [StringLength(500)]
+        [Description("What the group is for. Optional, up to 500 characters.")]
+        public string? Description { get; set; }
+
+        [RegularExpression("^#[0-9a-fA-F]{6}$", ErrorMessage = "Color must look like #rrggbb, e.g. #3366cc.")]
+        [Description("A display colour for a UI, written #rrggbb, e.g. #3366cc. Optional.")]
+        public string? Color { get; set; }
+
+        [Description("true hides the group from the everyday view without deleting it. Its tasks stay in it. Default false.")]
+        public bool Archived { get; set; }
+
+        [Description("Id of an existing group to nest this one inside. Leave out for a top-level group. It cannot be the group itself or one of its own subgroups.")]
+        public int? ParentId { get; set; }
+    }
+}

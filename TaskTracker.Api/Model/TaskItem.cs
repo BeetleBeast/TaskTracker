@@ -34,6 +34,10 @@ namespace TaskTracker.Api.Model
 
         public int CompletionCount { get; set; }
 
+        // The groups this task is directly in. Being in a subgroup also counts as being in the
+        // groups above it, but that is worked out when listing, not stored here.
+        public List<TaskGroup> Memberships { get; set; } = [];
+
         public HistoryModel History { get; set; } = new HistoryModel();
 
     }

@@ -23,6 +23,56 @@ namespace TaskTracker.Api.Data.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("TaskTracker.Api.Model.Group", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<bool>("Archived")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Color")
+                        .HasMaxLength(7)
+                        .HasColumnType("nvarchar(7)");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<int?>("ParentId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ParentId", "Name")
+                        .IsUnique();
+
+                    b.ToTable("Groups", (string)null);
+                });
+
+            modelBuilder.Entity("TaskTracker.Api.Model.TaskGroup", b =>
+                {
+                    b.Property<int>("TaskId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("GroupId")
+                        .HasColumnType("int");
+
+                    b.HasKey("TaskId", "GroupId");
+
+                    b.HasIndex("GroupId");
+
+                    b.ToTable("TaskGroups", (string)null);
+                });
+
             modelBuilder.Entity("TaskTracker.Api.Model.TaskItem", b =>
                 {
                     b.Property<int>("Id")
@@ -108,6 +158,29 @@ namespace TaskTracker.Api.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("TaskTracker.Api.Model.Group", b =>
+                {
+                    b.HasOne("TaskTracker.Api.Model.Group", null)
+                        .WithMany()
+                        .HasForeignKey("ParentId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("TaskTracker.Api.Model.TaskGroup", b =>
+                {
+                    b.HasOne("TaskTracker.Api.Model.Group", null)
+                        .WithMany()
+                        .HasForeignKey("GroupId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("TaskTracker.Api.Model.TaskItem", null)
+                        .WithMany("Memberships")
+                        .HasForeignKey("TaskId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("TaskTracker.Api.Model.TaskItem", b =>
                 {
                     b.HasOne("TaskTracker.Api.Model.TaskItem", null)
@@ -119,6 +192,11 @@ namespace TaskTracker.Api.Data.Migrations
                         .WithMany()
                         .HasForeignKey("ParentId")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("TaskTracker.Api.Model.TaskItem", b =>
+                {
+                    b.Navigation("Memberships");
                 });
 #pragma warning restore 612, 618
         }

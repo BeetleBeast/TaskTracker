@@ -1,6 +1,6 @@
 # TaskTracker
 
-A small task-tracking API. A task is anything someone intends to get done, so it works for code, errands or life admin alike. Tasks can nest (subtasks), carry tags, and repeat on a schedule.
+A small task-tracking API. A task is anything someone intends to get done, so it works for code, errands or life admin alike. Tasks can nest (subtasks), carry tags, belong to groups (projects or areas, which nest too), and repeat on a schedule.
 
 Built with ASP.NET Core (.NET 9), EF Core and SQL Server (SQL Express).
 
@@ -14,7 +14,7 @@ dotnet tool run dotnet-ef database update --project TaskTracker.Api
 dotnet run --project TaskTracker.Api
 ```
 
-- API: `http://localhost:5167/api/tasks`
+- API: `http://localhost:5167/api/tasks` and `http://localhost:5167/api/groups`
 - Swagger UI (Development only): `http://localhost:5167/swagger`
 - Ready-made requests: [`TaskTracker.Api/TaskTracker.Api.http`](TaskTracker.Api/TaskTracker.Api.http)
 
@@ -41,6 +41,7 @@ The unit tests need nothing else. The persistence and API tests talk to SQL Expr
 | `status` | `Backlog`, `ToDo`, `InProgress`, `Done`, `Cancelled` |
 | `priority` | Optional, 1 to 10 |
 | `tags` | Up to 20, each up to 50 characters; matched ignoring case |
+| `groupIds` | Ids of the groups the task is in, up to 20 (see "Groups"). Returned sorted, and only the groups it was put in directly. |
 | `parentId` | Makes this task a subtask of another |
 | `linkedTaskId` | Links back to an earlier task, e.g. a follow-up (see "Done is final") |
 | `dueDate` | When it must be done |
@@ -55,14 +56,15 @@ Enums are sent and returned by name (`"InProgress"`), never as numbers. Dates ar
 
 | | |
 |---|---|
-| `GET /api/tasks` | List. Returns `{ "items": [...], "total": n }`, where `total` is how many tasks match in all, ignoring `limit` and `offset`. Filters: `status` (repeatable), `tag` (repeatable: `tag=home&tag=urgent` needs both), `parentId`, `linkedTaskId`, `topLevel`, `dueFrom`, `dueTo` (whole days, inclusive), `search` (title text), `limit` (1 to 500, default 100), `offset`. Soonest due first; undated last. |
+| `GET /api/tasks` | List. Returns `{ "items": [...], "total": n }`, where `total` is how many tasks match in all, ignoring `limit` and `offset`. Filters: `status` (repeatable), `tag` (repeatable: `tag=home&tag=urgent` needs both), `groupId` (repeatable, needs all; includes subgroups, see "Groups"), `parentId`, `linkedTaskId`, `topLevel`, `dueFrom`, `dueTo` (whole days, inclusive), `search` (title text), `limit` (1 to 500, default 100), `offset`. Soonest due first; undated last. |
 | `GET /api/tasks/{id}` | One task, or 404 |
 | `POST /api/tasks` | Create (201 with a `Location` header). New tasks start as `ToDo` or `Backlog`. |
 | `PUT /api/tasks/{id}` | Replace every editable field. Anything left out is cleared. Cannot set `Done`, and a task that is already `Done` cannot be updated (409). |
-| `DELETE /api/tasks/{id}` | 204, or 409 while the task has subtasks or other tasks link to it |
+| `DELETE /api/tasks/{id}` | 204, or 409 while the task has subtasks or other tasks link to it. Its group memberships go with it. |
+| `PUT /api/tasks/{id}/groups` | Replace which groups the task is in, **Done tasks included**. Body `{ "groupIds": [1, 2] }`; an empty list clears them. Nothing else changes, not even `updatedAt`. 404 for an unknown task, 400 for an unknown group. |
 | `POST /api/tasks/{id}/complete` | Complete the task (see below), or 409 if it is already `Done` or `Cancelled`, or still has open subtasks |
 
-Invalid requests get a 400 listing each problem by field. A `parentId` must point at an existing task that is not `Done`, and cannot create a loop. A `linkedTaskId` must point at an existing task other than the task itself.
+Invalid requests get a 400 listing each problem by field. A `parentId` must point at an existing task that is not `Done`, and cannot create a loop. A `linkedTaskId` must point at an existing task other than the task itself. Every id in `groupIds` must be an existing group.
 
 ## Subtasks and finishing a parent
 
@@ -77,6 +79,36 @@ A `Done` task cannot be edited or reopened, so the record of what was finished s
 3. `GET /api/tasks?linkedTaskId=1` lists the follow-ups of task 1.
 
 The link lives on the new task and points back, so the `Done` task is never touched. A task that other tasks link to cannot be deleted until they are.
+
+## Groups
+
+A group is a project or a general direction: `TaskTracker`, `coding`, `home`. A task can be in several groups at once, and groups nest through `parentId`, so `TaskTracker` can sit inside `coding`.
+
+| Field | Notes |
+|---|---|
+| `id` | Assigned by the server |
+| `name` | Required, up to 100 characters. Unique among the groups with the same parent, ignoring case (409 otherwise); the same name is fine under different parents |
+| `description` | Optional, up to 500 characters |
+| `color` | Optional, `#rrggbb` (stored in lower case), for a UI |
+| `archived` | `false` by default. Hides a group you are done with without deleting it; its tasks stay in it |
+| `parentId` | Nests the group inside another. Must exist, cannot be the group itself or one of its own subgroups |
+| `taskCount` | Maintained by the server: tasks directly in this group (not those only in a subgroup) |
+
+| | |
+|---|---|
+| `GET /api/groups` | Every group as a flat list ordered by name (build the tree from `parentId`). `archived=false` hides archived groups, `archived=true` shows only them. |
+| `GET /api/groups/{id}` | One group, or 404 |
+| `POST /api/groups` | Create (201 with a `Location` header) |
+| `PUT /api/groups/{id}` | Replace every editable field. Anything left out is cleared (`archived` goes back to `false`). |
+| `DELETE /api/groups/{id}` | 204, or 409 while the group has subgroups or tasks. Archive it instead if you only want it out of the way. |
+
+How tasks and groups fit together:
+
+- A task is put in groups with `groupIds` on create and `PUT`, like any other field: a `PUT` that leaves it out takes the task out of all groups. Duplicates are merged and an unknown id is a 400 on `GroupIds`.
+- **Nesting counts.** A task in `TaskTracker` is also in `coding`. `GET /api/tasks?groupId=<coding>` returns tasks in `coding` or in any group below it, at any depth, and `total` counts the same tasks. `groupIds` on a task only lists where it was put, so list just the most specific group.
+- Several `groupId` values must all match: `groupId=1&groupId=2` returns tasks in both (each one counting its subgroups).
+- **Subtasks do not inherit** their parent's groups. Put each in the groups it belongs to.
+- **Done tasks can change groups.** A `Done` task cannot be edited (409), but which groups it is filed under is organisation, not the finished work, so `PUT /api/tasks/{id}/groups` works on any task and leaves `updatedAt` alone.
 
 ## Recurrence
 
