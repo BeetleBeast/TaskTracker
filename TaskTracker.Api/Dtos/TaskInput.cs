@@ -35,16 +35,20 @@ namespace TaskTracker.Api.Dtos
         [Description("Id of an existing task to make this one a subtask of. Leave out for a top-level task. It cannot be the task itself or one of its own subtasks.")]
         public int? ParentId { get; set; }
 
+        [Description("Id of an earlier task this one follows up on or relates to, e.g. a new task to redo something that was marked Done but didn't work. Done tasks can't be edited, so you link from the new task back to the old one. Optional; cannot be the task itself.")]
+        public int? LinkedTaskId { get; set; }
+
         [Description("When it must be done, e.g. 2026-12-01T00:00:00 (use 00:00:00 if only the day matters). Send no timezone offset: the value is a wall-clock time, not a moment. Optional.")]
         public DateTime? DueDate { get; set; }
         [Description("When you plan to work on it, in the same format as dueDate. Must not be after dueDate. Optional.")]
         public DateTime? ScheduledDate { get; set; }
 
         [StringLength(500)]
-        [Description("Makes the task repeat. An iCalendar RRULE, e.g. FREQ=DAILY, FREQ=WEEKLY;BYDAY=MO (every Monday), FREQ=WEEKLY;INTERVAL=2;BYDAY=FR (every second Friday), FREQ=MONTHLY;BYMONTHDAY=1, FREQ=DAILY;INTERVAL=7. Add COUNT=10 to stop after 10 occurrences or UNTIL=20271231T000000Z to stop on a date. Must be DAILY or less frequent, and the task needs a dueDate or scheduledDate. Leave out for a one-off task.")]
+        [Description("Makes the task repeat. An iCalendar RRULE, e.g. FREQ=DAILY, FREQ=WEEKLY;BYDAY=MO (every Monday), FREQ=WEEKLY;INTERVAL=2;BYDAY=FR (every second Friday), FREQ=MONTHLY;BYMONTHDAY=1, FREQ=DAILY;INTERVAL=7, FREQ=HOURLY;INTERVAL=4 (every 4 hours), FREQ=MINUTELY;INTERVAL=30. Add COUNT=10 to stop after 10 occurrences or UNTIL=20271231T000000Z to stop on a date. Can be as frequent as every minute (FREQ=MINUTELY, FREQ=HOURLY;INTERVAL=4) but not every second. The task needs a dueDate or scheduledDate. Leave out for a one-off task.")]
         public string? Recurrence { get; set; }
 
         [EnumDataType(typeof(RepeatFrom))]
+        [Description("For a repeating task: Schedule counts the next date from the calendar (every Monday stays on Mondays), Completion counts it from the moment you complete the task. Ignored for one-off tasks. Default Schedule.")]
         public RepeatFrom RepeatFrom { get; set; } = RepeatFrom.Schedule;
 
         public virtual IEnumerable<ValidationResult> Validate(ValidationContext validationContext)

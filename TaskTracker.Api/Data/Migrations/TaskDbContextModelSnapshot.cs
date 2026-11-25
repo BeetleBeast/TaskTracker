@@ -41,6 +41,9 @@ namespace TaskTracker.Api.Data.Migrations
                     b.Property<DateTime?>("DueDate")
                         .HasColumnType("datetime2");
 
+                    b.Property<int?>("LinkedTaskId")
+                        .HasColumnType("int");
+
                     b.Property<int?>("ParentId")
                         .HasColumnType("int");
 
@@ -91,6 +94,8 @@ namespace TaskTracker.Api.Data.Migrations
 
                     b.HasIndex("DueDate");
 
+                    b.HasIndex("LinkedTaskId");
+
                     b.HasIndex("ParentId");
 
                     b.HasIndex("ScheduledDate");
@@ -105,6 +110,11 @@ namespace TaskTracker.Api.Data.Migrations
 
             modelBuilder.Entity("TaskTracker.Api.Model.TaskItem", b =>
                 {
+                    b.HasOne("TaskTracker.Api.Model.TaskItem", null)
+                        .WithMany()
+                        .HasForeignKey("LinkedTaskId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("TaskTracker.Api.Model.TaskItem", null)
                         .WithMany()
                         .HasForeignKey("ParentId")

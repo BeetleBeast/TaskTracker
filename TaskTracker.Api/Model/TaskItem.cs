@@ -21,6 +21,11 @@ namespace TaskTracker.Api.Model
 
         public int? ParentId { get; set; }
 
+        // An earlier task this one follows up on or relates to (e.g. a task that was marked Done
+        // but didn't actually fix the problem). Done tasks can't be edited, so the link lives on
+        // the newer task and points back.
+        public int? LinkedTaskId { get; set; }
+
         public DateTime? DueDate { get; set; }
         public DateTime? ScheduledDate { get; set; }
 

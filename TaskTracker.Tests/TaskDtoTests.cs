@@ -85,10 +85,17 @@ public class TaskDtoTests
     [Theory]
     [InlineData("not a rule")]
     [InlineData("BYDAY=MO")]
-    [InlineData("FREQ=HOURLY")]
+    [InlineData("FREQ=SECONDLY")]
     [InlineData("FREQ=WEEKLY;COUNT=0")]
     public void Unusable_recurrence_rule_is_rejected(string rule) =>
         AssertInvalid(Create(r => { r.Recurrence = rule; r.DueDate = new DateTime(2026, 11, 30); }), nameof(TaskInput.Recurrence));
+
+    [Theory]
+    [InlineData("FREQ=MINUTELY")]
+    [InlineData("FREQ=MINUTELY;INTERVAL=30")]
+    [InlineData("FREQ=HOURLY;INTERVAL=4")]
+    public void Sub_daily_recurrence_down_to_every_minute_is_fine(string rule) =>
+        Assert.Empty(Validate(Create(r => { r.Recurrence = rule; r.DueDate = new DateTime(2026, 11, 30, 9, 0, 0); })));
 
     [Fact]
     public void Blank_recurrence_counts_as_none() =>

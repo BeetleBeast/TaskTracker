@@ -4,8 +4,12 @@
 GET {{TaskTracker.Api_HostAddress}}/api/tasks
 Accept: application/json
 
-### List with filters
-GET {{TaskTracker.Api_HostAddress}}/api/tasks?status=ToDo&status=InProgress&tag=home&dueFrom=2026-11-01&dueTo=2026-11-30
+### List with filters (repeat tag to require all of them; the response includes a total count)
+GET {{TaskTracker.Api_HostAddress}}/api/tasks?status=ToDo&status=InProgress&tag=home&tag=urgent&dueFrom=2026-11-01&dueTo=2026-11-30
+Accept: application/json
+
+### Follow-ups of task 1
+GET {{TaskTracker.Api_HostAddress}}/api/tasks?linkedTaskId=1
 Accept: application/json
 
 ### Create a one-off task
@@ -51,6 +55,25 @@ Content-Type: application/json
   "parentId": 1
 }
 
+### Create a task that repeats every 4 hours
+POST {{TaskTracker.Api_HostAddress}}/api/tasks
+Content-Type: application/json
+
+{
+  "title": "Take medicine",
+  "dueDate": "2026-11-27T09:00:00",
+  "recurrence": "FREQ=HOURLY;INTERVAL=4"
+}
+
+### Follow up on a task that was marked Done but didn't work (Done tasks can't be edited)
+POST {{TaskTracker.Api_HostAddress}}/api/tasks
+Content-Type: application/json
+
+{
+  "title": "Fix the leak properly",
+  "linkedTaskId": 1
+}
+
 ### Get one task
 GET {{TaskTracker.Api_HostAddress}}/api/tasks/1
 Accept: application/json
@@ -67,8 +90,8 @@ Content-Type: application/json
   "dueDate": "2026-12-01T00:00:00"
 }
 
-### Complete a task (Done, or next occurrence if it recurs)
+### Complete a task (Done, or next occurrence if it recurs; 409 while it has open subtasks)
 POST {{TaskTracker.Api_HostAddress}}/api/tasks/1/complete
 
-### Delete (409 while it still has subtasks)
+### Delete (409 while it still has subtasks or other tasks link to it)
 DELETE {{TaskTracker.Api_HostAddress}}/api/tasks/1
