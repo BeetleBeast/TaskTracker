@@ -1,6 +1,74 @@
 @TaskTracker.Api_HostAddress = http://localhost:5167
 
-GET {{TaskTracker.Api_HostAddress}}/weatherforecast/
+### List everything (soonest due first)
+GET {{TaskTracker.Api_HostAddress}}/api/tasks
 Accept: application/json
 
-###
+### List with filters
+GET {{TaskTracker.Api_HostAddress}}/api/tasks?status=ToDo&status=InProgress&tag=home&dueFrom=2026-11-01&dueTo=2026-11-30
+Accept: application/json
+
+### Create a one-off task
+POST {{TaskTracker.Api_HostAddress}}/api/tasks
+Content-Type: application/json
+
+{
+  "title": "Book the dentist",
+  "priority": 3,
+  "tags": ["health"],
+  "dueDate": "2026-12-01T00:00:00"
+}
+
+### Create a recurring task: every Monday, scheduled two days earlier
+POST {{TaskTracker.Api_HostAddress}}/api/tasks
+Content-Type: application/json
+
+{
+  "title": "Weekly review",
+  "dueDate": "2026-11-30T09:00:00",
+  "scheduledDate": "2026-11-28T09:00:00",
+  "recurrence": "FREQ=WEEKLY;BYDAY=MO",
+  "repeatFrom": "Schedule"
+}
+
+### Create a recurring task counted from when it was last done: every 7 days after completion
+POST {{TaskTracker.Api_HostAddress}}/api/tasks
+Content-Type: application/json
+
+{
+  "title": "Water the plants",
+  "dueDate": "2026-11-27T00:00:00",
+  "recurrence": "FREQ=DAILY;INTERVAL=7",
+  "repeatFrom": "Completion"
+}
+
+### Create a subtask (use a real parent id)
+POST {{TaskTracker.Api_HostAddress}}/api/tasks
+Content-Type: application/json
+
+{
+  "title": "Kitchen",
+  "parentId": 1
+}
+
+### Get one task
+GET {{TaskTracker.Api_HostAddress}}/api/tasks/1
+Accept: application/json
+
+### Update (PUT replaces every editable field; anything left out is cleared)
+PUT {{TaskTracker.Api_HostAddress}}/api/tasks/1
+Content-Type: application/json
+
+{
+  "title": "Book the dentist",
+  "status": "InProgress",
+  "priority": 3,
+  "tags": ["health"],
+  "dueDate": "2026-12-01T00:00:00"
+}
+
+### Complete a task (Done, or next occurrence if it recurs)
+POST {{TaskTracker.Api_HostAddress}}/api/tasks/1/complete
+
+### Delete (409 while it still has subtasks)
+DELETE {{TaskTracker.Api_HostAddress}}/api/tasks/1

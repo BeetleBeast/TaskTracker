@@ -1,0 +1,23 @@
+using System.ComponentModel;
+using TaskTracker.Api.Model;
+
+namespace TaskTracker.Api.Dtos
+{
+    /// <summary>What the API returns for a task. Flat, so clients don't see internal nesting.</summary>
+    public record TaskResponse(
+        int Id,
+        string Title,
+        string? Description,
+        StatusType Status,
+        int? Priority,
+        IReadOnlyList<string> Tags,
+        int? ParentId,
+        [property: Description("When it must be done. For a repeating task this is the current occurrence; it advances each time the task is completed.")] DateTime? DueDate,
+        [property: Description("When it's planned to be worked on. For a repeating task this advances along with dueDate.")] DateTime? ScheduledDate,
+        [property: Description("The repeat rule (an iCalendar RRULE), or null for a one-off task. If it has COUNT, the number shown is how many occurrences are left including the current one.")] string? Recurrence,
+        RepeatFrom RepeatFrom,
+        [property: Description("How many times this task has been completed. Repeating tasks reset after each completion, so this is their only history.")] int CompletionCount,
+        DateTime CreatedAt,
+        DateTime UpdatedAt,
+        [property: Description("When it was last completed, or null if never.")] DateTime? CompletedAt);
+}
