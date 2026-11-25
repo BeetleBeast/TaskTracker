@@ -40,8 +40,13 @@ public class TasksApiTests : IClassFixture<ApiFixture>
     private async Task<TaskResponse> Get(int id) =>
         (await _http.GetFromJsonAsync<TaskResponse>($"/api/tasks/{id}", Json))!;
 
-    private async Task<List<TaskResponse>> List(string query) =>
-        (await _http.GetFromJsonAsync<List<TaskResponse>>($"/api/tasks?{query}", Json))!;
+    private async Task<TaskListResponse> ListPage(string query) =>
+        (await _http.GetFromJsonAsync<TaskListResponse>($"/api/tasks?{query}", Json))!;
+
+    private async Task<List<TaskResponse>> List(string query) => (await ListPage(query)).Items.ToList();
+
+    private async Task<HttpResponseMessage> Put(int id, object body) =>
+        await _http.PutAsJsonAsync($"/api/tasks/{id}", body, Json);
 
     private async Task<TaskResponse> Complete(int id)
     {
@@ -367,21 +372,19 @@ public class TasksApiTests : IClassFixture<ApiFixture>
     {
         var parent = await Create(new { title = "Clean", dueDate = "2026-11-23T00:00:00", recurrence = "FREQ=WEEKLY;BYDAY=MO" });
         var done = await Create(new { title = "Kitchen", parentId = parent.Id });
-        var inProgress = await Create(new { title = "Bathroom", parentId = parent.Id, status = "ToDo" });
+        var alsoDone = await Create(new { title = "Bathroom", parentId = parent.Id, status = "ToDo" });
         var cancelled = await Create(new { title = "Garage", parentId = parent.Id });
         var grandchild = await Create(new { title = "Sink", parentId = done.Id });
 
-        await Complete(done.Id);
         await Complete(grandchild.Id);
-        await _http.PutAsJsonAsync($"/api/tasks/{inProgress.Id}",
-            new { title = "Bathroom", status = "InProgress", parentId = parent.Id }, Json);
-        await _http.PutAsJsonAsync($"/api/tasks/{cancelled.Id}",
-            new { title = "Garage", status = "Cancelled", parentId = parent.Id }, Json);
+        await Complete(done.Id);
+        await Complete(alsoDone.Id);
+        await Put(cancelled.Id, new { title = "Garage", status = "Cancelled", parentId = parent.Id });
 
         await Complete(parent.Id);
 
         Assert.Equal(StatusType.ToDo, (await Get(done.Id)).Status);
-        Assert.Equal(StatusType.ToDo, (await Get(inProgress.Id)).Status);
+        Assert.Equal(StatusType.ToDo, (await Get(alsoDone.Id)).Status);
         Assert.Equal(StatusType.ToDo, (await Get(grandchild.Id)).Status);
         Assert.Equal(StatusType.Cancelled, (await Get(cancelled.Id)).Status);
         Assert.Equal(_api.Clock.Now, (await Get(done.Id)).UpdatedAt);
@@ -413,5 +416,190 @@ public class TasksApiTests : IClassFixture<ApiFixture>
         var second = await Complete(created.Id);
         Assert.Equal(StatusType.Done, second.Status);
         Assert.Equal(2, second.CompletionCount);
+    }
+
+    // ---- list: total count and multiple tags ---------------------------------------
+
+    [Fact]
+    public async Task List_reports_the_total_whatever_the_page_size()
+    {
+        var tag = NewTag();
+        for (var i = 1; i <= 3; i++)
+            await Create(new { title = $"t{i}", tags = new[] { tag }, dueDate = $"2026-12-0{i}T00:00:00" });
+        await Create(new { title = "other", tags = new[] { NewTag() } });
+
+        var first = await ListPage($"tag={tag}&limit=2");
+        var last = await ListPage($"tag={tag}&limit=2&offset=2");
+        var beyond = await ListPage($"tag={tag}&limit=2&offset=10");
+
+        Assert.Equal(2, first.Items.Count);
+        Assert.Equal(3, first.Total);
+        Assert.Single(last.Items);
+        Assert.Equal(3, last.Total);
+        Assert.Empty(beyond.Items);
+        Assert.Equal(3, beyond.Total);
+    }
+
+    [Fact]
+    public async Task List_with_several_tags_requires_all_of_them()
+    {
+        var shared = NewTag();
+        var both = await Create(new { title = "both", tags = new[] { shared, "urgent" } });
+        await Create(new { title = "only shared", tags = new[] { shared } });
+        await Create(new { title = "only urgent", tags = new[] { "urgent", NewTag() } });
+
+        Assert.Equal([both.Id], (await List($"tag={shared}&tag=urgent")).Select(t => t.Id));
+        Assert.Equal([both.Id], (await List($"tag={shared.ToUpperInvariant()}&tag=URGENT")).Select(t => t.Id));
+        Assert.Equal(1, (await ListPage($"tag={shared}&tag=urgent")).Total);
+    }
+
+    // ---- completing a parent -------------------------------------------------------
+
+    [Fact]
+    public async Task A_parent_cannot_be_completed_while_a_subtask_is_open()
+    {
+        var parent = await Create(new { title = "parent" });
+        var todo = await Create(new { title = "todo", parentId = parent.Id });
+        var backlog = await Create(new { title = "backlog", parentId = parent.Id, status = "Backlog" });
+
+        var blocked = await _http.PostAsync($"/api/tasks/{parent.Id}/complete", null);
+
+        Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+        var detail = (await blocked.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("detail").GetString()!;
+        Assert.Contains(todo.Id.ToString(), detail);
+        Assert.Contains(backlog.Id.ToString(), detail);
+        var unchanged = await Get(parent.Id);
+        Assert.Equal(StatusType.ToDo, unchanged.Status);
+        Assert.Equal(0, unchanged.CompletionCount);
+    }
+
+    [Fact]
+    public async Task A_parent_can_be_completed_once_every_subtask_is_done_or_cancelled()
+    {
+        var parent = await Create(new { title = "parent" });
+        var done = await Create(new { title = "done", parentId = parent.Id });
+        var cancelled = await Create(new { title = "cancelled", parentId = parent.Id });
+        await Complete(done.Id);
+        await Put(cancelled.Id, new { title = "cancelled", status = "Cancelled", parentId = parent.Id });
+
+        var finished = await Complete(parent.Id);
+
+        Assert.Equal(StatusType.Done, finished.Status);
+    }
+
+    [Fact]
+    public async Task A_recurring_parent_is_blocked_by_open_subtasks_too()
+    {
+        var parent = await Create(new { title = "Clean", dueDate = "2026-11-23T00:00:00", recurrence = "FREQ=WEEKLY;BYDAY=MO" });
+        await Create(new { title = "Kitchen", parentId = parent.Id });
+
+        var blocked = await _http.PostAsync($"/api/tasks/{parent.Id}/complete", null);
+
+        Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+        Assert.Equal(new DateTime(2026, 11, 23), (await Get(parent.Id)).DueDate);
+    }
+
+    // ---- Done is final, links are how you follow up --------------------------------
+
+    [Fact]
+    public async Task A_done_task_cannot_be_edited_or_reopened()
+    {
+        var task = await Create(new { title = "Fix the leak", priority = 5 });
+        var done = await Complete(task.Id);
+
+        var edit = await Put(task.Id, new { title = "Fix the leak (really)", status = "ToDo" });
+        var reopen = await Put(task.Id, new { title = "Fix the leak", status = "InProgress" });
+
+        Assert.Equal(HttpStatusCode.Conflict, edit.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, reopen.StatusCode);
+        AssertSame(done, await Get(task.Id));
+    }
+
+    [Fact]
+    public async Task A_follow_up_task_can_link_back_to_a_done_task()
+    {
+        var original = await Create(new { title = "Fix the leak" });
+        await Complete(original.Id);
+        var tag = NewTag();
+
+        var followUp = await Create(new { title = "Fix the leak properly", linkedTaskId = original.Id, tags = new[] { tag } });
+
+        Assert.Equal(original.Id, followUp.LinkedTaskId);
+        Assert.Equal(original.Id, (await Get(followUp.Id)).LinkedTaskId);
+        Assert.Equal(StatusType.Done, (await Get(original.Id)).Status); // the original is untouched
+        Assert.Equal([followUp.Id], (await List($"linkedTaskId={original.Id}")).Select(t => t.Id));
+    }
+
+    [Fact]
+    public async Task A_link_can_be_changed_and_removed_on_an_open_task()
+    {
+        var a = await Create(new { title = "a" });
+        var b = await Create(new { title = "b" });
+        var task = await Create(new { title = "task", linkedTaskId = a.Id });
+
+        await Put(task.Id, new { title = "task", status = "ToDo", linkedTaskId = b.Id });
+        Assert.Equal(b.Id, (await Get(task.Id)).LinkedTaskId);
+
+        await Put(task.Id, new { title = "task", status = "ToDo" });
+        Assert.Null((await Get(task.Id)).LinkedTaskId);
+    }
+
+    [Fact]
+    public async Task A_link_must_point_at_an_existing_task_other_than_itself()
+    {
+        var missing = await _http.PostAsJsonAsync("/api/tasks", new { title = "x", linkedTaskId = 987654 }, Json);
+        Assert.Equal(HttpStatusCode.BadRequest, missing.StatusCode);
+        Assert.True(HasErrorOn(await Errors(missing), "LinkedTaskId"));
+
+        var task = await Create(new { title = "x" });
+        var self = await Put(task.Id, new { title = "x", status = "ToDo", linkedTaskId = task.Id });
+        Assert.Equal(HttpStatusCode.BadRequest, self.StatusCode);
+        Assert.True(HasErrorOn(await Errors(self), "LinkedTaskId"));
+    }
+
+    [Fact]
+    public async Task A_task_that_others_link_to_cannot_be_deleted()
+    {
+        var original = await Create(new { title = "original" });
+        var followUp = await Create(new { title = "follow-up", linkedTaskId = original.Id });
+
+        Assert.Equal(HttpStatusCode.Conflict, (await _http.DeleteAsync($"/api/tasks/{original.Id}")).StatusCode);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await _http.DeleteAsync($"/api/tasks/{followUp.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await _http.DeleteAsync($"/api/tasks/{original.Id}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_done_task_cannot_take_new_subtasks()
+    {
+        var parent = await Create(new { title = "parent" });
+        await Complete(parent.Id);
+
+        var response = await _http.PostAsJsonAsync("/api/tasks", new { title = "late addition", parentId = parent.Id }, Json);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.True(HasErrorOn(await Errors(response), "ParentId"));
+    }
+
+    // ---- sub-daily recurrence over HTTP --------------------------------------------
+
+    [Fact]
+    public async Task Every_four_hours_moves_the_due_time_on_completion()
+    {
+        var created = await Create(new { title = "Take medicine", dueDate = "2026-11-24T09:00:00", recurrence = "FREQ=HOURLY;INTERVAL=4" });
+
+        var next = await Complete(created.Id);
+
+        Assert.Equal(new DateTime(2026, 11, 24, 13, 0, 0), next.DueDate);
+        Assert.Equal(StatusType.ToDo, next.Status);
+    }
+
+    [Fact]
+    public async Task Every_second_is_rejected()
+    {
+        var response = await _http.PostAsJsonAsync("/api/tasks", new { title = "x", dueDate = "2026-11-24T09:00:00", recurrence = "FREQ=SECONDLY" }, Json);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.True(HasErrorOn(await Errors(response), "Recurrence"));
     }
 }

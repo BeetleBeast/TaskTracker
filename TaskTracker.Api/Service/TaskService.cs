@@ -12,8 +12,10 @@ namespace TaskTracker.Api.Service
     /// </summary>
     public partial class TaskService
     {
-        // Safety net so a pathological rule can't spin forever while catching up.
-        private const int MaxOccurrencesScanned = 100_000;
+        // Safety net so a pathological rule can't spin forever while catching up. Sized so an
+        // every-minute task can be left untouched for just under two years (about a second
+        // of scanning) and still be completed.
+        private const int MaxOccurrencesScanned = 1_000_000;
 
         private static readonly Regex CountPart = CountPartRegex();
 
@@ -76,11 +78,19 @@ namespace TaskTracker.Api.Service
 
         private DateTime Now() => _time.GetLocalNow().DateTime;
 
+        private static DateTime TruncateToMinute(DateTime value) => new(value.Ticks - value.Ticks % TimeSpan.TicksPerMinute, value.Kind);
+
         private static bool HasRecurrence(TaskItem task) => !string.IsNullOrWhiteSpace(task.Recurrence);
 
         private static DateTime? Anchor(TaskItem task) => task.DueDate ?? task.ScheduledDate;
 
         private sealed record Step(DateTime Date, string Recurrence);
+
+        // Rules at least DAILY compare whole days: a late task jumps to the next day that is
+        // after today. Rules that repeat within a day (HOURLY, MINUTELY) compare exact times, so
+        // a late task jumps to the next occurrence after now.
+        private static bool IsSubDaily(RecurrencePattern pattern) =>
+            pattern.Frequency is FrequencyType.Minutely or FrequencyType.Hourly;
 
         private static Step? FindNext(TaskItem task, DateTime now)
         {
@@ -95,22 +105,27 @@ namespace TaskTracker.Api.Service
             int? remaining = CountPart.Match(rule) is { Success: true } m ? int.Parse(m.Groups["n"].Value) : null;
             var evalPattern = remaining is null ? pattern : ParsePattern(CountPart.Replace(rule, "").Trim(';'));
 
-            var today = now.Date;
+            var subDaily = IsSubDaily(pattern);
             var fromCompletion = task.RepeatFrom == RepeatFrom.Completion;
             DateTime start, threshold;
             if (fromCompletion)
             {
-                // Counted from when it was actually done.
-                start = today + anchor.TimeOfDay;
-                threshold = today;
+                // Counted from when it was actually done. Sub-daily rules count from the
+                // minute it was done; longer ones keep the task's usual time of day.
+                start = subDaily ? TruncateToMinute(now) : now.Date + anchor.TimeOfDay;
+                threshold = subDaily ? start : now;
             }
             else
             {
-                // Counted from the schedule, but never land on or before today. A late task
-                // jumps to the next future occurrence instead of replaying the ones it missed.
+                // Counted from the schedule, but never land on or before now (or today, for
+                // day-level rules). A late task jumps to the next future occurrence instead of
+                // replaying the ones it missed.
                 start = anchor;
-                threshold = anchor.Date > today ? anchor.Date : today;
+                threshold = anchor > now ? anchor : now;
             }
+
+            // True when `date` is not after `limit`, at the precision the rule works in.
+            bool NotAfter(DateTime date, DateTime limit) => subDaily ? date <= limit : date.Date <= limit.Date;
 
             var evt = new CalendarEvent
             {
@@ -126,11 +141,11 @@ namespace TaskTracker.Api.Service
                     throw new InvalidOperationException($"Task recurrence '{task.Recurrence}' scanned more than {MaxOccurrencesScanned} occurrences without finding the next date.");
 
                 var date = occurrence.Period.StartTime.Value;
-                if (!fromCompletion && date.Date <= anchor.Date)
+                if (!fromCompletion && NotAfter(date, anchor))
                     continue; // the anchor itself (DTSTART) is not "after" the current occurrence
 
                 sinceAnchor++;
-                if (date.Date <= threshold) continue; // missed occurrence: consumed, but skipped
+                if (NotAfter(date, threshold)) continue; // missed occurrence: consumed, but skipped
 
                 // Completion mode always consumes exactly the one just completed.
                 var consumed = fromCompletion ? 1 : sinceAnchor;
@@ -186,8 +201,8 @@ namespace TaskTracker.Api.Service
             if (!rule.Contains("FREQ=", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException($"'{rule}' is not a valid recurrence rule.");
 
-            if (pattern.Frequency is FrequencyType.Secondly or FrequencyType.Minutely or FrequencyType.Hourly)
-                throw new InvalidOperationException($"'{rule}': tasks have day-level dates, so recurrence must be DAILY or less frequent.");
+            if (pattern.Frequency is FrequencyType.Secondly)
+                throw new InvalidOperationException($"'{rule}': the shortest repeat is every minute (FREQ=MINUTELY), so SECONDLY is not supported.");
 
             return pattern;
         }

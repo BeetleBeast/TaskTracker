@@ -39,10 +39,18 @@ namespace TaskTracker.Api.Data
                     .HasForeignKey(t => t.ParentId)
                     .OnDelete(DeleteBehavior.Restrict);
 
+                // Link to an earlier task (e.g. the Done task this one follows up on). Restrict
+                // for the same reason as above: deleting a task never silently touches others.
+                task.HasOne<TaskItem>()
+                    .WithMany()
+                    .HasForeignKey(t => t.LinkedTaskId)
+                    .OnDelete(DeleteBehavior.Restrict);
+
                 task.HasIndex(t => t.Status);
                 task.HasIndex(t => t.DueDate);
                 task.HasIndex(t => t.ScheduledDate);
                 task.HasIndex(t => t.ParentId);
+                task.HasIndex(t => t.LinkedTaskId);
             });
         }
     }

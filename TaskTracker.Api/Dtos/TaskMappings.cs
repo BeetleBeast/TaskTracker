@@ -45,6 +45,7 @@ namespace TaskTracker.Api.Dtos
             task.Priority,
             task.Tags,
             task.ParentId,
+            task.LinkedTaskId,
             task.DueDate,
             task.ScheduledDate,
             task.Recurrence,
@@ -62,6 +63,7 @@ namespace TaskTracker.Api.Dtos
             task.Priority = input.Priority;
             task.Tags = CleanTags(input.Tags);
             task.ParentId = input.ParentId;
+            task.LinkedTaskId = input.LinkedTaskId;
             task.DueDate = AsFloating(input.DueDate);
             task.ScheduledDate = AsFloating(input.ScheduledDate);
             task.Recurrence = string.IsNullOrWhiteSpace(input.Recurrence) ? null : input.Recurrence.Trim();
