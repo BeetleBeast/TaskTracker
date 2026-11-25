@@ -8,6 +8,10 @@ Accept: application/json
 GET {{TaskTracker.Api_HostAddress}}/api/tasks?status=ToDo&status=InProgress&tag=home&tag=urgent&dueFrom=2026-11-01&dueTo=2026-11-30
 Accept: application/json
 
+### Tasks in group 1 or any group nested inside it (repeat groupId to require several)
+GET {{TaskTracker.Api_HostAddress}}/api/tasks?groupId=1&groupId=2
+Accept: application/json
+
 ### Follow-ups of task 1
 GET {{TaskTracker.Api_HostAddress}}/api/tasks?linkedTaskId=1
 Accept: application/json
@@ -74,6 +78,23 @@ Content-Type: application/json
   "linkedTaskId": 1
 }
 
+### Create a task that is in two groups at once (use real group ids)
+POST {{TaskTracker.Api_HostAddress}}/api/tasks
+Content-Type: application/json
+
+{
+  "title": "TaskTracker API",
+  "groupIds": [1, 2]
+}
+
+### Change which groups a task is in. Works on Done tasks too; an empty list clears them
+PUT {{TaskTracker.Api_HostAddress}}/api/tasks/1/groups
+Content-Type: application/json
+
+{
+  "groupIds": [2]
+}
+
 ### Get one task
 GET {{TaskTracker.Api_HostAddress}}/api/tasks/1
 Accept: application/json
@@ -95,3 +116,46 @@ POST {{TaskTracker.Api_HostAddress}}/api/tasks/1/complete
 
 ### Delete (409 while it still has subtasks or other tasks link to it)
 DELETE {{TaskTracker.Api_HostAddress}}/api/tasks/1
+
+### ---- Groups ----
+
+### List groups (archived=false hides archived ones, archived=true shows only them)
+GET {{TaskTracker.Api_HostAddress}}/api/groups
+Accept: application/json
+
+### Create a top-level group
+POST {{TaskTracker.Api_HostAddress}}/api/groups
+Content-Type: application/json
+
+{
+  "name": "coding",
+  "description": "Everything to do with code",
+  "color": "#3366cc"
+}
+
+### Create a group inside another (use a real parent id). Names are unique among siblings
+POST {{TaskTracker.Api_HostAddress}}/api/groups
+Content-Type: application/json
+
+{
+  "name": "TaskTracker",
+  "parentId": 1
+}
+
+### Get one group
+GET {{TaskTracker.Api_HostAddress}}/api/groups/1
+Accept: application/json
+
+### Update a group (PUT replaces every editable field; anything left out is cleared)
+PUT {{TaskTracker.Api_HostAddress}}/api/groups/1
+Content-Type: application/json
+
+{
+  "name": "coding",
+  "description": "Everything to do with code",
+  "color": "#3366cc",
+  "archived": true
+}
+
+### Delete a group (409 while it has subgroups or tasks; archive it instead)
+DELETE {{TaskTracker.Api_HostAddress}}/api/groups/1

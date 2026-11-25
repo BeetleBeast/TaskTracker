@@ -14,6 +14,7 @@ namespace TaskTracker.Api.Dtos
     {
         public const int MaxTags = 20;
         public const int MaxTagLength = 50;
+        public const int MaxGroups = 20;
 
         [Required, StringLength(200)]
         [Description("What needs doing. Required, up to 200 characters.")]
@@ -31,6 +32,9 @@ namespace TaskTracker.Api.Dtos
         // would make MVC treat it as required.
         [Description("Free-form labels such as home or errand. Up to 20 tags of at most 50 characters; duplicates (ignoring case) are merged. Optional.")]
         public List<string>? Tags { get; set; }
+
+        [Description("Ids of existing groups this task belongs to, e.g. a project and a general direction at once. Up to 20; duplicates are merged. Optional. A task in a subgroup also counts as being in the groups above it, so list only the most specific one. Subtasks do not inherit their parent's groups.")]
+        public List<int>? GroupIds { get; set; }
 
         [Description("Id of an existing task to make this one a subtask of. Leave out for a top-level task. It cannot be the task itself or one of its own subtasks.")]
         public int? ParentId { get; set; }
@@ -73,6 +77,9 @@ namespace TaskTracker.Api.Dtos
                 if (tags.Any(t => string.IsNullOrWhiteSpace(t) || t.Trim().Length > MaxTagLength))
                     yield return new ValidationResult($"Tags must be non-empty and at most {MaxTagLength} characters.", [nameof(Tags)]);
             }
+
+            if (GroupIds is { } groupIds && groupIds.Distinct().Count() > MaxGroups)
+                yield return new ValidationResult($"A task can be in at most {MaxGroups} groups.", [nameof(GroupIds)]);
         }
     }
 }

@@ -44,6 +44,7 @@ namespace TaskTracker.Api.Dtos
             task.Status,
             task.Priority,
             task.Tags,
+            task.Memberships.Select(m => m.GroupId).Order().ToList(),
             task.ParentId,
             task.LinkedTaskId,
             task.DueDate,
@@ -62,12 +63,27 @@ namespace TaskTracker.Api.Dtos
             task.Description = string.IsNullOrWhiteSpace(input.Description) ? null : input.Description.Trim();
             task.Priority = input.Priority;
             task.Tags = CleanTags(input.Tags);
+            task.SetGroups(input.GroupIds ?? []);
             task.ParentId = input.ParentId;
             task.LinkedTaskId = input.LinkedTaskId;
             task.DueDate = AsFloating(input.DueDate);
             task.ScheduledDate = AsFloating(input.ScheduledDate);
             task.Recurrence = string.IsNullOrWhiteSpace(input.Recurrence) ? null : input.Recurrence.Trim();
             task.RepeatFrom = input.RepeatFrom;
+        }
+
+        /// <summary>
+        /// Makes the task's memberships exactly these groups: drops the others and adds the
+        /// missing ones, leaving existing rows alone so EF never sees the same key twice.
+        /// </summary>
+        public static void SetGroups(this TaskItem task, IEnumerable<int> groupIds)
+        {
+            var wanted = groupIds.ToHashSet();
+            task.Memberships.RemoveAll(m => !wanted.Contains(m.GroupId));
+
+            var present = task.Memberships.Select(m => m.GroupId).ToHashSet();
+            foreach (var id in wanted.Where(id => !present.Contains(id)).Order())
+                task.Memberships.Add(new TaskGroup { GroupId = id });
         }
 
         // Trim, drop duplicates (ignoring case, keeping the first spelling), keep order.
