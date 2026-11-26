@@ -13,29 +13,12 @@ namespace TaskTracker.Api.Repositories
         {
             IQueryable<TaskItem> query = db.Tasks.AsNoTracking();
 
-            if (filter.Statuses is { Length: > 0 } statuses)
-                query = query.Where(t => statuses.Contains(t.Status));
+            query = await FilterByStatusAndGroupsAsync(query, filter.Statuses, filter.GroupIds, ct);
 
             // Every tag given must be on the task.
             var wantedTags = (filter.Tags ?? []).Select(t => t.Trim()).Where(t => t.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase);
             foreach (var wanted in wantedTags)
                 query = query.Where(t => t.Tags.Contains(wanted));
-
-            // Every group given must match, and a group matches its own tasks and those of all its
-            // subgroups. The id/parent pairs are small, so the descendants are worked out in memory.
-            var wantedGroups = (filter.GroupIds ?? []).Distinct().ToList();
-            if (wantedGroups.Count > 0)
-            {
-                var pairs = await db.Groups.AsNoTracking()
-                    .Select(g => new GroupLink(g.Id, g.ParentId))
-                    .ToListAsync(ct);
-
-                foreach (var wanted in wantedGroups)
-                {
-                    var ids = WithDescendants(wanted, pairs).ToArray();
-                    query = query.Where(t => t.Memberships.Any(m => ids.Contains(m.GroupId)));
-                }
-            }
 
             if (filter.ParentId is { } parent)
                 query = query.Where(t => t.ParentId == parent);
@@ -99,6 +82,60 @@ namespace TaskTracker.Api.Repositories
                 .ToListAsync(ct);
 
             return new TaskPage(items, total);
+        }
+
+        // The tags are a JSON array inside the Tasks row (an NVARCHAR(MAX) column), so there is no
+        // tag table to count over. Three ways to count them:
+        //   - load every task and count in C#: simple, but drags every row across for a few numbers;
+        //   - a hand-written OPENJSON query: fast, but a second place where the tag rules live;
+        //   - let EF unpack the array (SelectMany over the primitive collection), which is the same
+        //     OPENJSON ... CROSS APPLY the `tag` filter in ListAsync already uses.
+        // This takes the third: the database does the counting, and tags are compared with the
+        // same collation as the `tag` filter, so a count here is exactly what `tag=<that tag>`
+        // would return (the filter ignores case, so "Home" and "home" are one tag).
+        // A task is counted once per tag even if its stored array repeats a spelling, so the
+        // count is the number of tasks, never the number of mentions.
+        // The tag comes back lower-cased: tasks may spell the same tag differently, and the
+        // database has no "first spelling wins", so one fixed spelling is the only stable answer.
+        public async Task<List<TagCount>> ListTagCountsAsync(StatusType[]? statuses, int[]? groupIds, CancellationToken ct = default)
+        {
+            var tasks = await FilterByStatusAndGroupsAsync(db.Tasks.AsNoTracking(), statuses, groupIds, ct);
+
+            var rows = await tasks
+                .SelectMany(t => t.Tags, (t, tag) => new { t.Id, Tag = tag.ToLower() })
+                .GroupBy(x => x.Tag)
+                .Select(g => new { Tag = g.Key, Count = g.Select(x => x.Id).Distinct().Count() })
+                .OrderByDescending(x => x.Count)
+                .ThenBy(x => x.Tag)
+                .ToListAsync(ct);
+
+            return rows.Select(r => new TagCount(r.Tag, r.Count)).ToList();
+        }
+
+        // The status and group filters shared by the task list and the tag counts, so both mean the same thing.
+        private async Task<IQueryable<TaskItem>> FilterByStatusAndGroupsAsync(
+            IQueryable<TaskItem> query, StatusType[]? statuses, int[]? groupIds, CancellationToken ct)
+        {
+            if (statuses is { Length: > 0 })
+                query = query.Where(t => statuses.Contains(t.Status));
+
+            // Every group given must match, and a group matches its own tasks and those of all its
+            // subgroups. The id/parent pairs are small, so the descendants are worked out in memory.
+            var wantedGroups = (groupIds ?? []).Distinct().ToList();
+            if (wantedGroups.Count > 0)
+            {
+                var pairs = await db.Groups.AsNoTracking()
+                    .Select(g => new GroupLink(g.Id, g.ParentId))
+                    .ToListAsync(ct);
+
+                foreach (var wanted in wantedGroups)
+                {
+                    var ids = WithDescendants(wanted, pairs).ToArray();
+                    query = query.Where(t => t.Memberships.Any(m => ids.Contains(m.GroupId)));
+                }
+            }
+
+            return query;
         }
 
         public Task<TaskItem?> GetAsync(int id, CancellationToken ct = default) =>

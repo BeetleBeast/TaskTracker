@@ -1373,6 +1373,114 @@ public class TasksApiTests : IClassFixture<ApiFixture>
         Assert.Contains(result, t => t.Id != task.Id && t.GroupIds.Count == 0);
     }
 
+    // ---- tags in use ---------------------------------------------------------------
+
+    // The fixture's database is shared by every test, so these scope themselves to a group of their own.
+    private async Task<List<TagResponse>> ListTags(string query = "") =>
+        (await _http.GetFromJsonAsync<List<TagResponse>>($"/api/tags{(query.Length > 0 ? "?" + query : "")}", Json))!;
+
+    [Fact]
+    public async Task Tags_are_listed_with_a_count_most_used_first_then_alphabetical()
+    {
+        var group = await CreateGroup(new { name = NewName() });
+        var g = new[] { group.Id };
+        await Create(new { title = "1", tags = new[] { "home", "urgent" }, groupIds = g });
+        await Create(new { title = "2", tags = new[] { "home", "errand" }, groupIds = g });
+        await Create(new { title = "3", tags = new[] { "home" }, groupIds = g });
+        await Create(new { title = "4", tags = new[] { "work" }, groupIds = g });
+        await Create(new { title = "no tags", groupIds = g });
+
+        var tags = await ListTags($"groupId={group.Id}");
+
+        Assert.Equal(
+            [("home", 3), ("errand", 1), ("urgent", 1), ("work", 1)],
+            tags.Select(t => (t.Tag, t.Count)));
+    }
+
+    [Fact]
+    public async Task Tags_that_differ_only_in_case_are_one_tag_and_come_back_lower_case()
+    {
+        var group = await CreateGroup(new { name = NewName() });
+        var g = new[] { group.Id };
+        await Create(new { title = "1", tags = new[] { "Home" }, groupIds = g });
+        await Create(new { title = "2", tags = new[] { "HOME", "Errand" }, groupIds = g });
+        await Create(new { title = "3", tags = new[] { "home", "Home" }, groupIds = g }); // merged to one when saved
+
+        var tags = await ListTags($"groupId={group.Id}");
+
+        Assert.Equal([("home", 3), ("errand", 1)], tags.Select(t => (t.Tag, t.Count)));
+        // The returned tag is usable as a filter and finds exactly the counted tasks.
+        Assert.Equal(3, (await ListPage($"tag=home&groupId={group.Id}")).Total);
+    }
+
+    [Fact]
+    public async Task Tag_counts_follow_the_status_filter()
+    {
+        var group = await CreateGroup(new { name = NewName() });
+        var g = new[] { group.Id };
+        await Create(new { title = "todo", tags = new[] { "a", "b" }, groupIds = g });
+        await Create(new { title = "backlog", tags = new[] { "a" }, groupIds = g, status = "Backlog" });
+        var done = await Create(new { title = "done", tags = new[] { "a", "c" }, groupIds = g });
+        await Complete(done.Id);
+
+        Assert.Equal([("a", 3), ("b", 1), ("c", 1)], (await ListTags($"groupId={group.Id}")).Select(t => (t.Tag, t.Count)));
+        Assert.Equal([("a", 1), ("c", 1)], (await ListTags($"groupId={group.Id}&status=Done")).Select(t => (t.Tag, t.Count)));
+        Assert.Equal([("a", 2), ("b", 1)], (await ListTags($"groupId={group.Id}&status=ToDo&status=Backlog")).Select(t => (t.Tag, t.Count)));
+        Assert.Empty(await ListTags($"groupId={group.Id}&status=Cancelled"));
+    }
+
+    [Fact]
+    public async Task Tag_counts_follow_the_group_filter_including_subgroups()
+    {
+        var coding = await CreateGroup(new { name = NewName() });
+        var tracker = await CreateGroup(new { name = NewName(), parentId = coding.Id });
+        var home = await CreateGroup(new { name = NewName() });
+        await Create(new { title = "in coding", tags = new[] { "x" }, groupIds = new[] { coding.Id } });
+        await Create(new { title = "in tracker", tags = new[] { "x", "y" }, groupIds = new[] { tracker.Id } });
+        await Create(new { title = "in both branches", tags = new[] { "x" }, groupIds = new[] { tracker.Id, home.Id } });
+        await Create(new { title = "in home", tags = new[] { "z" }, groupIds = new[] { home.Id } });
+
+        Assert.Equal([("x", 3), ("y", 1)], (await ListTags($"groupId={coding.Id}")).Select(t => (t.Tag, t.Count)));   // the "in both" task counts once
+        Assert.Equal([("x", 2), ("y", 1)], (await ListTags($"groupId={tracker.Id}")).Select(t => (t.Tag, t.Count)));
+        Assert.Equal([("x", 1)], (await ListTags($"groupId={coding.Id}&groupId={home.Id}")).Select(t => (t.Tag, t.Count))); // must be in both
+        Assert.Empty(await ListTags("groupId=987654"));
+    }
+
+    [Fact]
+    public async Task Tags_nobody_has_any_more_are_not_listed()
+    {
+        var group = await CreateGroup(new { name = NewName() });
+        var task = await Create(new { title = "t", tags = new[] { "temporary" }, groupIds = new[] { group.Id } });
+        Assert.Contains(await ListTags($"groupId={group.Id}"), t => t.Tag == "temporary");
+
+        await Put(task.Id, new { title = "t", status = "ToDo", groupIds = new[] { group.Id } }); // tags left out, so cleared
+
+        Assert.Empty(await ListTags($"groupId={group.Id}"));
+        Assert.DoesNotContain(await ListTags(), t => t.Tag == "temporary");
+    }
+
+    [Fact]
+    public async Task Tags_with_special_characters_are_counted_as_they_are()
+    {
+        var group = await CreateGroup(new { name = NewName() });
+        var g = new[] { group.Id };
+        await Create(new { title = "1", tags = new[] { "c#", "say \"hi\"", "50%", "über" }, groupIds = g });
+        await Create(new { title = "2", tags = new[] { "C#", "ÜBER" }, groupIds = g });
+
+        var tags = (await ListTags($"groupId={group.Id}")).ToDictionary(t => t.Tag, t => t.Count);
+
+        Assert.Equal(2, tags["c#"]);
+        Assert.Equal(2, tags["über"]);
+        Assert.Equal(1, tags["say \"hi\""]);
+        Assert.Equal(1, tags["50%"]);
+    }
+
+    [Fact]
+    public async Task Tags_reject_an_unknown_status()
+    {
+        Assert.Equal(HttpStatusCode.BadRequest, (await _http.GetAsync("/api/tags?status=Nope")).StatusCode);
+    }
+
     // ---- changing groups on any task, Done included --------------------------------
 
     [Fact]

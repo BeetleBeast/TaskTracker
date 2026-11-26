@@ -24,6 +24,10 @@ Accept: application/json
 GET {{TaskTracker.Api_HostAddress}}/api/tasks?sort=priority&order=desc
 Accept: application/json
 
+### Tags in use with a count (optionally only for some statuses / a group and its subgroups)
+GET {{TaskTracker.Api_HostAddress}}/api/tags?status=ToDo&status=InProgress&groupId=1
+Accept: application/json
+
 ### Follow-ups of task 1
 GET {{TaskTracker.Api_HostAddress}}/api/tasks?linkedTaskId=1
 Accept: application/json

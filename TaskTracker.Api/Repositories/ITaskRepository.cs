@@ -35,6 +35,9 @@ namespace TaskTracker.Api.Repositories
     /// <summary>One page of tasks plus how many tasks match the filter in all.</summary>
     public sealed record TaskPage(List<TaskItem> Items, int Total);
 
+    /// <summary>A tag (lower-cased) and how many tasks carry it.</summary>
+    public sealed record TagCount(string Tag, int Count);
+
     /// <summary>Just enough of a task to walk up the parent chain without loading it all.</summary>
     public sealed record ParentLink(int? ParentId, StatusType Status);
 
@@ -46,6 +49,13 @@ namespace TaskTracker.Api.Repositories
     {
         /// <summary>Filtered, sorted page of tasks (soonest due first, undated last, unless the filter says otherwise), with their group memberships. Not tracked.</summary>
         Task<TaskPage> ListAsync(TaskFilter filter, CancellationToken ct = default);
+
+        /// <summary>
+        /// Every tag in use, lower-cased (tags are matched ignoring case), with the number of tasks that have it,
+        /// most used first, then alphabetical. Only tasks with one of <paramref name="statuses"/> (any when empty) and
+        /// in all of <paramref name="groupIds"/> (subgroups included, like the task list) are counted.
+        /// </summary>
+        Task<List<TagCount>> ListTagCountsAsync(StatusType[]? statuses, int[]? groupIds, CancellationToken ct = default);
 
         /// <summary>The task with this id and its group memberships, or null. Not tracked: use for read-only work.</summary>
         Task<TaskItem?> GetAsync(int id, CancellationToken ct = default);
