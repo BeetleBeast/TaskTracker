@@ -79,6 +79,7 @@ public class TasksController(ITaskRepository tasks, TaskService service, TimePro
     [EndpointDescription("Creates a task and returns it, with its new id, in the response body, its URL in the Location header and its version in the ETag header. Only title is required. status can be ToDo (the default) or Backlog. To make a repeating task, fill in recurrence together with dueDate or scheduledDate. To make a subtask, set parentId. To follow up on an earlier task (e.g. one marked Done that didn't actually solve the problem), set linkedTaskId to its id. To file it under projects or areas, set groupIds to the ids of existing groups.")]
     [ProducesResponseType<TaskResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<TaskResponse>> Create(CreateTaskRequest request, CancellationToken ct)
     {
         if (!await ReferencesAreValidAsync(null, request, request.Status, ct))
@@ -86,7 +87,11 @@ public class TasksController(ITaskRepository tasks, TaskService service, TimePro
 
         var task = request.ToEntity(Now);
         tasks.Add(task);
-        await tasks.SaveChangesAsync(ct);
+
+        // A parent, linked task or group deleted since the check above: the same 400 it gives now.
+        if (await SaveAsync(() => tasks.SaveChangesAsync(ct), null, "Task",
+                recheck: async () => await ReferencesAreValidAsync(null, request, request.Status, ct) ? null : ValidationProblem(ModelState)) is { } failed)
+            return failed;
 
         SetETag(task.RowVersion);
         return CreatedAtAction(nameof(GetById), new { id = task.Id }, task.ToResponse());
@@ -124,7 +129,8 @@ public class TasksController(ITaskRepository tasks, TaskService service, TimePro
 
         request.ApplyTo(task, Now);
         tasks.MarkChanged(task);
-        if (await SaveAsync(() => tasks.SaveChangesAsync(ct), ifMatch, "Task") is { } failed)
+        if (await SaveAsync(() => tasks.SaveChangesAsync(ct), ifMatch, "Task",
+                recheck: async () => await ReferencesAreValidAsync(id, request, request.Status, ct) ? null : ValidationProblem(ModelState)) is { } failed)
             return failed;
 
         SetETag(task.RowVersion);
@@ -150,6 +156,24 @@ public class TasksController(ITaskRepository tasks, TaskService service, TimePro
         if (CheckIfMatch(ifMatch, task.RowVersion, "Task") is { } stale)
             return stale;
 
+        if (await DeleteBlockerAsync(id, ct) is { } blocked)
+            return blocked;
+
+        tasks.Remove(task);
+
+        // A subtask or link added since the check above: the same 409 the check gives now.
+        // Deleted by another request in the meantime: without If-Match that is simply a 404.
+        if (await SaveAsync(() => tasks.SaveChangesAsync(ct), ifMatch, "Task",
+                recheck: () => DeleteBlockerAsync(id, ct),
+                onConcurrency: async () => ifMatch is null && !await tasks.ExistsAsync(id, ct) ? NotFound() : null) is { } failed)
+            return failed;
+
+        return NoContent();
+    }
+
+    // The 409 for a task that can't be deleted yet, or null when it can.
+    private async Task<ActionResult?> DeleteBlockerAsync(int id, CancellationToken ct)
+    {
         if (await tasks.HasSubtasksAsync(id, ct))
             return Problem(
                 title: "Task has subtasks",
@@ -162,14 +186,7 @@ public class TasksController(ITaskRepository tasks, TaskService service, TimePro
                 detail: "Other tasks link back to it. Delete those tasks, or remove their link, first.",
                 statusCode: StatusCodes.Status409Conflict);
 
-        tasks.Remove(task);
-
-        // Deleted by another request in the meantime: without If-Match that is simply a 404.
-        if (await SaveAsync(() => tasks.SaveChangesAsync(ct), ifMatch, "Task",
-                onConcurrency: async () => ifMatch is null && !await tasks.ExistsAsync(id, ct) ? NotFound() : null) is { } failed)
-            return failed;
-
-        return NoContent();
+        return null;
     }
 
     // PUT /api/tasks/5/groups - replaces which groups the task is in; works on Done tasks too.
@@ -198,7 +215,10 @@ public class TasksController(ITaskRepository tasks, TaskService service, TimePro
 
         task.SetGroups(request.GroupIds);
         tasks.MarkChanged(task);
-        if (await SaveAsync(() => tasks.SaveChangesAsync(ct), ifMatch, "Task") is { } failed)
+
+        // A group deleted since the check above: the same 400 it gives now.
+        if (await SaveAsync(() => tasks.SaveChangesAsync(ct), ifMatch, "Task",
+                recheck: async () => await GroupsExistAsync(request.GroupIds, ct) ? null : ValidationProblem(ModelState)) is { } failed)
             return failed;
 
         SetETag(task.RowVersion);

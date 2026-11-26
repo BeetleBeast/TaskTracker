@@ -68,7 +68,12 @@ public class GroupsController(TaskDbContext db) : ApiControllerBase
 
         var group = request.ToEntity();
         db.Groups.Add(group);
-        await db.SaveChangesAsync(ct);
+
+        // A sibling with the same name created, or the parent deleted, since the check above
+        // (IX_Groups_ParentId_Name or the parent foreign key refuses it): the same 409 or 400 it gives now.
+        if (await SaveAsync(() => db.SaveChangesAsync(ct), null, "Group",
+                recheck: () => CheckRequestAsync(null, request, ct)) is { } failed)
+            return failed;
 
         SetETag(group.RowVersion);
         return CreatedAtAction(nameof(GetById), new { id = group.Id }, group.ToResponse(0));
@@ -102,7 +107,8 @@ public class GroupsController(TaskDbContext db) : ApiControllerBase
 
         // Always write the row, even when nothing changed, so the save checks the version read above.
         db.Entry(group).Property(g => g.Name).IsModified = true;
-        if (await SaveAsync(() => db.SaveChangesAsync(ct), ifMatch, "Group") is { } failed)
+        if (await SaveAsync(() => db.SaveChangesAsync(ct), ifMatch, "Group",
+                recheck: () => CheckRequestAsync(id, request, ct)) is { } failed)
             return failed;
 
         SetETag(group.RowVersion);
@@ -128,6 +134,24 @@ public class GroupsController(TaskDbContext db) : ApiControllerBase
         if (CheckIfMatch(ifMatch, group.RowVersion, "Group") is { } stale)
             return stale;
 
+        if (await DeleteBlockerAsync(id, ct) is { } blocked)
+            return blocked;
+
+        db.Groups.Remove(group);
+
+        // A subgroup or task added since the check above: the same 409 the check gives now.
+        // Deleted by another request in the meantime: without If-Match that is simply a 404.
+        if (await SaveAsync(() => db.SaveChangesAsync(ct), ifMatch, "Group",
+                recheck: () => DeleteBlockerAsync(id, ct),
+                onConcurrency: async () => ifMatch is null && !await db.Groups.AnyAsync(g => g.Id == id, ct) ? NotFound() : null) is { } failed)
+            return failed;
+
+        return NoContent();
+    }
+
+    // The 409 for a group that can't be deleted yet, or null when it can.
+    private async Task<ActionResult?> DeleteBlockerAsync(int id, CancellationToken ct)
+    {
         if (await db.Groups.AnyAsync(g => g.ParentId == id, ct))
             return Problem(
                 title: "Group has subgroups",
@@ -140,14 +164,7 @@ public class GroupsController(TaskDbContext db) : ApiControllerBase
                 detail: "Take its tasks out of the group first, or archive the group instead.",
                 statusCode: StatusCodes.Status409Conflict);
 
-        db.Groups.Remove(group);
-
-        // Deleted by another request in the meantime: without If-Match that is simply a 404.
-        if (await SaveAsync(() => db.SaveChangesAsync(ct), ifMatch, "Group",
-                onConcurrency: async () => ifMatch is null && !await db.Groups.AnyAsync(g => g.Id == id, ct) ? NotFound() : null) is { } failed)
-            return failed;
-
-        return NoContent();
+        return null;
     }
 
     private Task<int> CountTasksAsync(int groupId, CancellationToken ct) =>

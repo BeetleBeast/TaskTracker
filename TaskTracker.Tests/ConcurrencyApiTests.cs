@@ -297,4 +297,148 @@ public class ConcurrencyApiTests : IClassFixture<ApiFixture>
 
         Assert.Equal([HttpStatusCode.NoContent, HttpStatusCode.NotFound], responses.Select(r => r.StatusCode).Order());
     }
+
+    // ---- racing past the pre-checks into a database constraint ---------------------
+    //
+    // Each request passes its own checks (the name is free, the parent exists, nothing is in the
+    // group), then the database refuses whichever writes second. That must come back as the very
+    // answer the check would have given, never a 500. Which request wins is up to SQL Server, so the
+    // tests accept either outcome but check it is a consistent one, and run a few rounds.
+
+    private const int Rounds = 3;
+
+    private static async Task AssertValidationErrorOn(HttpResponseMessage response, string field)
+    {
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var errors = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors");
+        Assert.Contains(errors.EnumerateObject(), p => string.Equals(p.Name, field, StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task Two_groups_created_with_the_same_sibling_name_at_once_give_one_201_and_one_409()
+    {
+        var parent = await CreateGroup(new { name = NewName() });
+
+        for (var round = 0; round < Rounds; round++)
+        {
+            var name = NewName();
+            var responses = await Race(
+                () => Send(HttpMethod.Post, "/api/groups", new { name, parentId = parent.Id }),
+                () => Send(HttpMethod.Post, "/api/groups", new { name = name.ToUpperInvariant(), parentId = parent.Id }));
+
+            Assert.Single(responses, r => r.StatusCode == HttpStatusCode.Created);
+            var loser = Assert.Single(responses, r => r.StatusCode != HttpStatusCode.Created);
+            Assert.Equal(HttpStatusCode.Conflict, loser.StatusCode);
+            Assert.Equal("Group name already used", await ProblemTitle(loser));
+
+            var groups = await _http.GetFromJsonAsync<List<GroupResponse>>("/api/groups", Json);
+            Assert.Single(groups!, g => g.ParentId == parent.Id && string.Equals(g.Name, name, StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
+    [Fact]
+    public async Task Two_groups_renamed_to_the_same_sibling_name_at_once_give_one_200_and_one_409()
+    {
+        var first = await CreateGroup(new { name = NewName() });
+        var second = await CreateGroup(new { name = NewName() });
+
+        for (var round = 0; round < Rounds; round++)
+        {
+            var name = NewName();
+            var responses = await Race(
+                () => Send(HttpMethod.Put, $"/api/groups/{first.Id}", new { name }),
+                () => Send(HttpMethod.Put, $"/api/groups/{second.Id}", new { name }));
+
+            Assert.Single(responses, r => r.StatusCode == HttpStatusCode.OK);
+            var loser = Assert.Single(responses, r => r.StatusCode != HttpStatusCode.OK);
+            Assert.Equal(HttpStatusCode.Conflict, loser.StatusCode);
+            Assert.Equal("Group name already used", await ProblemTitle(loser));
+            Assert.Single(new[] { await GetGroup(first.Id), await GetGroup(second.Id) }, g => g.Name == name);
+        }
+    }
+
+    [Theory]
+    [InlineData("parentId", "Task has subtasks")]
+    [InlineData("linkedTaskId", "Task is linked from other tasks")]
+    public async Task Deleting_a_task_while_another_task_starts_pointing_at_it_refuses_one_of_them(string field, string deleteRefusal)
+    {
+        for (var round = 0; round < Rounds; round++)
+        {
+            var target = await CreateTask(new { title = "target" });
+            var pointing = new Dictionary<string, object> { ["title"] = "pointing", [field] = target.Id };
+
+            var responses = await Race(
+                () => Send(HttpMethod.Delete, $"/api/tasks/{target.Id}"),
+                () => Send(HttpMethod.Post, "/api/tasks", pointing));
+            var (delete, create) = (responses[0], responses[1]);
+
+            if (delete.StatusCode == HttpStatusCode.NoContent)
+            {
+                // The delete won: creating then fails exactly as it would for a task that is gone.
+                await AssertValidationErrorOn(create, field);
+                Assert.Equal(HttpStatusCode.NotFound, (await _http.GetAsync($"/api/tasks/{target.Id}")).StatusCode);
+            }
+            else
+            {
+                // The create won: the delete is refused exactly as it would be now.
+                Assert.Equal(HttpStatusCode.Conflict, delete.StatusCode);
+                Assert.Equal(deleteRefusal, await ProblemTitle(delete));
+                Assert.Equal(HttpStatusCode.Created, create.StatusCode);
+                Assert.Equal(target.Id, (await GetTask(target.Id)).Id);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Deleting_a_group_while_a_subgroup_is_added_refuses_one_of_them()
+    {
+        for (var round = 0; round < Rounds; round++)
+        {
+            var parent = await CreateGroup(new { name = NewName() });
+
+            var responses = await Race(
+                () => Send(HttpMethod.Delete, $"/api/groups/{parent.Id}"),
+                () => Send(HttpMethod.Post, "/api/groups", new { name = NewName(), parentId = parent.Id }));
+            var (delete, create) = (responses[0], responses[1]);
+
+            if (delete.StatusCode == HttpStatusCode.NoContent)
+            {
+                await AssertValidationErrorOn(create, "ParentId");
+            }
+            else
+            {
+                Assert.Equal(HttpStatusCode.Conflict, delete.StatusCode);
+                Assert.Equal("Group has subgroups", await ProblemTitle(delete));
+                Assert.Equal(HttpStatusCode.Created, create.StatusCode);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Deleting_a_group_while_a_task_is_put_in_it_refuses_one_of_them()
+    {
+        var task = await CreateTask(new { title = "filed" });
+
+        for (var round = 0; round < Rounds; round++)
+        {
+            var group = await CreateGroup(new { name = NewName() });
+
+            var responses = await Race(
+                () => Send(HttpMethod.Delete, $"/api/groups/{group.Id}"),
+                () => Send(HttpMethod.Put, $"/api/tasks/{task.Id}/groups", new { groupIds = new[] { group.Id } }));
+            var (delete, setGroups) = (responses[0], responses[1]);
+
+            if (delete.StatusCode == HttpStatusCode.NoContent)
+            {
+                await AssertValidationErrorOn(setGroups, "GroupIds");
+            }
+            else
+            {
+                Assert.Equal(HttpStatusCode.Conflict, delete.StatusCode);
+                Assert.Equal("Group has tasks", await ProblemTitle(delete));
+                Assert.Equal(HttpStatusCode.OK, setGroups.StatusCode);
+                Assert.Equal([group.Id], (await GetTask(task.Id)).GroupIds);
+            }
+        }
+    }
 }

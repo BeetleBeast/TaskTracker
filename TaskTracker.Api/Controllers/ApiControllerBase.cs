@@ -1,11 +1,12 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using TaskTracker.Api.Data;
 using TaskTracker.Api.Http;
 
 namespace TaskTracker.Api.Controllers;
 
 /// <summary>
-/// What the task and group controllers share: ETags, If-Match and turning the failure of a
+/// What the task and group controllers share: ETags, If-Match and turning the failures of a
 /// racing save into a clear answer instead of a 500.
 /// </summary>
 /// <remarks>
@@ -31,14 +32,22 @@ public abstract class ApiControllerBase : ControllerBase
         ETags.IfMatchAllows(ifMatch, rowVersion) ? null : PreconditionFailed(what);
 
     /// <summary>
-    /// Saves. If the row changed (or went) since it was read, nothing is saved and the answer is a
-    /// 412 with If-Match or a 409 without, unless <paramref name="onConcurrency"/> returns something
-    /// else. Returns null when the save worked.
+    /// Saves, turning what a racing request can make the save fail with into a clear answer.
+    /// Returns null when the save worked; otherwise nothing was saved.
+    /// <list type="bullet">
+    /// <item>The row changed (or went) since it was read: 412 with If-Match, 409 without, unless
+    /// <paramref name="onConcurrency"/> returns something else.</item>
+    /// <item>A unique index or foreign key refused the write, or it lost a deadlock against the other
+    /// request: whatever <paramref name="recheck"/> returns. It runs the endpoint's own pre-checks again,
+    /// which now see the other request's change, so the client gets exactly what it would have got a
+    /// moment later (e.g. the 409 for a taken group name). If they still pass, a generic 409.</item>
+    /// </list>
     /// </summary>
     protected async Task<ActionResult?> SaveAsync(
         Func<Task> save,
         string? ifMatch,
         string what,
+        Func<Task<ActionResult?>>? recheck = null,
         Func<Task<ActionResult?>>? onConcurrency = null)
     {
         try
@@ -52,6 +61,16 @@ public abstract class ApiControllerBase : ControllerBase
                 return answer;
 
             return string.IsNullOrWhiteSpace(ifMatch) ? ChangedMeanwhile(what) : PreconditionFailed(what);
+        }
+        catch (Exception ex) when (DbErrors.IsConstraintConflict(ex))
+        {
+            if (recheck is not null && await recheck() is { } answer)
+                return answer;
+
+            return Problem(
+                title: "Conflicting change",
+                detail: "Another request changed related data at the same time, so nothing was saved. Retry the request.",
+                statusCode: StatusCodes.Status409Conflict);
         }
     }
 
