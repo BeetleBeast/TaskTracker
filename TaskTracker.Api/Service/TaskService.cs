@@ -1,7 +1,9 @@
-﻿using System.Text.RegularExpressions;
+﻿using System.Diagnostics;
+using System.Text.RegularExpressions;
 using Ical.Net;
 using Ical.Net.CalendarComponents;
 using Ical.Net.DataTypes;
+using Microsoft.Extensions.Options;
 using TaskTracker.Api.Model;
 
 namespace TaskTracker.Api.Service
@@ -12,20 +14,26 @@ namespace TaskTracker.Api.Service
     /// </summary>
     public partial class TaskService
     {
-        // Safety net so a pathological rule can't spin forever while catching up. Sized so an
-        // every-minute task can be left untouched for just under two years (about a second
-        // of scanning) and still be completed.
-        private const int MaxOccurrencesScanned = 1_000_000;
+        // How often the scan loop checks the clock and the cancellation token.
+        private const int ScanCheckInterval = 256;
 
         private static readonly Regex CountPart = CountPartRegex();
 
         private static readonly Regex RulePrefix = RulePrefixRegex();
 
         private readonly TimeProvider _time;
+        private readonly RecurrenceOptions _limits;
 
-        public TaskService(TimeProvider? timeProvider = null)
+        /// <param name="timeProvider">The clock; defaults to the system clock.</param>
+        /// <param name="options">
+        /// Safety limits so a pathological rule can't spin while catching up. The defaults are sized so an
+        /// every-minute task can be left untouched for just under two years (about a second of scanning) and
+        /// still be completed; see <see cref="RecurrenceOptions"/>.
+        /// </param>
+        public TaskService(TimeProvider? timeProvider = null, IOptions<RecurrenceOptions>? options = null)
         {
             _time = timeProvider ?? TimeProvider.System;
+            _limits = options?.Value ?? new RecurrenceOptions();
         }
 
         /// <summary>
@@ -33,7 +41,7 @@ namespace TaskTracker.Api.Service
         /// exhausted) becomes Done. Otherwise its dates move to the next occurrence and it
         /// goes back to ToDo. Throws, leaving the task untouched, if it can't be completed.
         /// </summary>
-        public bool Complete(TaskItem task)
+        public bool Complete(TaskItem task, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(task);
 
@@ -42,7 +50,7 @@ namespace TaskTracker.Api.Service
             var now = Now();
 
             // Work out the next step first, so an invalid rule fails before any mutation.
-            var next = HasRecurrence(task) ? FindNext(task, now) : null;
+            var next = HasRecurrence(task) ? FindNext(task, now, cancellationToken) : null;
 
             task.CompletionCount++;
             task.History.CompletedAt = now;
@@ -70,10 +78,10 @@ namespace TaskTracker.Api.Service
         /// The anchor date the task would move to if completed now, or null if it has no
         /// recurrence or the rule is exhausted. Does not modify the task.
         /// </summary>
-        public DateTime? NextOccurrence(TaskItem task)
+        public DateTime? NextOccurrence(TaskItem task, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(task);
-            return HasRecurrence(task) ? FindNext(task, Now())?.Date : null;
+            return HasRecurrence(task) ? FindNext(task, Now(), cancellationToken)?.Date : null;
         }
 
         private DateTime Now() => _time.GetLocalNow().DateTime;
@@ -92,7 +100,7 @@ namespace TaskTracker.Api.Service
         private static bool IsSubDaily(RecurrencePattern pattern) =>
             pattern.Frequency is FrequencyType.Minutely or FrequencyType.Hourly;
 
-        private static Step? FindNext(TaskItem task, DateTime now)
+        private Step? FindNext(TaskItem task, DateTime now, CancellationToken cancellationToken)
         {
             var anchor = Anchor(task) ?? throw new InvalidOperationException($"Task {task.Id} is recurring but has neither a DueDate nor a ScheduledDate.");
 
@@ -135,10 +143,19 @@ namespace TaskTracker.Api.Service
 
             var sinceAnchor = 0; // occurrences after the current one, including skipped ones
             var scanned = 0;
+            var started = Stopwatch.GetTimestamp();
             foreach (var occurrence in evt.GetOccurrences())
             {
-                if (++scanned > MaxOccurrencesScanned)
-                    throw new InvalidOperationException($"Task recurrence '{task.Recurrence}' scanned more than {MaxOccurrencesScanned} occurrences without finding the next date.");
+                if (++scanned > _limits.MaxOccurrencesScanned)
+                    throw new InvalidOperationException($"Task recurrence '{task.Recurrence}' scanned more than {_limits.MaxOccurrencesScanned} occurrences without finding the next date.");
+
+                // A request must not run unbounded: stop when the caller went away or the time budget is spent.
+                if (scanned % ScanCheckInterval == 0)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (_limits.ScanTimeBudgetMs > 0 && Stopwatch.GetElapsedTime(started).TotalMilliseconds > _limits.ScanTimeBudgetMs)
+                        throw new InvalidOperationException($"Task recurrence '{task.Recurrence}' took longer than {_limits.ScanTimeBudgetMs} ms to find the next date.");
+                }
 
                 var date = occurrence.Period.StartTime.Value;
                 if (!fromCompletion && NotAfter(date, anchor))

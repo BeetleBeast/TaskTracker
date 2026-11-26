@@ -223,7 +223,7 @@ A recurring task is **reset in place**: completing it moves its dates to the nex
 
 Other details:
 
-- Rules of a day or longer compare whole days, so a late task jumps to the next day after today. Rules shorter than a day compare exact times: a late task jumps to the next slot after now. A task left alone for just under two years on an every-minute rule can no longer be caught up and returns 409.
+- Rules of a day or longer compare whole days, so a late task jumps to the next day after today. Rules shorter than a day compare exact times: a late task jumps to the next slot after now. A task left alone for just under two years on an every-minute rule can no longer be caught up and returns 409. That cap, and a time limit per request, are configurable (see "Deployment / security").
 - The next date keeps the time of day, and `dueDate` and `scheduledDate` move together, so the gap between them stays the same.
 - `COUNT` is the number of occurrences left, including the current one. The stored rule is rewritten after each completion (`COUNT=3` becomes `COUNT=2`), and skipped occurrences use up the count too.
 - When the series runs out (`COUNT` used up or `UNTIL` passed), completing the task makes it `Done`.
@@ -261,3 +261,78 @@ If the task or group has changed since, the answer is **412 Precondition Failed*
 - **With If-Match**, the same race is a 412, as above.
 - **Completing twice at once** counts once. Of two simultaneous `complete` calls on a recurring task, one moves it to the next occurrence and bumps `completionCount`; the other gets 409 (or 412 with If-Match) and changes nothing, so the task never skips an extra occurrence. For a one-off task the second call gets 409, as a later one would (that one because the task is already Done).
 - **Racing past a check.** Some checks look at other rows: a sibling group name being free, a parent existing, a task or group having no children. Two requests can both pass the check and then collide in the database (the unique index on group names, a foreign key, or a deadlock between the two writes). The one that loses gets exactly the answer the check would have given it a moment later: 409 "Group name already used", 409 "Task has subtasks" / "Group has tasks", or the 400 for a parent or group that no longer exists. Nothing is saved.
+
+## Deployment / security
+
+Out of the box the API is meant for one person on their own machine: open to anyone who can reach it, no cross-origin access, no rate limit. Everything below is opt-in through configuration, so local development and the tests are unchanged. Settings go in `appsettings.json`/`appsettings.Production.json` or, better for anything secret, in environment variables (`Section__Key`, with a double underscore).
+
+| Setting | Default | What it does |
+|---|---|---|
+| `Auth:ApiKeys` | none (API open) | API keys accepted in the `X-Api-Key` header |
+| `Cors:AllowedOrigins` | none (no cross-origin) | Browser origins allowed to call the API |
+| `AllowedHosts` | `localhost` (`*` in Development) | Host names the server answers to |
+| `RateLimiting:Enabled` | `false` | Per-client request limit |
+| `Recurrence:MaxOccurrencesScanned` | `1000000` | Most occurrences one `complete` may scan |
+| `Recurrence:ScanTimeBudgetMs` | `10000` | Longest one `complete` may spend scanning (`0` = no limit) |
+| `Time:ZoneId` | server's local zone | Time zone that decides what "today" is |
+
+Always put the API behind HTTPS, either terminated by a reverse proxy or by Kestrel. The code lives in [`TaskTracker.Api/Hardening`](TaskTracker.Api/Hardening); `Program.cs` only calls `AddApiHardening()` and `UseApiHardening()`.
+
+### API key
+
+Set one or more keys and every request must send one:
+
+```powershell
+$env:Auth__ApiKeys = "a-long-random-key"                 # one key
+$env:Auth__ApiKeys = "current-key,next-key"              # several, comma-separated (handy to rotate keys)
+# or, in appsettings: "Auth": { "ApiKeys": [ "key-1", "key-2" ] }
+```
+
+```powershell
+curl -H "X-Api-Key: a-long-random-key" http://localhost:5167/api/tasks
+```
+
+- Generate a key with, for example, `[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))`. Keep real keys out of the repository: use environment variables, user-secrets (`dotnet user-secrets set "Auth:ApiKeys:0" "..."`) or your host's secret store. Never put one in a committed `appsettings*.json`.
+- A missing or wrong key gets `401` (`application/problem+json`). Keys are compared in constant time and held only as hashes.
+- With no key configured the API stays open and logs a warning at startup, so it is hard to expose one by accident without noticing.
+- It is an authentication handler plus a fallback authorization policy, so a new endpoint is protected by default. `/health` and `/openapi` stay reachable without a key. Swagger UI (Development only) is served without one too, and when keys are configured the OpenAPI document declares an `ApiKey` security scheme, so the **Authorize** button in Swagger UI sends the header for you.
+- An API key identifies a deployment or client, not a person. It is not per-user authentication.
+
+### CORS and hosts
+
+- `Cors:AllowedOrigins` is a list of origins such as `https://app.example.com` (`Cors__AllowedOrigins=https://app.example.com,https://admin.example.com`). Empty means no cross-origin call is allowed. `*` allows every origin and is logged as a warning. Preflight requests are answered before authentication, since a browser sends no key with them.
+- `AllowedHosts` is `localhost` in `appsettings.json` and `*` only in `appsettings.Development.json`. In production set it to the host name clients use (`AllowedHosts=api.example.com`, several separated by `;`), or requests get `400 Invalid Host`. A `*` outside Development is logged as a warning.
+
+### Rate limiting
+
+Off by default. Turn it on with a limit per client (remote IP address) and window:
+
+```
+RateLimiting__Enabled=true
+RateLimiting__PermitLimit=600        # requests per client per window (default 600)
+RateLimiting__WindowSeconds=60       # window length (default 60)
+RateLimiting__Mode=Fixed             # or Sliding
+RateLimiting__SegmentsPerWindow=6    # Sliding only
+RateLimiting__QueueLimit=0           # requests allowed to wait for the next window (default: reject at once)
+```
+
+A rejected request gets `429` as `application/problem+json` with a `Retry-After` header. The limiter runs before authentication, so guessing API keys is throttled too. Behind a reverse proxy the remote address is the proxy's unless you honour its forwarded headers: set `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` (and make sure only your proxy can reach the app), or every client shares one limit.
+
+### Recurrence limits
+
+Finding the next date of a repeating task means stepping through its occurrences, which is cheap for normal rules but expensive for an every-minute rule left alone for a long time. Two limits keep one `complete` request from running away:
+
+- `Recurrence:MaxOccurrencesScanned` (default 1,000,000, enough for the documented every-minute task left for just under two years).
+- `Recurrence:ScanTimeBudgetMs` (default 10,000), and the scan also stops when the client disconnects.
+
+A task that hits a limit gets `409` and is left untouched. On an exposed API, lower them to what you want to allow (for example `Recurrence__MaxOccurrencesScanned=50000`, about five weeks of every-minute catch-up, and `Recurrence__ScanTimeBudgetMs=2000`).
+
+### Time zone
+
+The server decides what "today" is for recurrence, overdue checks and timestamps. By default that is the machine's local zone, so a container running in UTC shifts those dates from what you expect. Pin it:
+
+```
+Time__ZoneId=Europe/Brussels
+```
+
+Either an IANA id (`Europe/Brussels`) or a Windows id (`Romance Standard Time`) works, and daylight saving follows the zone. An unknown id stops the app at startup. Slim Linux images need the `tzdata` package (and ICU, so not `InvariantGlobalization`) for zones to be found. Stored dates are still wall-clock values with no offset, so changing the zone of a database that already holds tasks reinterprets them: pick the zone once and keep it.

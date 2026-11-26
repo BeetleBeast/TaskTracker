@@ -235,7 +235,7 @@ public class TaskWorkflow(ITaskRepository tasks, TaskService service, TimeProvid
         bool finished;
         try
         {
-            finished = service.Complete(task);
+            finished = service.Complete(task, ct);
         }
         catch (InvalidOperationException ex)
         {

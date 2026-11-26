@@ -7,6 +7,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.OpenApi.Models;
 using TaskTracker.Api.Data;
 using TaskTracker.Api.Formatters;
+using TaskTracker.Api.Hardening;
 using TaskTracker.Api.Infrastructure;
 using TaskTracker.Api.Repositories;
 using TaskTracker.Api.Service;
@@ -73,7 +74,6 @@ builder.Services.AddOpenApi(options =>
 builder.Services.AddDbContext<TaskDbContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("TaskTracker")));
 
-builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<ITaskRepository, TaskRepository>();
 builder.Services.AddScoped<IGroupRepository, GroupRepository>();
 builder.Services.AddScoped<TaskService>();
@@ -83,6 +83,9 @@ builder.Services.AddScoped<GroupWorkflow>();
 // Error responses (RFC 7807) and health checks; see Infrastructure/.
 builder.Services.AddApiErrorHandling();
 builder.Services.AddApiHealthChecks();
+
+// Auth, CORS, rate limiting, recurrence limits and the TimeProvider (Time:ZoneId): see Hardening/ and README "Deployment / security".
+builder.Services.AddApiHardening();
 
 var app = builder.Build();
 
@@ -108,6 +111,8 @@ if (app.Environment.IsDevelopment())
         options.RoutePrefix = "swagger";
     });
 }
+
+app.UseApiHardening();
 
 app.UseAuthorization();
 
