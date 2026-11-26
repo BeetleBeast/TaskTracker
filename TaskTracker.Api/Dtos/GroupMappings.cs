@@ -1,3 +1,4 @@
+using TaskTracker.Api.Http;
 using TaskTracker.Api.Model;
 using TaskTracker.Api.Service;
 
@@ -33,6 +34,7 @@ namespace TaskTracker.Api.Dtos
             group.Archived,
             group.ParentId,
             counts.Direct,
-            counts.Total);
+            counts.Total,
+            ETags.Version(group.RowVersion));
     }
 }

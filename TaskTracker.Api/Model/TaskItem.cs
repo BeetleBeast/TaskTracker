@@ -40,5 +40,9 @@ namespace TaskTracker.Api.Model
 
         public HistoryModel History { get; set; } = new HistoryModel();
 
+        // SQL Server rowversion: the database changes it on every write to the row. Used as the
+        // concurrency token (a save based on an old value fails) and sent to clients as the ETag.
+        public byte[] RowVersion { get; set; } = [];
+
     }
 }

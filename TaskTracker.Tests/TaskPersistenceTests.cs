@@ -243,4 +243,50 @@ public class TaskPersistenceTests : IAsyncLifetime
             await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
         }
     }
+
+    [Fact]
+    public async Task Every_write_changes_the_row_version_and_a_write_based_on_an_old_one_fails()
+    {
+        int taskId, groupId;
+        byte[] taskVersion, groupVersion;
+        await using (var db = NewContext())
+        {
+            var group = new Group { Name = "coding" };
+            var task = new TaskItem { Id = 0, Title = "versioned" };
+            db.AddRange(group, task);
+            await db.SaveChangesAsync();
+            (taskId, groupId) = (task.Id, group.Id);
+            (taskVersion, groupVersion) = (task.RowVersion, group.RowVersion);
+
+            // The database fills it in on insert, and EF reads it back.
+            Assert.Equal(8, taskVersion.Length);
+            Assert.Equal(8, groupVersion.Length);
+        }
+
+        // Two "requests" read the same rows; the first one to save wins.
+        await using var first = NewContext();
+        await using var second = NewContext();
+        var firstTask = await first.Tasks.SingleAsync(t => t.Id == taskId);
+        var firstGroup = await first.Groups.SingleAsync(g => g.Id == groupId);
+        var secondTask = await second.Tasks.SingleAsync(t => t.Id == taskId);
+        var secondGroup = await second.Groups.SingleAsync(g => g.Id == groupId);
+
+        firstTask.CompletionCount++;
+        firstGroup.Archived = true;
+        await first.SaveChangesAsync();
+
+        Assert.NotEqual(taskVersion, firstTask.RowVersion);
+        Assert.NotEqual(groupVersion, firstGroup.RowVersion);
+
+        secondTask.CompletionCount++;
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => second.SaveChangesAsync());
+
+        second.ChangeTracker.Clear();
+        second.Groups.Remove(secondGroup);
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => second.SaveChangesAsync());
+
+        await using var check = NewContext();
+        Assert.Equal(1, (await check.Tasks.SingleAsync(t => t.Id == taskId)).CompletionCount);
+        Assert.True(await check.Groups.AnyAsync(g => g.Id == groupId));
+    }
 }

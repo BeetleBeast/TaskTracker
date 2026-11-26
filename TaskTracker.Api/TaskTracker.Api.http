@@ -130,6 +130,21 @@ Content-Type: application/json
 ### Complete a task (Done, or next occurrence if it recurs; 409 while it has open subtasks)
 POST {{TaskTracker.Api_HostAddress}}/api/tasks/1/complete
 
+### Update only if nobody changed the task since you read it (412 otherwise).
+### Put the ETag from "Get one task" (or the task's version field, in quotes) in If-Match.
+PUT {{TaskTracker.Api_HostAddress}}/api/tasks/1
+Content-Type: application/json
+If-Match: "00000000000007D1"
+
+{
+  "title": "Book the dentist",
+  "status": "InProgress"
+}
+
+### Complete only the occurrence you saw: a second click with the old ETag gets 412 instead of skipping another week
+POST {{TaskTracker.Api_HostAddress}}/api/tasks/1/complete
+If-Match: "00000000000007D1"
+
 ### Delete (409 while it still has subtasks or other tasks link to it)
 DELETE {{TaskTracker.Api_HostAddress}}/api/tasks/1
 

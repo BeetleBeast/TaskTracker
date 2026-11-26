@@ -12,7 +12,7 @@ namespace TaskTracker.Api.Controllers;
 // [Route("api/[controller]")] maps this class to /api/tasks (class name minus "Controller").
 [ApiController]
 [Route("api/[controller]")]
-public class TasksController(ITaskRepository tasks, TaskService service, TimeProvider time) : ControllerBase
+public class TasksController(ITaskRepository tasks, TaskService service, TimeProvider time) : ApiControllerBase
 {
     // Guards the parent-loop check against bad data; real trees are nowhere near this deep.
     private const int MaxNesting = 1000;
@@ -92,21 +92,25 @@ public class TasksController(ITaskRepository tasks, TaskService service, TimePro
     // GET /api/tasks/5
     [HttpGet("{id:int}")]
     [EndpointSummary("Get one task")]
-    [EndpointDescription("Returns the task with this id.")]
+    [EndpointDescription("Returns the task with this id. The ETag response header carries its current version (the version field, in double quotes): send it back as If-Match on a later change to make sure nobody changed the task in between.")]
     [ProducesResponseType<TaskResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<TaskResponse>> GetById(int id, CancellationToken ct)
     {
         var task = await tasks.GetAsync(id, ct);
-        return task is null ? NotFound() : task.ToResponse();
+        if (task is null) return NotFound();
+
+        SetETag(task.RowVersion);
+        return task.ToResponse();
     }
 
     // POST /api/tasks
     [HttpPost]
     [EndpointSummary("Create a task")]
-    [EndpointDescription("Creates a task and returns it, with its new id, in the response body and its URL in the Location header. Only title is required. status can be ToDo (the default) or Backlog. To make a repeating task, fill in recurrence together with dueDate or scheduledDate. To make a subtask, set parentId. To follow up on an earlier task (e.g. one marked Done that didn't actually solve the problem), set linkedTaskId to its id. To file it under projects or areas, set groupIds to the ids of existing groups.")]
+    [EndpointDescription("Creates a task and returns it, with its new id, in the response body, its URL in the Location header and its version in the ETag header. Only title is required. status can be ToDo (the default) or Backlog. To make a repeating task, fill in recurrence together with dueDate or scheduledDate. To make a subtask, set parentId. To follow up on an earlier task (e.g. one marked Done that didn't actually solve the problem), set linkedTaskId to its id. To file it under projects or areas, set groupIds to the ids of existing groups.")]
     [ProducesResponseType<TaskResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<TaskResponse>> Create(CreateTaskRequest request, CancellationToken ct)
     {
         if (!await ReferencesAreValidAsync(null, request, request.Status, ct))
@@ -114,23 +118,36 @@ public class TasksController(ITaskRepository tasks, TaskService service, TimePro
 
         var task = request.ToEntity(Now);
         tasks.Add(task);
-        await tasks.SaveChangesAsync(ct);
 
+        // A parent, linked task or group deleted since the check above: the same 400 it gives now.
+        if (await SaveAsync(() => tasks.SaveChangesAsync(ct), null, "Task",
+                recheck: async () => await ReferencesAreValidAsync(null, request, request.Status, ct) ? null : ValidationProblem(ModelState)) is { } failed)
+            return failed;
+
+        SetETag(task.RowVersion);
         return CreatedAtAction(nameof(GetById), new { id = task.Id }, task.ToResponse());
     }
 
     // PUT /api/tasks/5 - replaces every editable field; to complete a task use /complete instead.
     [HttpPut("{id:int}")]
     [EndpointSummary("Update a task")]
-    [EndpointDescription("Replaces every editable field with what you send, so include all the fields you want to keep: anything left out is cleared. Status is required. You can't set Done here; use the complete endpoint. Id, completion count and the created/completed times can't be changed. A task that is already Done is final: it can't be edited or reopened (409). Create a new task with linkedTaskId pointing at it instead. (Which groups it is in is the exception: change that with PUT /api/tasks/{id}/groups.) Like the other fields, groupIds replaces the task's groups, so leaving it out takes the task out of all of them.")]
+    [EndpointDescription("Replaces every editable field with what you send, so include all the fields you want to keep: anything left out is cleared. Status is required. You can't set Done here; use the complete endpoint. Id, completion count and the created/completed times can't be changed. A task that is already Done is final: it can't be edited or reopened (409). Create a new task with linkedTaskId pointing at it instead. (Which groups it is in is the exception: change that with PUT /api/tasks/{id}/groups.) Like the other fields, groupIds replaces the task's groups, so leaving it out takes the task out of all of them. Send If-Match with the ETag you read to update only if nobody has changed the task since (412 otherwise); without it, an update that races another write to the same task gets 409 and nothing is saved. The new ETag comes back in the response header.")]
     [ProducesResponseType<TaskResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
-    public async Task<ActionResult<TaskResponse>> Update(int id, UpdateTaskRequest request, CancellationToken ct)
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status412PreconditionFailed)]
+    public async Task<ActionResult<TaskResponse>> Update(
+        int id,
+        UpdateTaskRequest request,
+        [FromHeader(Name = IfMatchHeader), Description(IfMatchDescription)] string? ifMatch,
+        CancellationToken ct)
     {
         var task = await tasks.GetForUpdateAsync(id, withGroups: true, ct: ct);
         if (task is null) return NotFound();
+
+        if (CheckIfMatch(ifMatch, task.RowVersion, "Task") is { } stale)
+            return stale;
 
         if (task.Status == StatusType.Done)
             return Problem(
@@ -142,23 +159,52 @@ public class TasksController(ITaskRepository tasks, TaskService service, TimePro
             return ValidationProblem(ModelState);
 
         request.ApplyTo(task, Now);
-        await tasks.SaveChangesAsync(ct);
+        tasks.MarkChanged(task);
+        if (await SaveAsync(() => tasks.SaveChangesAsync(ct), ifMatch, "Task",
+                recheck: async () => await ReferencesAreValidAsync(id, request, request.Status, ct) ? null : ValidationProblem(ModelState)) is { } failed)
+            return failed;
 
+        SetETag(task.RowVersion);
         return task.ToResponse();
     }
 
     // DELETE /api/tasks/5 - refuses while the task still has subtasks or other tasks link to it.
     [HttpDelete("{id:int}")]
     [EndpointSummary("Delete a task")]
-    [EndpointDescription("Permanently deletes the task. Refused with 409 while it still has subtasks or while other tasks link to it: delete or move them first.")]
+    [EndpointDescription("Permanently deletes the task. Refused with 409 while it still has subtasks or while other tasks link to it: delete or move them first. Send If-Match with the ETag you read to delete only if nobody has changed the task since (412 otherwise).")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
-    public async Task<IActionResult> Delete(int id, CancellationToken ct)
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status412PreconditionFailed)]
+    public async Task<IActionResult> Delete(
+        int id,
+        [FromHeader(Name = IfMatchHeader), Description(IfMatchDescription)] string? ifMatch,
+        CancellationToken ct)
     {
         var task = await tasks.GetForUpdateAsync(id, ct: ct);
         if (task is null) return NotFound();
 
+        if (CheckIfMatch(ifMatch, task.RowVersion, "Task") is { } stale)
+            return stale;
+
+        if (await DeleteBlockerAsync(id, ct) is { } blocked)
+            return blocked;
+
+        tasks.Remove(task);
+
+        // A subtask or link added since the check above: the same 409 the check gives now.
+        // Deleted by another request in the meantime: without If-Match that is simply a 404.
+        if (await SaveAsync(() => tasks.SaveChangesAsync(ct), ifMatch, "Task",
+                recheck: () => DeleteBlockerAsync(id, ct),
+                onConcurrency: async () => ifMatch is null && !await tasks.ExistsAsync(id, ct) ? NotFound() : null) is { } failed)
+            return failed;
+
+        return NoContent();
+    }
+
+    // The 409 for a task that can't be deleted yet, or null when it can.
+    private async Task<ActionResult?> DeleteBlockerAsync(int id, CancellationToken ct)
+    {
         if (await tasks.HasSubtasksAsync(id, ct))
             return Problem(
                 title: "Task has subtasks",
@@ -171,30 +217,42 @@ public class TasksController(ITaskRepository tasks, TaskService service, TimePro
                 detail: "Other tasks link back to it. Delete those tasks, or remove their link, first.",
                 statusCode: StatusCodes.Status409Conflict);
 
-        tasks.Remove(task);
-        await tasks.SaveChangesAsync(ct);
-
-        return NoContent();
+        return null;
     }
 
     // PUT /api/tasks/5/groups - replaces which groups the task is in; works on Done tasks too.
     [HttpPut("{id:int}/groups")]
     [EndpointSummary("Set a task's groups")]
-    [EndpointDescription("Replaces the groups the task is directly in with exactly the ids you send; send an empty list to take it out of all groups. Unlike the normal update this also works on a Done task: which groups a task is filed under is how you organise it, not part of the finished work, so it stays changeable. Nothing else about the task changes, and its updatedAt time is left as it was. Returns the task. Returns 404 for an unknown task and 400 for a group that does not exist.")]
+    [EndpointDescription("Replaces the groups the task is directly in with exactly the ids you send; send an empty list to take it out of all groups. Unlike the normal update this also works on a Done task: which groups a task is filed under is how you organise it, not part of the finished work, so it stays changeable. Nothing else about the task changes, and its updatedAt time is left as it was, though its version (ETag) does move on. Returns the task. Returns 404 for an unknown task and 400 for a group that does not exist. Send If-Match with the ETag you read to change the groups only if nobody has changed the task since (412 otherwise); without it, racing another write to the same task gets 409 and nothing is saved.")]
     [ProducesResponseType<TaskResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<TaskResponse>> SetGroups(int id, SetTaskGroupsRequest request, CancellationToken ct)
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status412PreconditionFailed)]
+    public async Task<ActionResult<TaskResponse>> SetGroups(
+        int id,
+        SetTaskGroupsRequest request,
+        [FromHeader(Name = IfMatchHeader), Description(IfMatchDescription)] string? ifMatch,
+        CancellationToken ct)
     {
         var task = await tasks.GetForUpdateAsync(id, withGroups: true, ct: ct);
         if (task is null) return NotFound();
+
+        if (CheckIfMatch(ifMatch, task.RowVersion, "Task") is { } stale)
+            return stale;
 
         if (!await GroupsExistAsync(request.GroupIds, ct))
             return ValidationProblem(ModelState);
 
         task.SetGroups(request.GroupIds);
-        await tasks.SaveChangesAsync(ct);
+        tasks.MarkChanged(task);
 
+        // A group deleted since the check above: the same 400 it gives now.
+        if (await SaveAsync(() => tasks.SaveChangesAsync(ct), ifMatch, "Task",
+                recheck: async () => await GroupsExistAsync(request.GroupIds, ct) ? null : ValidationProblem(ModelState)) is { } failed)
+            return failed;
+
+        SetETag(task.RowVersion);
         return task.ToResponse();
     }
 
@@ -203,14 +261,21 @@ public class TasksController(ITaskRepository tasks, TaskService service, TimePro
     // to ToDo, and its subtasks are reset so the checklist starts over.
     [HttpPost("{id:int}/complete")]
     [EndpointSummary("Complete a task")]
-    [EndpointDescription("A normal task becomes Done. A repeating task moves to its next occurrence (its due and scheduled dates advance) and goes back to ToDo, and its subtasks are reset to ToDo, except Cancelled and Backlog ones. If a repeating task has no occurrences left (COUNT used up or UNTIL passed) it becomes Done instead. Returns the updated task. Returns 409 if the task is already Done or Cancelled, or if it still has open subtasks: every subtask must be Done or Cancelled first.")]
+    [EndpointDescription("A normal task becomes Done. A repeating task moves to its next occurrence (its due and scheduled dates advance) and goes back to ToDo, and its subtasks are reset to ToDo, except Cancelled and Backlog ones. If a repeating task has no occurrences left (COUNT used up or UNTIL passed) it becomes Done instead. Returns the updated task. Returns 409 if the task is already Done or Cancelled, or if it still has open subtasks: every subtask must be Done or Cancelled first. Two completions of the same task can never both count: if another request changes the task (or a subtask being reset) at the same moment, this one saves nothing and gets 409, or 412 if it sent If-Match. Send If-Match with the ETag you read to complete only the occurrence you saw (412 if the task has changed since).")]
     [ProducesResponseType<TaskResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
-    public async Task<ActionResult<TaskResponse>> Complete(int id, CancellationToken ct)
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status412PreconditionFailed)]
+    public async Task<ActionResult<TaskResponse>> Complete(
+        int id,
+        [FromHeader(Name = IfMatchHeader), Description(IfMatchDescription)] string? ifMatch,
+        CancellationToken ct)
     {
         var task = await tasks.GetForUpdateAsync(id, withGroups: true, ct: ct);
         if (task is null) return NotFound();
+
+        if (CheckIfMatch(ifMatch, task.RowVersion, "Task") is { } stale)
+            return stale;
 
         // A parent can't be finished while its checklist isn't. Cancelled subtasks were dropped on
         // purpose, so they don't block; Backlog, ToDo and InProgress ones do.
@@ -242,9 +307,13 @@ public class TasksController(ITaskRepository tasks, TaskService service, TimePro
         if (!finished)
             await ResetSubtasksAsync(task.Id, Now, ct);
 
-        // One save, so the task and its subtasks change together or not at all.
-        await tasks.SaveChangesAsync(ct);
+        // One save, so the task and its subtasks change together or not at all. It checks the
+        // version read above, so of two requests completing the same occurrence only the first
+        // counts: the other changes nothing (no second CompletionCount, no second date jump).
+        if (await SaveAsync(() => tasks.SaveChangesAsync(ct), ifMatch, "Task") is { } failed)
+            return failed;
 
+        SetETag(task.RowVersion);
         return task.ToResponse();
     }
 

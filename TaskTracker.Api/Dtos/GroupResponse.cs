@@ -11,5 +11,6 @@ namespace TaskTracker.Api.Dtos
         [property: Description("true if the group is archived (hidden from the everyday view, but not deleted).")] bool Archived,
         [property: Description("Id of the group this one is nested inside, or null for a top-level group.")] int? ParentId,
         [property: Description("How many tasks are directly in this group. Tasks that are only in a subgroup are not counted.")] int TaskCount,
-        [property: Description("How many tasks are in this group or in any group nested inside it, at any depth. Each task is counted once, even if it is in several of those groups. This is the number the task list returns for groupId=this group (with no other filter).")] int TotalTaskCount);
+        [property: Description("How many tasks are in this group or in any group nested inside it, at any depth. Each task is counted once, even if it is in several of those groups. This is the number the task list returns for groupId=this group (with no other filter).")] int TotalTaskCount,
+        [property: Description("The group's current version, e.g. 00000000000007D1. It changes every time the group's own fields are written (not when tasks join or leave it) and is the same value as the ETag header, without the quotes. Send it back as If-Match: \"<version>\" to make a change only if nobody has changed the group since you read it.")] string Version);
 }
