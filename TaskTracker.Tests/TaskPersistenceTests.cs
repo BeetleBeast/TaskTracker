@@ -19,7 +19,7 @@ public class TaskPersistenceTests : IAsyncLifetime
     {
         await using var db = NewContext();
         await db.Database.EnsureDeletedAsync();
-        await db.Database.EnsureCreatedAsync();
+        await TestSqlServer.CreateDatabaseAsync(db);
     }
 
     public async Task DisposeAsync()

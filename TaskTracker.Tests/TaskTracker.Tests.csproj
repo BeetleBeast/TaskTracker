@@ -19,6 +19,11 @@
     <Using Include="Xunit" />
   </ItemGroup>
 
+  <!-- The schema script the tests build their databases from. -->
+  <ItemGroup>
+    <Content Include="..\database\schema.sql" Link="schema.sql" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\TaskTracker.Api\TaskTracker.Api.csproj" />
   </ItemGroup>

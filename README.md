@@ -9,10 +9,11 @@ Built with ASP.NET Core (.NET 9), EF Core and SQL Server (SQL Express).
 You need the .NET 9 SDK and a local SQL Server (the default instance, `.`).
 
 ```powershell
-dotnet tool restore                                   # installs dotnet-ef
-dotnet tool run dotnet-ef database update --project TaskTracker.Api
+sqlcmd -S . -E -i database\schema.sql                 # once: creates the TaskTracker database and its tables
 dotnet run --project TaskTracker.Api
 ```
+
+[`database/schema.sql`](database/schema.sql) is the whole database setup in one plain SQL file. You can also open it in SSMS or Azure Data Studio and run it there.
 
 - API: `http://localhost:5167/api/tasks` and `http://localhost:5167/api/groups`
 - Swagger UI (Development only): `http://localhost:5167/swagger`
@@ -20,8 +21,7 @@ dotnet run --project TaskTracker.Api
 
 The connection string is `ConnectionStrings:TaskTracker` in `appsettings.json` (Windows authentication, database `TaskTracker`). Change it there, or override it with the environment variable `ConnectionStrings__TaskTracker`.
 
-After changing the model, add a migration with
-`dotnet tool run dotnet-ef migrations add <Name> --project TaskTracker.Api --output-dir Data/Migrations`.
+After changing the model, update `database/schema.sql` to match. The tests build their databases from that file, so one that has drifted from the model fails them.
 
 ## Tests
 
@@ -29,7 +29,7 @@ After changing the model, add a migration with
 dotnet test
 ```
 
-The unit tests need nothing else. The persistence and API tests talk to your local SQL Server (set `TASKTRACKER_SQL_SERVER` to use an instance other than the default `.`), each creating and dropping its own throwaway database (`TaskTracker_Tests`, `TaskTracker_ApiTests_<guid>`). Your `TaskTracker` database is never touched.
+The unit tests need nothing else. The persistence and API tests talk to your local SQL Server (set `TASKTRACKER_SQL_SERVER` to use an instance other than the default `.`), each creating (from `database/schema.sql`) and dropping its own throwaway database (`TaskTracker_Tests`, `TaskTracker_ApiTests_<guid>`). Your `TaskTracker` database is never touched.
 
 ## The task
 
