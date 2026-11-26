@@ -1,6 +1,6 @@
 using TaskTracker.Api.Http;
 using TaskTracker.Api.Model;
-using TaskTracker.Api.Service;
+using TaskTracker.Api.Repositories;
 
 namespace TaskTracker.Api.Dtos
 {

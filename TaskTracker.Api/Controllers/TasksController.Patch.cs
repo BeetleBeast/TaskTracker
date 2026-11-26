@@ -1,17 +1,15 @@
 using System.ComponentModel;
-using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Mvc;
 using TaskTracker.Api.Dtos;
 using TaskTracker.Api.Formatters;
-using TaskTracker.Api.Model;
 
 namespace TaskTracker.Api.Controllers;
 
-// Partial updates: PATCH /api/tasks/{id}, a JSON merge patch. It has no rules of its own: it
-// builds the full update the patch amounts to (the task's current state with the patch laid
-// over it) and runs that through the same checks and the same ApplyTo as PUT, so a partial
-// update can never reach a state a PUT couldn't. The status actions (TasksController.Status.cs)
-// go through the same path.
+// Partial updates: PATCH /api/tasks/{id}, a JSON merge patch. TaskWorkflow.PatchAsync has no rules
+// of its own: it builds the full update the patch amounts to (the task's current state with the
+// patch laid over it) and runs that through the same checks and the same ApplyTo as PUT, so a
+// partial update can never reach a state a PUT couldn't. The status actions
+// (TasksController.Status.cs) go through the same path.
 public partial class TasksController
 {
     private const string MergePatchJson = MergePatchInputFormatter.MediaType;
@@ -33,53 +31,7 @@ public partial class TasksController
         [FromHeader(Name = IfMatchHeader), Description(IfMatchDescription)] string? ifMatch,
         CancellationToken ct)
     {
-        var task = await tasks.GetForUpdateAsync(id, withGroups: true, ct: ct);
-        if (task is null) return NotFound();
-
-        if (CheckIfMatch(ifMatch, task.RowVersion, "Task") is { } stale)
-            return stale;
-
-        if (task.Status == StatusType.Done)
-            return DoneIsFinal();
-
-        var merged = task.ToUpdateRequest();
-        patch.ApplyTo(merged);
-
-        if (!await MergedUpdateIsValidAsync(id, merged, ct))
-            return ValidationProblem(ModelState);
-
-        merged.ApplyTo(task, Now);
-        tasks.MarkChanged(task);
-
-        // A parent, linked task or group deleted since the check above: the same 400 it gives now.
-        if (await SaveAsync(() => tasks.SaveChangesAsync(ct), ifMatch, "Task",
-                recheck: async () => await MergedUpdateIsValidAsync(id, merged, ct) ? null : ValidationProblem(ModelState)) is { } failed)
-            return failed;
-
-        SetETag(task.RowVersion);
-        return task.ToResponse();
+        var result = await workflow.PatchAsync(id, patch, ifMatch, ct);
+        return Respond(result);
     }
-
-    // Runs the checks a PUT body gets on a request built by the server: the attributes and
-    // IValidatableObject rules MVC would apply, then the reference checks PUT makes. Adds each
-    // problem to ModelState under its field. Returns true when the update can be applied.
-    private async Task<bool> MergedUpdateIsValidAsync(int id, UpdateTaskRequest merged, CancellationToken ct)
-    {
-        var results = new List<ValidationResult>();
-        if (!Validator.TryValidateObject(merged, new ValidationContext(merged), results, validateAllProperties: true))
-        {
-            foreach (var result in results)
-                foreach (var member in result.MemberNames.DefaultIfEmpty(string.Empty))
-                    ModelState.AddModelError(member, result.ErrorMessage ?? "Invalid value.");
-
-            return false;
-        }
-
-        return await ReferencesAreValidAsync(id, merged, merged.Status, ct);
-    }
-
-    private ObjectResult DoneIsFinal() => Problem(
-        title: "Task is Done",
-        detail: "A Done task can't be edited or reopened. To follow up on it, create a new task with linkedTaskId set to this task's id.",
-        statusCode: StatusCodes.Status409Conflict);
 }

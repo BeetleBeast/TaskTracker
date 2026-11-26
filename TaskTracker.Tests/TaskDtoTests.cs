@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using TaskTracker.Api.Dtos;
 using TaskTracker.Api.Model;
+using TaskTracker.Api.Repositories;
 using TaskTracker.Api.Service;
 
 namespace TaskTracker.Tests;

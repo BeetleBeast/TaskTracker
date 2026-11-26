@@ -10,15 +10,12 @@ namespace TaskTracker.Api.Controllers;
 
 // [ApiController] turns on API behaviour (automatic validation, clear error responses).
 // [Route("api/[controller]")] maps this class to /api/tasks (class name minus "Controller").
+// Reads go straight to the repository; every change goes through TaskWorkflow, which holds the
+// rules, and this class only turns its result into an HTTP response.
 [ApiController]
 [Route("api/[controller]")]
-public partial class TasksController(ITaskRepository tasks, TaskService service, TimeProvider time) : ApiControllerBase
+public partial class TasksController(ITaskRepository tasks, TaskWorkflow workflow, TimeProvider time) : ApiControllerBase
 {
-    // Guards the parent-loop check against bad data; real trees are nowhere near this deep.
-    private const int MaxNesting = 1000;
-
-    private DateTime Now => time.GetLocalNow().DateTime;
-
     // GET /api/tasks?status=ToDo&status=InProgress&tag=home&tag=urgent&parentId=3&topLevel=true
     //                &groupId=2&groupId=5&linkedTaskId=1&dueFrom=2026-11-01&dueTo=2026-11-30&search=plants&limit=50&offset=0
     //                &scheduledFrom=2026-11-01&scheduledTo=2026-11-07&minPriority=5&maxPriority=9&overdue=true&searchIn=Title
@@ -113,17 +110,10 @@ public partial class TasksController(ITaskRepository tasks, TaskService service,
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<TaskResponse>> Create(CreateTaskRequest request, CancellationToken ct)
     {
-        if (!await ReferencesAreValidAsync(null, request, request.Status, ct))
-            return ValidationProblem(ModelState);
+        var result = await workflow.CreateAsync(request, ct);
+        if (result.Problem is { } problem) return this.ToActionResult(problem);
 
-        var task = request.ToEntity(Now);
-        tasks.Add(task);
-
-        // A parent, linked task or group deleted since the check above: the same 400 it gives now.
-        if (await SaveAsync(() => tasks.SaveChangesAsync(ct), null, "Task",
-                recheck: async () => await ReferencesAreValidAsync(null, request, request.Status, ct) ? null : ValidationProblem(ModelState)) is { } failed)
-            return failed;
-
+        var task = result.Value!;
         SetETag(task.RowVersion);
         return CreatedAtAction(nameof(GetById), new { id = task.Id }, task.ToResponse());
     }
@@ -143,29 +133,8 @@ public partial class TasksController(ITaskRepository tasks, TaskService service,
         [FromHeader(Name = IfMatchHeader), Description(IfMatchDescription)] string? ifMatch,
         CancellationToken ct)
     {
-        var task = await tasks.GetForUpdateAsync(id, withGroups: true, ct: ct);
-        if (task is null) return NotFound();
-
-        if (CheckIfMatch(ifMatch, task.RowVersion, "Task") is { } stale)
-            return stale;
-
-        if (task.Status == StatusType.Done)
-            return Problem(
-                title: "Task is Done",
-                detail: "A Done task can't be edited or reopened. To follow up on it, create a new task with linkedTaskId set to this task's id.",
-                statusCode: StatusCodes.Status409Conflict);
-
-        if (!await ReferencesAreValidAsync(id, request, request.Status, ct))
-            return ValidationProblem(ModelState);
-
-        request.ApplyTo(task, Now);
-        tasks.MarkChanged(task);
-        if (await SaveAsync(() => tasks.SaveChangesAsync(ct), ifMatch, "Task",
-                recheck: async () => await ReferencesAreValidAsync(id, request, request.Status, ct) ? null : ValidationProblem(ModelState)) is { } failed)
-            return failed;
-
-        SetETag(task.RowVersion);
-        return task.ToResponse();
+        var result = await workflow.UpdateAsync(id, request, ifMatch, ct);
+        return Respond(result);
     }
 
     // DELETE /api/tasks/5 - refuses while the task still has subtasks or other tasks link to it.
@@ -181,43 +150,8 @@ public partial class TasksController(ITaskRepository tasks, TaskService service,
         [FromHeader(Name = IfMatchHeader), Description(IfMatchDescription)] string? ifMatch,
         CancellationToken ct)
     {
-        var task = await tasks.GetForUpdateAsync(id, ct: ct);
-        if (task is null) return NotFound();
-
-        if (CheckIfMatch(ifMatch, task.RowVersion, "Task") is { } stale)
-            return stale;
-
-        if (await DeleteBlockerAsync(id, ct) is { } blocked)
-            return blocked;
-
-        tasks.Remove(task);
-
-        // A subtask or link added since the check above: the same 409 the check gives now.
-        // Deleted by another request in the meantime: without If-Match that is simply a 404.
-        if (await SaveAsync(() => tasks.SaveChangesAsync(ct), ifMatch, "Task",
-                recheck: () => DeleteBlockerAsync(id, ct),
-                onConcurrency: async () => ifMatch is null && !await tasks.ExistsAsync(id, ct) ? NotFound() : null) is { } failed)
-            return failed;
-
-        return NoContent();
-    }
-
-    // The 409 for a task that can't be deleted yet, or null when it can.
-    private async Task<ActionResult?> DeleteBlockerAsync(int id, CancellationToken ct)
-    {
-        if (await tasks.HasSubtasksAsync(id, ct))
-            return Problem(
-                title: "Task has subtasks",
-                detail: "Delete or move its subtasks first.",
-                statusCode: StatusCodes.Status409Conflict);
-
-        if (await tasks.HasLinkedTasksAsync(id, ct))
-            return Problem(
-                title: "Task is linked from other tasks",
-                detail: "Other tasks link back to it. Delete those tasks, or remove their link, first.",
-                statusCode: StatusCodes.Status409Conflict);
-
-        return null;
+        var result = await workflow.DeleteAsync(id, ifMatch, ct);
+        return this.ToActionResult(result);
     }
 
     // PUT /api/tasks/5/groups - replaces which groups the task is in; works on Done tasks too.
@@ -235,25 +169,8 @@ public partial class TasksController(ITaskRepository tasks, TaskService service,
         [FromHeader(Name = IfMatchHeader), Description(IfMatchDescription)] string? ifMatch,
         CancellationToken ct)
     {
-        var task = await tasks.GetForUpdateAsync(id, withGroups: true, ct: ct);
-        if (task is null) return NotFound();
-
-        if (CheckIfMatch(ifMatch, task.RowVersion, "Task") is { } stale)
-            return stale;
-
-        if (!await GroupsExistAsync(request.GroupIds, ct))
-            return ValidationProblem(ModelState);
-
-        task.SetGroups(request.GroupIds);
-        tasks.MarkChanged(task);
-
-        // A group deleted since the check above: the same 400 it gives now.
-        if (await SaveAsync(() => tasks.SaveChangesAsync(ct), ifMatch, "Task",
-                recheck: async () => await GroupsExistAsync(request.GroupIds, ct) ? null : ValidationProblem(ModelState)) is { } failed)
-            return failed;
-
-        SetETag(task.RowVersion);
-        return task.ToResponse();
+        var result = await workflow.SetGroupsAsync(id, request, ifMatch, ct);
+        return Respond(result);
     }
 
     // POST /api/tasks/5/complete
@@ -271,142 +188,19 @@ public partial class TasksController(ITaskRepository tasks, TaskService service,
         [FromHeader(Name = IfMatchHeader), Description(IfMatchDescription)] string? ifMatch,
         CancellationToken ct)
     {
-        var task = await tasks.GetForUpdateAsync(id, withGroups: true, ct: ct);
-        if (task is null) return NotFound();
+        var result = await workflow.CompleteAsync(id, ifMatch, ct);
+        return Respond(result);
+    }
 
-        if (CheckIfMatch(ifMatch, task.RowVersion, "Task") is { } stale)
-            return stale;
+    private DateTime Now => time.GetLocalNow().DateTime;
 
-        // A parent can't be finished while its checklist isn't. Cancelled subtasks were dropped on
-        // purpose, so they don't block; Backlog, ToDo and InProgress ones do.
-        if (task.Status is not (StatusType.Done or StatusType.Cancelled))
-        {
-            var open = await tasks.GetOpenSubtaskIdsAsync(id, ct);
+    // The task as a response, with its version in the ETag header, or the problem as an HTTP answer.
+    private ActionResult<TaskResponse> Respond(ServiceResult<TaskItem> result)
+    {
+        if (result.Problem is { } problem) return this.ToActionResult(problem);
 
-            if (open.Count > 0)
-                return Problem(
-                    title: "Task has open subtasks",
-                    detail: $"Complete or cancel its subtasks first: {string.Join(", ", open)}.",
-                    statusCode: StatusCodes.Status409Conflict);
-        }
-
-        bool finished;
-        try
-        {
-            finished = service.Complete(task);
-        }
-        catch (InvalidOperationException ex)
-        {
-            // Already Done/Cancelled, or the stored recurrence can't be used. Nothing was changed.
-            return Problem(
-                title: "Task cannot be completed",
-                detail: ex.Message,
-                statusCode: StatusCodes.Status409Conflict);
-        }
-
-        if (!finished)
-            await ResetSubtasksAsync(task.Id, Now, ct);
-
-        // One save, so the task and its subtasks change together or not at all. It checks the
-        // version read above, so of two requests completing the same occurrence only the first
-        // counts: the other changes nothing (no second CompletionCount, no second date jump).
-        if (await SaveAsync(() => tasks.SaveChangesAsync(ct), ifMatch, "Task") is { } failed)
-            return failed;
-
+        var task = result.Value!;
         SetETag(task.RowVersion);
         return task.ToResponse();
-    }
-
-    // Checks the ParentId, LinkedTaskId and GroupIds of a create/update, adding a model error for
-    // each problem. `taskId` is null for a new task. Returns true when all are fine.
-    private async Task<bool> ReferencesAreValidAsync(int? taskId, TaskInput input, StatusType status, CancellationToken ct)
-    {
-        if (input.ParentId is { } parentId && await CheckParentAsync(taskId, parentId, status, ct) is { } parentProblem)
-            ModelState.AddModelError(nameof(TaskInput.ParentId), parentProblem);
-
-        if (input.LinkedTaskId is { } linkedId)
-        {
-            if (linkedId == taskId)
-                ModelState.AddModelError(nameof(TaskInput.LinkedTaskId), "A task cannot be linked to itself.");
-            else if (!await tasks.ExistsAsync(linkedId, ct))
-                ModelState.AddModelError(nameof(TaskInput.LinkedTaskId), $"Task {linkedId} does not exist.");
-        }
-
-        await GroupsExistAsync(input.GroupIds, ct);
-
-        return ModelState.IsValid;
-    }
-
-    // Adds a model error on GroupIds naming the groups that don't exist. Returns true when all do.
-    private async Task<bool> GroupsExistAsync(IReadOnlyCollection<int>? groupIds, CancellationToken ct)
-    {
-        var wanted = (groupIds ?? []).Distinct().ToList();
-        if (wanted.Count == 0) return true;
-
-        var found = await tasks.GetExistingGroupIdsAsync(wanted, ct);
-
-        var missing = wanted.Except(found).Order().ToList();
-        if (missing.Count == 0) return true;
-
-        ModelState.AddModelError(nameof(TaskInput.GroupIds),
-            missing.Count == 1 ? $"Group {missing[0]} does not exist." : $"Groups {string.Join(", ", missing)} do not exist.");
-        return false;
-    }
-
-    // Returns a message if `parentId` can't be the parent of `taskId` (null taskId = new task).
-    private async Task<string?> CheckParentAsync(int? taskId, int parentId, StatusType status, CancellationToken ct)
-    {
-        // Walk up from the proposed parent. Meeting the task itself on the way means a loop.
-        int? current = parentId;
-        for (var depth = 0; current is { } id; depth++)
-        {
-            if (id == taskId)
-                return id == parentId
-                    ? "A task cannot be its own parent."
-                    : "That task is one of this task's own subtasks, which would create a loop.";
-
-            if (depth > MaxNesting)
-                return "Subtasks are nested too deeply.";
-
-            var row = await tasks.GetParentLinkAsync(id, ct);
-
-            if (row is null)
-                return depth == 0 ? $"Task {parentId} does not exist." : null;
-
-            // A Done task is final, so it can't take on new open work. (A Cancelled subtask is fine.)
-            if (depth == 0 && row.Status == StatusType.Done && status != StatusType.Cancelled)
-                return $"Task {parentId} is Done, so it can't take new subtasks.";
-
-            current = row.ParentId;
-        }
-
-        return null;
-    }
-
-    // Puts Done and InProgress subtasks (at any depth) back to ToDo. Backlog and Cancelled ones
-    // stay as they are: a cancelled step shouldn't come back every week.
-    private async Task ResetSubtasksAsync(int rootId, DateTime now, CancellationToken ct)
-    {
-        var seen = new HashSet<int> { rootId };
-        var level = new List<int> { rootId };
-
-        while (level.Count > 0)
-        {
-            var parents = level;
-            var children = await tasks.GetChildrenForUpdateAsync(parents, ct);
-
-            level = [];
-            foreach (var child in children)
-            {
-                if (!seen.Add(child.Id)) continue;
-                level.Add(child.Id);
-
-                if (child.Status is StatusType.Done or StatusType.InProgress)
-                {
-                    child.Status = StatusType.ToDo;
-                    child.History.UpdatedAt = now;
-                }
-            }
-        }
     }
 }

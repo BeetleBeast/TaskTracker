@@ -57,53 +57,9 @@ public partial class TasksController
         MoveAsync(id, StatusType.ToDo, [StatusType.Cancelled, StatusType.Backlog], "reopened",
             "Only a Cancelled or Backlog task can be reopened.", ifMatch, ct);
 
-    // Sets the status of task `id` to `to` when it is currently one of `from`, as an update of that
-    // one field. Already at `to` is a no-op (so retrying is safe); any other status is a 409, as is
-    // a merged result that fails validation, since the request itself has nothing to correct.
+    // The rules (which statuses each move may start from, and that a move that would leave the task
+    // invalid is a 409) are in TaskWorkflow.MoveAsync.
     private async Task<ActionResult<TaskResponse>> MoveAsync(
-        int id, StatusType to, StatusType[] from, string done, string allowed, string? ifMatch, CancellationToken ct)
-    {
-        var task = await tasks.GetForUpdateAsync(id, withGroups: true, ct: ct);
-        if (task is null) return NotFound();
-
-        if (CheckIfMatch(ifMatch, task.RowVersion, "Task") is { } stale)
-            return stale;
-
-        if (task.Status == StatusType.Done)
-            return DoneIsFinal();
-
-        if (task.Status == to)
-        {
-            SetETag(task.RowVersion);
-            return task.ToResponse();
-        }
-
-        if (!from.Contains(task.Status))
-            return Problem(
-                title: $"Task cannot be {done}",
-                detail: $"Task {id} is {task.Status}. {allowed}",
-                statusCode: StatusCodes.Status409Conflict);
-
-        var merged = task.ToUpdateRequest();
-        merged.Status = to;
-
-        ActionResult CannotMove() => Problem(
-            title: $"Task cannot be {done}",
-            detail: string.Join(" ", ModelState.Values.SelectMany(v => v.Errors).Select(e => e.ErrorMessage)),
-            statusCode: StatusCodes.Status409Conflict);
-
-        if (!await MergedUpdateIsValidAsync(id, merged, ct))
-            return CannotMove();
-
-        merged.ApplyTo(task, Now);
-        tasks.MarkChanged(task);
-
-        // A parent or group deleted since the check above: the same 409 the check gives now.
-        if (await SaveAsync(() => tasks.SaveChangesAsync(ct), ifMatch, "Task",
-                recheck: async () => await MergedUpdateIsValidAsync(id, merged, ct) ? null : CannotMove()) is { } failed)
-            return failed;
-
-        SetETag(task.RowVersion);
-        return task.ToResponse();
-    }
+        int id, StatusType to, StatusType[] from, string done, string allowed, string? ifMatch, CancellationToken ct) =>
+        Respond(await workflow.MoveAsync(id, to, from, done, allowed, ifMatch, ct));
 }

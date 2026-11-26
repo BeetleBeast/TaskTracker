@@ -1,7 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using TaskTracker.Api.Data;
 
-namespace TaskTracker.Api.Service
+namespace TaskTracker.Api.Repositories
 {
     /// <summary>How many tasks a group has: directly in it, and in it or any group below it.</summary>
     public readonly record struct GroupTaskCount(int Direct, int Total);
