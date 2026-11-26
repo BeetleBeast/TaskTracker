@@ -63,11 +63,10 @@ builder.Services.AddOpenApi(options =>
 builder.Services.AddDbContext<TaskDbContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("TaskTracker")));
 
-builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<ITaskRepository, TaskRepository>();
 builder.Services.AddScoped<TaskService>();
 
-// Auth, CORS, rate limiting, recurrence limits and timezone: see Hardening/ and README "Deployment / security".
+// Auth, CORS, rate limiting, recurrence limits and the TimeProvider (Time:ZoneId): see Hardening/ and README "Deployment / security".
 builder.Services.AddApiHardening();
 
 var app = builder.Build();

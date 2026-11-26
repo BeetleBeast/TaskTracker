@@ -14,6 +14,7 @@ public static class HardeningExtensions
         services.AddApiKeyAuth();
         services.AddApiCors();
         services.AddApiRateLimiting();
+        services.AddApiTimeZone();
 
         services.AddOptions<RecurrenceOptions>()
             .BindConfiguration(RecurrenceOptions.Section)
@@ -37,6 +38,7 @@ public static class HardeningExtensions
         app.LogCors(log);
         app.LogAllowedHosts(log);
         app.LogRateLimiting(log);
+        app.LogTimeZone(log);
 
         // CORS first: a browser's preflight request carries no API key and must be answered before authentication.
         app.UseCors();
