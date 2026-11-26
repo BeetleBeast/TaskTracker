@@ -18,7 +18,7 @@ public sealed class TestClock(DateTime localNow) : TimeProvider
 }
 
 /// <summary>
-/// Starts the real app in memory against its own throwaway SQL Express database
+/// Starts the real app in memory against its own throwaway SQL Server database
 /// (created on first use, dropped afterwards), with a controllable clock.
 /// </summary>
 public sealed class ApiFixture : WebApplicationFactory<Program>, IAsyncLifetime
@@ -27,7 +27,7 @@ public sealed class ApiFixture : WebApplicationFactory<Program>, IAsyncLifetime
     public TestClock Clock { get; } = new(new DateTime(2026, 11, 24, 9, 0, 0));
 
     private readonly string _connectionString =
-        $@"Server=.\SQLEXPRESS;Database=TaskTracker_ApiTests_{Guid.NewGuid():N};Trusted_Connection=True;TrustServerCertificate=True";
+        TestSqlServer.ConnectionString($"TaskTracker_ApiTests_{Guid.NewGuid():N}");
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
