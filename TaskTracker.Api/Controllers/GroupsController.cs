@@ -2,17 +2,17 @@ using System.ComponentModel;
 using Microsoft.AspNetCore.Mvc;
 using TaskTracker.Api.Dtos;
 using TaskTracker.Api.Repositories;
+using TaskTracker.Api.Service;
 
 namespace TaskTracker.Api.Controllers;
 
 // [Route("api/[controller]")] maps this class to /api/groups (class name minus "Controller").
+// Reads go straight to the repository; every change goes through GroupWorkflow, which holds the
+// rules, and this class only turns its result into an HTTP response.
 [ApiController]
 [Route("api/[controller]")]
-public class GroupsController(IGroupRepository groups) : ControllerBase
+public class GroupsController(IGroupRepository groups, GroupWorkflow workflow) : ControllerBase
 {
-    // Guards the parent-loop check against bad data; real trees are nowhere near this deep.
-    private const int MaxNesting = 1000;
-
     // GET /api/groups?archived=false
     [HttpGet]
     [EndpointSummary("List groups")]
@@ -49,14 +49,11 @@ public class GroupsController(IGroupRepository groups) : ControllerBase
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<GroupResponse>> Create(GroupRequest request, CancellationToken ct)
     {
-        if (await CheckRequestAsync(null, request, ct) is { } problem)
-            return problem;
+        var result = await workflow.CreateAsync(request, ct);
+        if (result.Problem is { } problem) return this.ToActionResult(problem);
 
-        var group = request.ToEntity();
-        groups.Add(group);
-        await groups.SaveChangesAsync(ct);
-
-        return CreatedAtAction(nameof(GetById), new { id = group.Id }, group.ToResponse(0));
+        var (group, taskCount) = result.Value!;
+        return CreatedAtAction(nameof(GetById), new { id = group.Id }, group.ToResponse(taskCount));
     }
 
     // PUT /api/groups/5 - replaces every editable field.
@@ -69,16 +66,8 @@ public class GroupsController(IGroupRepository groups) : ControllerBase
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<GroupResponse>> Update(int id, GroupRequest request, CancellationToken ct)
     {
-        var group = await groups.GetForUpdateAsync(id, ct);
-        if (group is null) return NotFound();
-
-        if (await CheckRequestAsync(id, request, ct) is { } problem)
-            return problem;
-
-        request.ApplyTo(group);
-        await groups.SaveChangesAsync(ct);
-
-        return group.ToResponse(await groups.CountTasksAsync(id, ct));
+        var result = await workflow.UpdateAsync(id, request, ct);
+        return this.ToActionResult(result, r => r.Group.ToResponse(r.TaskCount));
     }
 
     // DELETE /api/groups/5 - refuses while the group still has subgroups or tasks.
@@ -90,70 +79,7 @@ public class GroupsController(IGroupRepository groups) : ControllerBase
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Delete(int id, CancellationToken ct)
     {
-        var group = await groups.GetForUpdateAsync(id, ct);
-        if (group is null) return NotFound();
-
-        if (await groups.HasSubgroupsAsync(id, ct))
-            return Problem(
-                title: "Group has subgroups",
-                detail: "Delete or move its subgroups first, or archive the group instead.",
-                statusCode: StatusCodes.Status409Conflict);
-
-        if (await groups.HasTasksAsync(id, ct))
-            return Problem(
-                title: "Group has tasks",
-                detail: "Take its tasks out of the group first, or archive the group instead.",
-                statusCode: StatusCodes.Status409Conflict);
-
-        groups.Remove(group);
-        await groups.SaveChangesAsync(ct);
-
-        return NoContent();
-    }
-
-    // Checks a create (groupId null) or update. A bad parent is a 400 on ParentId; a name that a
-    // sibling already uses is a 409. Returns null when the request is fine.
-    private async Task<ActionResult?> CheckRequestAsync(int? groupId, GroupRequest request, CancellationToken ct)
-    {
-        if (request.ParentId is { } parentId && await CheckParentAsync(groupId, parentId, ct) is { } parentProblem)
-        {
-            ModelState.AddModelError(nameof(GroupRequest.ParentId), parentProblem);
-            return ValidationProblem(ModelState);
-        }
-
-        var taken = await groups.NameTakenAsync(request.ParentId, request.Name.Trim(), groupId, ct);
-
-        return taken
-            ? Problem(
-                title: "Group name already used",
-                detail: $"A group called \"{request.Name.Trim()}\" already exists under the same parent.",
-                statusCode: StatusCodes.Status409Conflict)
-            : null;
-    }
-
-    // Returns a message if `parentId` can't be the parent of `groupId` (null groupId = new group).
-    private async Task<string?> CheckParentAsync(int? groupId, int parentId, CancellationToken ct)
-    {
-        // Walk up from the proposed parent. Meeting the group itself on the way means a loop.
-        int? current = parentId;
-        for (var depth = 0; current is { } id; depth++)
-        {
-            if (id == groupId)
-                return id == parentId
-                    ? "A group cannot be its own parent."
-                    : "That group is one of this group's own subgroups, which would create a loop.";
-
-            if (depth > MaxNesting)
-                return "Groups are nested too deeply.";
-
-            var row = await groups.GetParentLinkAsync(id, ct);
-
-            if (row is null)
-                return depth == 0 ? $"Group {parentId} does not exist." : null;
-
-            current = row.ParentId;
-        }
-
-        return null;
+        var result = await workflow.DeleteAsync(id, ct);
+        return this.ToActionResult(result);
     }
 }

@@ -67,6 +67,7 @@ builder.Services.AddScoped<ITaskRepository, TaskRepository>();
 builder.Services.AddScoped<IGroupRepository, GroupRepository>();
 builder.Services.AddScoped<TaskService>();
 builder.Services.AddScoped<TaskWorkflow>();
+builder.Services.AddScoped<GroupWorkflow>();
 
 var app = builder.Build();
 
