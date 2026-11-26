@@ -1,3 +1,5 @@
+using TaskTracker.Api.Service;
+
 namespace TaskTracker.Api.Hardening;
 
 /// <summary>
@@ -12,6 +14,12 @@ public static class HardeningExtensions
         services.AddApiKeyAuth();
         services.AddApiCors();
         services.AddApiRateLimiting();
+
+        services.AddOptions<RecurrenceOptions>()
+            .BindConfiguration(RecurrenceOptions.Section)
+            .Validate(o => o.MaxOccurrencesScanned >= 1 && o.ScanTimeBudgetMs >= 0,
+                "Recurrence:MaxOccurrencesScanned must be at least 1 and Recurrence:ScanTimeBudgetMs must not be negative.")
+            .ValidateOnStart();
         return services;
     }
 

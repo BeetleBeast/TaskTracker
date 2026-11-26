@@ -197,7 +197,7 @@ public class TasksController(ITaskRepository tasks, TaskService service, TimePro
         bool finished;
         try
         {
-            finished = service.Complete(task);
+            finished = service.Complete(task, ct);
         }
         catch (InvalidOperationException ex)
         {
