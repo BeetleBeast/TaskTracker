@@ -56,13 +56,15 @@ Enums are sent and returned by name (`"InProgress"`), never as numbers. Dates ar
 
 | | |
 |---|---|
-| `GET /api/tasks` | List. Returns `{ "items": [...], "total": n }`, where `total` is how many tasks match in all, ignoring `limit` and `offset`. Filters: `status` (repeatable), `tag` (repeatable: `tag=home&tag=urgent` needs both), `groupId` (repeatable, needs all; includes subgroups, see "Groups"), `parentId`, `linkedTaskId`, `topLevel`, `dueFrom`, `dueTo` (whole days, inclusive), `search` (title text), `limit` (1 to 500, default 100), `offset`. Soonest due first; undated last. |
+| `GET /api/tasks` | List. Returns `{ "items": [...], "total": n }`, where `total` is how many tasks match in all, ignoring `limit` and `offset`. Filters: `status` (repeatable), `tag` (repeatable: `tag=home&tag=urgent` needs both), `groupId` (repeatable, needs all; includes subgroups, see "Groups"), `parentId`, `linkedTaskId`, `topLevel`, `dueFrom`, `dueTo`, `scheduledFrom`, `scheduledTo` (all whole days, inclusive; tasks without that date never match), `minPriority`, `maxPriority` (1 to 10, inclusive; tasks without a priority never match), `overdue` (see below), `search` (title or description), `searchIn` (`TitleAndDescription`, the default, or `Title`), `limit` (1 to 500, default 100), `offset`. Soonest due first; undated last. |
 | `GET /api/tasks/{id}` | One task, or 404 |
 | `POST /api/tasks` | Create (201 with a `Location` header). New tasks start as `ToDo` or `Backlog`. |
 | `PUT /api/tasks/{id}` | Replace every editable field. Anything left out is cleared. Cannot set `Done`, and a task that is already `Done` cannot be updated (409). |
 | `DELETE /api/tasks/{id}` | 204, or 409 while the task has subtasks or other tasks link to it. Its group memberships go with it. |
 | `PUT /api/tasks/{id}/groups` | Replace which groups the task is in, **Done tasks included**. Body `{ "groupIds": [1, 2] }`; an empty list clears them. Nothing else changes, not even `updatedAt`. 404 for an unknown task, 400 for an unknown group. |
 | `POST /api/tasks/{id}/complete` | Complete the task (see below), or 409 if it is already `Done` or `Cancelled`, or still has open subtasks |
+
+`overdue=true` returns the tasks whose `dueDate` is before right now (the server's clock, time of day included: a task due at 09:00 is overdue from 09:01) and whose status is not `Done` or `Cancelled`. `overdue=false` is the same as leaving it out. It combines with the other filters like any of them, so `overdue=true&minPriority=8` is the urgent backlog.
 
 Invalid requests get a 400 listing each problem by field. A `parentId` must point at an existing task that is not `Done`, and cannot create a loop. A `linkedTaskId` must point at an existing task other than the task itself. Every id in `groupIds` must be an existing group.
 

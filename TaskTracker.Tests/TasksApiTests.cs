@@ -200,6 +200,140 @@ public class TasksApiTests : IClassFixture<ApiFixture>
     }
 
     [Fact]
+    public async Task List_scheduled_range_includes_the_whole_last_day()
+    {
+        var tag = NewTag();
+        await Create(new { title = "before", tags = new[] { tag }, scheduledDate = "2026-11-30T23:00:00" });
+        var inside = await Create(new { title = "inside", tags = new[] { tag }, scheduledDate = "2026-12-05T17:00:00" });
+        var lastDay = await Create(new { title = "last day", tags = new[] { tag }, scheduledDate = "2026-12-10T23:30:00" });
+        await Create(new { title = "after", tags = new[] { tag }, scheduledDate = "2026-12-11T00:00:00" });
+        await Create(new { title = "unscheduled", tags = new[] { tag }, dueDate = "2026-12-05T00:00:00" });
+
+        var both = await List($"tag={tag}&scheduledFrom=2026-12-01&scheduledTo=2026-12-10");
+        var fromOnly = await List($"tag={tag}&scheduledFrom=2026-12-10");
+        var toOnly = await List($"tag={tag}&scheduledTo=2026-11-30");
+
+        Assert.Equal([inside.Id, lastDay.Id], both.Select(t => t.Id).Order());
+        Assert.Equal(2, fromOnly.Count);                       // last day and "after"; the unscheduled task never matches
+        Assert.Equal("before", Assert.Single(toOnly).Title);
+    }
+
+    [Fact]
+    public async Task List_scheduled_and_due_ranges_are_independent_and_combine()
+    {
+        var tag = NewTag();
+        var match = await Create(new { title = "match", tags = new[] { tag }, scheduledDate = "2026-12-02T09:00:00", dueDate = "2026-12-20T09:00:00" });
+        await Create(new { title = "scheduled in range, due outside", tags = new[] { tag }, scheduledDate = "2026-12-02T09:00:00", dueDate = "2026-12-30T09:00:00" });
+
+        var result = await List($"tag={tag}&scheduledFrom=2026-12-01&scheduledTo=2026-12-03&dueTo=2026-12-25");
+
+        Assert.Equal([match.Id], result.Select(t => t.Id));
+    }
+
+    [Fact]
+    public async Task List_filters_by_priority_range_and_skips_tasks_without_one()
+    {
+        var tag = NewTag();
+        var low = await Create(new { title = "low", tags = new[] { tag }, priority = 2 });
+        var mid = await Create(new { title = "mid", tags = new[] { tag }, priority = 5 });
+        var high = await Create(new { title = "high", tags = new[] { tag }, priority = 10 });
+        var none = await Create(new { title = "none", tags = new[] { tag } });
+
+        Assert.Equal([mid.Id, high.Id], (await List($"tag={tag}&minPriority=5")).Select(t => t.Id).Order());
+        Assert.Equal([low.Id, mid.Id], (await List($"tag={tag}&maxPriority=5")).Select(t => t.Id).Order());
+        Assert.Equal([mid.Id], (await List($"tag={tag}&minPriority=5&maxPriority=5")).Select(t => t.Id));
+        Assert.Equal([low.Id, mid.Id, high.Id, none.Id], (await List($"tag={tag}")).Select(t => t.Id).Order());
+        Assert.Equal(3, (await ListPage($"tag={tag}&minPriority=1&maxPriority=10")).Total);
+    }
+
+    [Fact]
+    public async Task List_priority_bounds_outside_1_to_10_return_400()
+    {
+        foreach (var query in new[] { "minPriority=0", "minPriority=11", "maxPriority=0", "maxPriority=11", "minPriority=abc" })
+            Assert.Equal(HttpStatusCode.BadRequest, (await _http.GetAsync($"/api/tasks?{query}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task List_overdue_means_due_before_now_and_still_open()
+    {
+        var tag = NewTag();
+        var pastDue = await Create(new { title = "past due", tags = new[] { tag }, dueDate = "2026-11-24T08:59:00" });
+        var yesterday = await Create(new { title = "yesterday", tags = new[] { tag }, dueDate = "2026-11-23T00:00:00", status = "Backlog" });
+        var started = await Create(new { title = "started", tags = new[] { tag }, dueDate = "2026-11-01T00:00:00" });
+        await Put(started.Id, new { title = "started", status = "InProgress", tags = new[] { tag }, dueDate = "2026-11-01T00:00:00" });
+        var done = await Create(new { title = "done", tags = new[] { tag }, dueDate = "2026-11-01T00:00:00" });
+        await Complete(done.Id);
+        var cancelled = await Create(new { title = "cancelled", tags = new[] { tag }, dueDate = "2026-11-01T00:00:00" });
+        await Put(cancelled.Id, new { title = "cancelled", status = "Cancelled", tags = new[] { tag }, dueDate = "2026-11-01T00:00:00" });
+        await Create(new { title = "due later today", tags = new[] { tag }, dueDate = "2026-11-24T17:00:00" });
+        await Create(new { title = "due exactly now", tags = new[] { tag }, dueDate = "2026-11-24T09:00:00" });
+        await Create(new { title = "undated", tags = new[] { tag } });
+
+        var result = await ListPage($"tag={tag}&overdue=true");
+
+        Assert.Equal([pastDue.Id, yesterday.Id, started.Id], result.Items.Select(t => t.Id).Order());
+        Assert.Equal(3, result.Total);
+        Assert.Equal(8, (await ListPage($"tag={tag}&overdue=false")).Total);   // false is "no restriction"
+    }
+
+    [Fact]
+    public async Task List_overdue_follows_the_clock()
+    {
+        var tag = NewTag();
+        var task = await Create(new { title = "tonight", tags = new[] { tag }, dueDate = "2026-11-24T17:00:00" });
+
+        Assert.Empty(await List($"tag={tag}&overdue=true"));
+
+        _api.Clock.Now = new DateTime(2026, 11, 24, 17, 0, 1);
+
+        Assert.Equal([task.Id], (await List($"tag={tag}&overdue=true")).Select(t => t.Id));
+    }
+
+    [Fact]
+    public async Task List_overdue_combines_with_other_filters()
+    {
+        var tag = NewTag();
+        var important = await Create(new { title = "important", tags = new[] { tag }, dueDate = "2026-11-01T00:00:00", priority = 8 });
+        await Create(new { title = "minor", tags = new[] { tag }, dueDate = "2026-11-01T00:00:00", priority = 2 });
+
+        Assert.Equal([important.Id], (await List($"tag={tag}&overdue=true&minPriority=5")).Select(t => t.Id));
+        Assert.Empty(await List($"tag={tag}&overdue=true&status=Done"));
+    }
+
+    [Fact]
+    public async Task List_search_matches_the_description_as_well_as_the_title()
+    {
+        var tag = NewTag();
+        var inTitle = await Create(new { title = "Repot the cactus", tags = new[] { tag } });
+        var inDescription = await Create(new { title = "Garden chore", description = "the cactus on the balcony", tags = new[] { tag } });
+        await Create(new { title = "Unrelated", description = "nothing to see", tags = new[] { tag } });
+        await Create(new { title = "No description", tags = new[] { tag } });
+
+        Assert.Equal([inTitle.Id, inDescription.Id], (await List($"tag={tag}&search=CACTUS")).Select(t => t.Id).Order());
+        Assert.Equal([inTitle.Id, inDescription.Id], (await List($"tag={tag}&search=cactus&searchIn=TitleAndDescription")).Select(t => t.Id).Order());
+        Assert.Equal([inTitle.Id], (await List($"tag={tag}&search=cactus&searchIn=Title")).Select(t => t.Id));
+        Assert.Equal(2, (await ListPage($"tag={tag}&search=cactus")).Total);
+    }
+
+    [Fact]
+    public async Task List_search_treats_wildcard_characters_as_plain_text()
+    {
+        var tag = NewTag();
+        var percent = await Create(new { title = "Save 100% of it", tags = new[] { tag } });
+        await Create(new { title = "Save 100 of it", description = "a_b", tags = new[] { tag } });
+
+        Assert.Equal([percent.Id], (await List($"tag={tag}&search=" + Uri.EscapeDataString("100%"))).Select(t => t.Id));
+        Assert.Empty(await List($"tag={tag}&search=" + Uri.EscapeDataString("a%b")));
+        Assert.Single(await List($"tag={tag}&search=" + Uri.EscapeDataString("a_b")));
+    }
+
+    [Fact]
+    public async Task List_rejects_an_unknown_searchIn()
+    {
+        Assert.Equal(HttpStatusCode.BadRequest, (await _http.GetAsync("/api/tasks?search=x&searchIn=Everywhere")).StatusCode);
+    }
+
+    [Fact]
     public async Task List_filters_by_parent_and_top_level()
     {
         var tag = NewTag();

@@ -58,10 +58,36 @@ namespace TaskTracker.Api.Repositories
                 query = query.Where(t => t.DueDate < end);
             }
 
+            // Same whole-day rule for the planned date.
+            if (filter.ScheduledFrom is { } scheduledFrom)
+            {
+                var start = scheduledFrom.ToDateTime(TimeOnly.MinValue);
+                query = query.Where(t => t.ScheduledDate >= start);
+            }
+
+            if (filter.ScheduledTo is { } scheduledTo)
+            {
+                var end = scheduledTo.AddDays(1).ToDateTime(TimeOnly.MinValue);
+                query = query.Where(t => t.ScheduledDate < end);
+            }
+
+            // A task without a priority never matches a priority bound.
+            if (filter.MinPriority is { } minPriority)
+                query = query.Where(t => t.Priority >= minPriority);
+
+            if (filter.MaxPriority is { } maxPriority)
+                query = query.Where(t => t.Priority <= maxPriority);
+
+            // Overdue: the due moment has passed (compared exactly, not by whole days) and the task is still open.
+            if (filter.OverdueAt is { } now)
+                query = query.Where(t => t.DueDate < now && t.Status != StatusType.Done && t.Status != StatusType.Cancelled);
+
             if (!string.IsNullOrWhiteSpace(filter.Search))
             {
                 var text = filter.Search.Trim();
-                query = query.Where(t => t.Title.Contains(text));
+                query = filter.SearchIn == SearchScope.Title
+                    ? query.Where(t => t.Title.Contains(text))
+                    : query.Where(t => t.Title.Contains(text) || (t.Description != null && t.Description.Contains(text)));
             }
 
             var total = await query.CountAsync(ct);

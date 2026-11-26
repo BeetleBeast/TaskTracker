@@ -5,6 +5,8 @@ namespace TaskTracker.Api.Repositories
     /// <summary>
     /// Optional filters for listing tasks. Filters that are set combine with AND.
     /// Every tag and every group given must match; a group matches its own tasks and those of all its subgroups.
+    /// Date ranges are whole days, inclusive. <c>OverdueAt</c> is "now": when set, only tasks due before it that are
+    /// not Done or Cancelled are returned (the caller supplies it so the repository needs no clock).
     /// </summary>
     public sealed record TaskFilter(
         StatusType[]? Statuses = null,
@@ -17,7 +19,13 @@ namespace TaskTracker.Api.Repositories
         DateOnly? DueTo = null,
         string? Search = null,
         int Limit = 100,
-        int Offset = 0);
+        int Offset = 0,
+        DateOnly? ScheduledFrom = null,
+        DateOnly? ScheduledTo = null,
+        int? MinPriority = null,
+        int? MaxPriority = null,
+        DateTime? OverdueAt = null,
+        SearchScope SearchIn = SearchScope.TitleAndDescription);
 
     /// <summary>One page of tasks plus how many tasks match the filter in all.</summary>
     public sealed record TaskPage(List<TaskItem> Items, int Total);
