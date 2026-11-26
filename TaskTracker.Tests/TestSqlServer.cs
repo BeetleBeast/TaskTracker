@@ -18,7 +18,7 @@ internal static partial class TestSqlServer
         $"Server={Name};Database={database};Trusted_Connection=True;TrustServerCertificate=True";
 
     /// <summary>
-    /// Creates the database the context points at and builds its tables from database/schema.sql,
+    /// Creates the database the context points at and builds its tables from TaskTracker.Api/Data/schema.sql,
     /// the same script a real install uses, so the tests also prove the script matches the model.
     /// The script's own CREATE DATABASE and USE lines are skipped: the database here is the throwaway one.
     /// </summary>

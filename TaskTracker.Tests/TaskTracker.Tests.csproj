@@ -21,7 +21,7 @@
 
   <!-- The schema script the tests build their databases from. -->
   <ItemGroup>
-    <Content Include="..\database\schema.sql" Link="schema.sql" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\TaskTracker.Api\Data\schema.sql" Link="schema.sql" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
