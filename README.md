@@ -16,6 +16,7 @@ dotnet run --project TaskTracker.Api
 [`TaskTracker.Api/Data/schema.sql`](TaskTracker.Api/Data/schema.sql) is the whole database setup in one plain SQL file. You can also open it in SSMS or Azure Data Studio and run it there.
 
 - API: `http://localhost:5167/api/tasks` and `http://localhost:5167/api/groups`
+- Health: `http://localhost:5167/health` and `http://localhost:5167/health/live` (see "Errors and health")
 - Swagger UI (Development only): `http://localhost:5167/swagger`
 - Ready-made requests: [`TaskTracker.Api/TaskTracker.Api.http`](TaskTracker.Api/TaskTracker.Api.http)
 
@@ -65,6 +66,34 @@ Enums are sent and returned by name (`"InProgress"`), never as numbers. Dates ar
 | `POST /api/tasks/{id}/complete` | Complete the task (see below), or 409 if it is already `Done` or `Cancelled`, or still has open subtasks |
 
 Invalid requests get a 400 listing each problem by field. A `parentId` must point at an existing task that is not `Done`, and cannot create a loop. A `linkedTaskId` must point at an existing task other than the task itself. Every id in `groupIds` must be an existing group.
+
+## Errors and health
+
+**Every error is a problem document** (RFC 7807, `Content-Type: application/problem+json`) with `status`, `title` and a `traceId`, whatever produced it:
+
+| Status | When |
+|---|---|
+| 400 | Invalid request; `errors` lists each problem by field (see above) |
+| 404, 409 | A missing task or group; a conflict (see the endpoints above) |
+| 404, 405, 415 | An unknown route, a method the route does not allow, a body that is not JSON. These come from the framework itself, not a controller, but look the same. |
+| 500 | An unhandled exception |
+
+A 500 never says what went wrong: no message, no stack trace, no connection string, so nothing leaks to a client. Quote the `traceId` to find the matching entry (with the exception) in the server log. In the Development environment only, `detail` carries the exception and its stack trace.
+
+**Health checks** need no login and are never cached:
+
+| | |
+|---|---|
+| `GET /health/live` | 200 whenever the process is running. Checks nothing else, so a database outage does not make the process look dead (use it for a liveness probe). |
+| `GET /health` | Also checks that SQL Server can be reached: 200 when it can, 503 when it cannot (use it for readiness and monitoring). |
+
+Both return only names, statuses and timings, never the reason a check failed (that is in the server log):
+
+```json
+{ "status": "Healthy", "totalDurationMs": 12, "checks": [ { "name": "database", "status": "Healthy", "durationMs": 11 } ] }
+```
+
+The error handling and health checks are set up in [`TaskTracker.Api/Infrastructure`](TaskTracker.Api/Infrastructure), and `Program.cs` only calls them.
 
 ## Subtasks and finishing a parent
 
