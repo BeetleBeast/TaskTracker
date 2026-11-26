@@ -127,7 +127,8 @@ public class TaskPatchApiTests : IClassFixture<ApiFixture>
         var patched = await PatchOk(created.Id, """{ "status": "InProgress" }""");
 
         Assert.Equal(StatusType.InProgress, patched.Status);
-        AssertSame(created with { Status = StatusType.InProgress, UpdatedAt = _api.Clock.Now }, patched);
+        AssertSame(created with { Status = StatusType.InProgress, UpdatedAt = _api.Clock.Now, Version = patched.Version }, patched);
+        Assert.NotEqual(created.Version, patched.Version); // every write moves the version on
         AssertSame(patched, await Get(created.Id));
     }
 
@@ -197,7 +198,8 @@ public class TaskPatchApiTests : IClassFixture<ApiFixture>
 
         var patched = await PatchOk(created.Id, "{}");
 
-        AssertSame(created with { UpdatedAt = _api.Clock.Now }, patched);
+        AssertSame(created with { UpdatedAt = _api.Clock.Now, Version = patched.Version }, patched);
+        Assert.NotEqual(created.Version, patched.Version);
     }
 
     [Fact]
@@ -404,7 +406,8 @@ public class TaskPatchApiTests : IClassFixture<ApiFixture>
 
         var started = await ActionOk(created.Id, "start");
 
-        AssertSame(created with { Status = StatusType.InProgress, UpdatedAt = _api.Clock.Now }, started);
+        AssertSame(created with { Status = StatusType.InProgress, UpdatedAt = _api.Clock.Now, Version = started.Version }, started);
+        Assert.NotEqual(created.Version, started.Version);
         AssertSame(started, await Get(created.Id));
     }
 
@@ -538,5 +541,64 @@ public class TaskPatchApiTests : IClassFixture<ApiFixture>
 
         foreach (var action in new[] { "start", "cancel", "reopen" })
             Assert.True(doc.GetProperty("paths").GetProperty($"/api/Tasks/{{id}}/{action}").GetProperty("post").TryGetProperty("summary", out _));
+    }
+
+    // ---- If-Match ------------------------------------------------------------------
+
+    private static string Quoted(TaskResponse task) => $"\"{task.Version}\"";
+
+    private async Task<HttpResponseMessage> Send(HttpMethod method, string url, string? ifMatch, string? json = null)
+    {
+        var request = new HttpRequestMessage(method, url);
+        if (ifMatch is not null) request.Headers.TryAddWithoutValidation("If-Match", ifMatch);
+        if (json is not null)
+            request.Content = new StringContent(json, Encoding.UTF8, "application/merge-patch+json");
+        return await _http.SendAsync(request);
+    }
+
+    [Fact]
+    public async Task Patch_with_the_current_ETag_works_and_returns_the_new_one()
+    {
+        var created = await Create(new { title = "x" });
+
+        var response = await Send(HttpMethod.Patch, $"/api/tasks/{created.Id}", Quoted(created), "{ \"priority\": 4 }");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var patched = (await response.Content.ReadFromJsonAsync<TaskResponse>(Json))!;
+        Assert.Equal(4, patched.Priority);
+        Assert.Equal(Quoted(patched), response.Headers.ETag!.Tag);
+        Assert.NotEqual(created.Version, patched.Version);
+    }
+
+    [Fact]
+    public async Task Patch_with_a_stale_ETag_is_a_412_and_saves_nothing()
+    {
+        var created = await Create(new { title = "x" });
+        await PatchOk(created.Id, "{ \"priority\": 2 }"); // someone else changes it first
+        var current = await Get(created.Id);
+
+        var response = await Send(HttpMethod.Patch, $"/api/tasks/{created.Id}", Quoted(created), "{ \"priority\": 9 }");
+
+        Assert.Equal(HttpStatusCode.PreconditionFailed, response.StatusCode);
+        AssertSame(current, await Get(created.Id));
+    }
+
+    [Theory]
+    [InlineData("start")]
+    [InlineData("cancel")]
+    public async Task Status_actions_honour_If_Match(string action)
+    {
+        var created = await Create(new { title = "x" });
+        await PatchOk(created.Id, "{ \"priority\": 2 }");
+        var current = await Get(created.Id);
+
+        var stale = await Send(HttpMethod.Post, $"/api/tasks/{created.Id}/{action}", Quoted(created));
+        Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
+        AssertSame(current, await Get(created.Id));
+
+        var fresh = await Send(HttpMethod.Post, $"/api/tasks/{created.Id}/{action}", Quoted(current));
+        Assert.Equal(HttpStatusCode.OK, fresh.StatusCode);
+        var moved = (await fresh.Content.ReadFromJsonAsync<TaskResponse>(Json))!;
+        Assert.Equal(Quoted(moved), fresh.Headers.ETag!.Tag);
     }
 }

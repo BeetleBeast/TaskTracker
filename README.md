@@ -16,6 +16,7 @@ dotnet run --project TaskTracker.Api
 [`TaskTracker.Api/Data/schema.sql`](TaskTracker.Api/Data/schema.sql) is the whole database setup in one plain SQL file. You can also open it in SSMS or Azure Data Studio and run it there.
 
 - API: `http://localhost:5167/api/tasks` and `http://localhost:5167/api/groups`
+- Health: `http://localhost:5167/health` and `http://localhost:5167/health/live` (see "Errors and health")
 - Swagger UI (Development only): `http://localhost:5167/swagger`
 - Ready-made requests: [`TaskTracker.Api/TaskTracker.Api.http`](TaskTracker.Api/TaskTracker.Api.http)
 
@@ -30,6 +31,8 @@ dotnet test
 ```
 
 The unit tests need nothing else. The persistence and API tests talk to your local SQL Server (set `TASKTRACKER_SQL_SERVER` to use an instance other than the default `.`), each creating (from `TaskTracker.Api/Data/schema.sql`) and dropping its own throwaway database (`TaskTracker_Tests`, `TaskTracker_ApiTests_<guid>`). Your `TaskTracker` database is never touched.
+
+The concurrency tests (`ConcurrencyApiTests`) make requests race for real: an EF interceptor (`SaveGate`) holds each one just before it saves until all of them have done their reads, then lets them go together.
 
 ## The task
 
@@ -49,6 +52,7 @@ The unit tests need nothing else. The persistence and API tests talk to your loc
 | `recurrence` | Optional repeat rule (see below) |
 | `repeatFrom` | `Schedule` (default) or `Completion` |
 | `completionCount`, `createdAt`, `updatedAt`, `completedAt` | Maintained by the server |
+| `version` | Maintained by the server: changes on every write to the task, group changes included. Same value as the `ETag` header (see "Concurrent changes") |
 
 Enums are sent and returned by name (`"InProgress"`), never as numbers. Dates are wall-clock values: send them without a timezone offset (`2026-11-27T17:00:00`), and "Friday 17:00" stays 17:00.
 
@@ -56,17 +60,25 @@ Enums are sent and returned by name (`"InProgress"`), never as numbers. Dates ar
 
 | | |
 |---|---|
-| `GET /api/tasks` | List. Returns `{ "items": [...], "total": n }`, where `total` is how many tasks match in all, ignoring `limit` and `offset`. Filters: `status` (repeatable), `tag` (repeatable: `tag=home&tag=urgent` needs both), `groupId` (repeatable, needs all; includes subgroups, see "Groups"), `parentId`, `linkedTaskId`, `topLevel`, `dueFrom`, `dueTo` (whole days, inclusive), `search` (title text), `limit` (1 to 500, default 100), `offset`. Soonest due first; undated last. |
-| `GET /api/tasks/{id}` | One task, or 404 |
-| `POST /api/tasks` | Create (201 with a `Location` header). New tasks start as `ToDo` or `Backlog`. |
-| `PUT /api/tasks/{id}` | Replace every editable field. Anything left out is cleared. Cannot set `Done`, and a task that is already `Done` cannot be updated (409). |
-| `PATCH /api/tasks/{id}` | Change only the fields you send (a JSON merge patch, see "Changing part of a task"). Same rules as `PUT`. |
-| `POST /api/tasks/{id}/start` | `Backlog` or `ToDo` → `InProgress` (see "Status moves") |
-| `POST /api/tasks/{id}/cancel` | `Backlog`, `ToDo` or `InProgress` → `Cancelled` |
-| `POST /api/tasks/{id}/reopen` | `Cancelled` or `Backlog` → `ToDo` |
-| `DELETE /api/tasks/{id}` | 204, or 409 while the task has subtasks or other tasks link to it. Its group memberships go with it. |
-| `PUT /api/tasks/{id}/groups` | Replace which groups the task is in, **Done tasks included**. Body `{ "groupIds": [1, 2] }`; an empty list clears them. Nothing else changes, not even `updatedAt`. 404 for an unknown task, 400 for an unknown group. |
-| `POST /api/tasks/{id}/complete` | Complete the task (see below), or 409 if it is already `Done` or `Cancelled`, or still has open subtasks |
+| `GET /api/tasks` | List. Returns `{ "items": [...], "total": n }`, where `total` is how many tasks match in all, ignoring `limit` and `offset`. Filters: `status` (repeatable), `tag` (repeatable: `tag=home&tag=urgent` needs both), `groupId` (repeatable, needs all; includes subgroups, see "Groups"), `parentId`, `linkedTaskId`, `topLevel`, `dueFrom`, `dueTo`, `scheduledFrom`, `scheduledTo` (all whole days, inclusive; tasks without that date never match), `minPriority`, `maxPriority` (1 to 10, inclusive; tasks without a priority never match), `overdue` (see below), `search` (title or description), `searchIn` (`TitleAndDescription`, the default, or `Title`), `sort`, `order` (see below), `limit` (1 to 500, default 100), `offset`. Soonest due first; undated last, unless you sort. |
+| `GET /api/tags` | The tags in use, as `[{ "tag": "home", "count": 3 }]`: most used first, then alphabetical. Counts tasks (each once), and by default every task, `Done` and `Cancelled` included; `status` (repeatable) and `groupId` (repeatable, needs all, includes subgroups) narrow it exactly as on the task list. Tags are matched ignoring case, so `Home` and `home` are one tag, returned in lower case; pass the returned tag as `tag=` on the list to get those tasks. A tag no task has any more is not listed. |
+| `GET /api/tasks/{id}` | One task (with an `ETag` header), or 404 |
+| `POST /api/tasks` | Create (201 with `Location` and `ETag` headers). New tasks start as `ToDo` or `Backlog`. |
+| `PUT /api/tasks/{id}` | Replace every editable field. Anything left out is cleared. Cannot set `Done`, and a task that is already `Done` cannot be updated (409). Optional `If-Match`. |
+| `PATCH /api/tasks/{id}` | Change only the fields you send (a JSON merge patch, see "Changing part of a task"). Same rules as `PUT`. Optional `If-Match`. |
+| `POST /api/tasks/{id}/start` | `Backlog` or `ToDo` → `InProgress` (see "Status moves") Optional `If-Match`. |
+| `POST /api/tasks/{id}/cancel` | `Backlog`, `ToDo` or `InProgress` → `Cancelled` Optional `If-Match`. |
+| `POST /api/tasks/{id}/reopen` | `Cancelled` or `Backlog` → `ToDo` Optional `If-Match`. |
+| `POST /api/tasks/{id}/start` | `Backlog`, `ToDo` | `InProgress` | returned unchanged | 409 (a `Cancelled` task must be reopened first) Optional `If-Match`. |
+| `POST /api/tasks/{id}/cancel` | `Backlog`, `ToDo`, `InProgress` | `Cancelled` | returned unchanged | 409 Optional `If-Match`. |
+| `POST /api/tasks/{id}/reopen` | `Cancelled`, `Backlog` | `ToDo` | returned unchanged | 409 (an `InProgress` task is not closed) Optional `If-Match`. |
+| `DELETE /api/tasks/{id}` | 204, or 409 while the task has subtasks or other tasks link to it. Its group memberships go with it. Optional `If-Match`. |
+| `PUT /api/tasks/{id}/groups` | Replace which groups the task is in, **Done tasks included**. Body `{ "groupIds": [1, 2] }`; an empty list clears them. Nothing else changes, not even `updatedAt` (only `version` moves on). 404 for an unknown task, 400 for an unknown group. Optional `If-Match`. |
+| `POST /api/tasks/{id}/complete` | Complete the task (see below), or 409 if it is already `Done` or `Cancelled`, or still has open subtasks. Optional `If-Match`. |
+
+`overdue=true` returns the tasks whose `dueDate` is before right now (the server's clock, time of day included: a task due at 09:00 is overdue from 09:01) and whose status is not `Done` or `Cancelled`. `overdue=false` is the same as leaving it out. It combines with the other filters like any of them, so `overdue=true&minPriority=8` is the urgent backlog.
+
+**Sorting.** `sort` is one of `DueDate` (the default), `ScheduledDate`, `Priority`, `CreatedAt`, `UpdatedAt`, `Title`, and `order` is `Asc` (the default) or `Desc`; both ignore case (`sort=dueDate&order=desc` works). Without either, the list is soonest due first with undated tasks last, exactly as it always was. Tasks that lack the field you sort by (no due date, scheduled date or priority) come last in both directions, so `sort=priority&order=desc` is "most important first, unprioritised at the end". Ties are broken by `id`, in the same direction as `order`, so paging through a sorted list never repeats or skips a task. An unknown `sort` or `order` (including an empty one) is a 400 listing the allowed values, and the OpenAPI document lists them as enums.
 
 Invalid requests get a 400 listing each problem by field. A `parentId` must point at an existing task that is not `Done`, and cannot create a loop. A `linkedTaskId` must point at an existing task other than the task itself. Every id in `groupIds` must be an existing group.
 
@@ -106,9 +118,37 @@ The everyday status changes also have their own endpoints, with no body. Each do
 | `POST /api/tasks/{id}/cancel` | `Backlog`, `ToDo`, `InProgress` | `Cancelled` | returned unchanged | 409 |
 | `POST /api/tasks/{id}/reopen` | `Cancelled`, `Backlog` | `ToDo` | returned unchanged | 409 (an `InProgress` task is not closed) |
 
-"Already there" returns 200 without touching `updatedAt`, so a retry is harmless. A `Done` task is 409 on all three (see "Done is final"), and so is reopening a `Cancelled` subtask whose parent is `Done`, because a `Done` task cannot take on open work. Cancelling a parent leaves its subtasks as they are. There is no endpoint for `Done`: that is `complete`.
+"Already there" returns 200 without touching `updatedAt` or `version`, so a retry is harmless. A `Done` task is 409 on all three (see "Done is final"), and so is reopening a `Cancelled` subtask whose parent is `Done`, because a `Done` task cannot take on open work. Cancelling a parent leaves its subtasks as they are. There is no endpoint for `Done`: that is `complete`.
 
 `PATCH` stays the way to make any other move, e.g. `Cancelled` straight to `InProgress`.
+
+## Errors and health
+
+**Every error is a problem document** (RFC 7807, `Content-Type: application/problem+json`) with `status`, `title` and a `traceId`, whatever produced it:
+
+| Status | When |
+|---|---|
+| 400 | Invalid request; `errors` lists each problem by field (see above) |
+| 404, 409 | A missing task or group; a conflict (see the endpoints above) |
+| 404, 405, 415 | An unknown route, a method the route does not allow, a body that is not JSON. These come from the framework itself, not a controller, but look the same. |
+| 500 | An unhandled exception |
+
+A 500 never says what went wrong: no message, no stack trace, no connection string, so nothing leaks to a client. Quote the `traceId` to find the matching entry (with the exception) in the server log. In the Development environment only, `detail` carries the exception and its stack trace.
+
+**Health checks** need no login and are never cached:
+
+| | |
+|---|---|
+| `GET /health/live` | 200 whenever the process is running. Checks nothing else, so a database outage does not make the process look dead (use it for a liveness probe). |
+| `GET /health` | Also checks that SQL Server can be reached: 200 when it can, 503 when it cannot (use it for readiness and monitoring). |
+
+Both return only names, statuses and timings, never the reason a check failed (that is in the server log):
+
+```json
+{ "status": "Healthy", "totalDurationMs": 12, "checks": [ { "name": "database", "status": "Healthy", "durationMs": 11 } ] }
+```
+
+The error handling and health checks are set up in [`TaskTracker.Api/Infrastructure`](TaskTracker.Api/Infrastructure), and `Program.cs` only calls them.
 
 ## Subtasks and finishing a parent
 
@@ -137,14 +177,16 @@ A group is a project or a general direction: `TaskTracker`, `coding`, `home`. A 
 | `archived` | `false` by default. Hides a group you are done with without deleting it; its tasks stay in it |
 | `parentId` | Nests the group inside another. Must exist, cannot be the group itself or one of its own subgroups |
 | `taskCount` | Maintained by the server: tasks directly in this group (not those only in a subgroup) |
+| `totalTaskCount` | Maintained by the server: tasks in this group or in any group below it, at any depth, each task counted once even if it is in several of them. Archived subgroups count, and so do `Done` tasks. It equals `total` from `GET /api/tasks?groupId=<this group>` with no other filter. |
+| `version` | Maintained by the server: changes on every write to the group's own fields (not when tasks join or leave it). Same value as the `ETag` header |
 
 | | |
 |---|---|
-| `GET /api/groups` | Every group as a flat list ordered by name (build the tree from `parentId`). `archived=false` hides archived groups, `archived=true` shows only them. |
-| `GET /api/groups/{id}` | One group, or 404 |
-| `POST /api/groups` | Create (201 with a `Location` header) |
-| `PUT /api/groups/{id}` | Replace every editable field. Anything left out is cleared (`archived` goes back to `false`). |
-| `DELETE /api/groups/{id}` | 204, or 409 while the group has subgroups or tasks. Archive it instead if you only want it out of the way. |
+| `GET /api/groups` | Every group as a flat list ordered by name (build the tree from `parentId`). `archived=false` hides archived groups, `archived=true` shows only them. Both counts are worked out for the whole list in two queries, not one per group. |
+| `GET /api/groups/{id}` | One group (with an `ETag` header), or 404 |
+| `POST /api/groups` | Create (201 with `Location` and `ETag` headers) |
+| `PUT /api/groups/{id}` | Replace every editable field. Anything left out is cleared (`archived` goes back to `false`). Optional `If-Match`. |
+| `DELETE /api/groups/{id}` | 204, or 409 while the group has subgroups or tasks. Archive it instead if you only want it out of the way. Optional `If-Match`. |
 
 How tasks and groups fit together:
 
@@ -187,3 +229,35 @@ Other details:
 - When the series runs out (`COUNT` used up or `UNTIL` passed), completing the task makes it `Done`.
 - Completing a recurring task also resets its subtasks, at any depth: `Done` and `InProgress` go back to `ToDo`, while `Cancelled` and `Backlog` stay as they are.
 - There is no undo for a recurring completion, because the old dates are gone.
+
+## Concurrent changes
+
+Two clients (or two clicks) can change the same thing at the same time. The API makes the outcome predictable: a write either goes through completely or saves nothing and says why. It never quietly overwrites a change it didn't see, and never fails with a 500 because another request got there first.
+
+### Versions and ETags
+
+Every task and group has a `version`, e.g. `00000000000007D1`. It is an opaque token (a SQL Server `rowversion`) that changes on every write. The single-item responses (`GET`, `POST`, `PUT`, `PATCH`, `start`, `cancel`, `reopen`, `PUT .../groups`, `complete`) also carry it as a strong `ETag` header, in quotes: `ETag: "00000000000007D1"`. List responses have no per-item headers, so use each item's `version` field.
+
+A task's version also moves on when only its groups change (`PUT /api/tasks/{id}/groups`), since `groupIds` is part of the task. A group's version covers its own fields only, not `taskCount`.
+
+### If-Match
+
+These accept an `If-Match` header: `PUT /api/tasks/{id}`, `PATCH /api/tasks/{id}`, `POST /api/tasks/{id}/start`, `cancel` and `reopen`, `PUT /api/tasks/{id}/groups`, `POST /api/tasks/{id}/complete`, `DELETE /api/tasks/{id}`, `PUT /api/groups/{id}` and `DELETE /api/groups/{id}`. Send back the ETag you read:
+
+```http
+PUT /api/tasks/1
+If-Match: "00000000000007D1"
+```
+
+If the task or group has changed since, the answer is **412 Precondition Failed** (a ProblemDetails, title "Task has changed" / "Group has changed") and nothing is saved. Fetch it again, reapply your change and retry with the new ETag. That holds even when the other change lands in the moment between the API checking your ETag and saving, because the save itself checks the version.
+
+`*` matches any current version. Several tags can be listed (`"a", "b"`). Weak tags (`W/"..."`) never match, as `If-Match` compares strongly. A bare token without quotes is accepted too.
+
+**If-Match is optional.** Leave it out and the write applies to whatever the current version is, as before, so existing clients and the requests in `TaskTracker.Api.http` keep working unchanged. Making it mandatory (428 Precondition Required) would break every one of them for a benefit only some need: a quick "mark as done" doesn't need it, but a client that shows an edit form and saves it a minute later should send it, so it doesn't overwrite what someone else changed in between.
+
+### When two requests race
+
+- **Without If-Match**, a write that loses a race against another write to the same row (both read it, the other saved first) gets **409 Conflict** (title "Task was changed by another request") and saves nothing. It is a 409, not a 412, because the client asked for no precondition. Retrying is safe. Deleting something another request has just deleted is a 404.
+- **With If-Match**, the same race is a 412, as above.
+- **Completing twice at once** counts once. Of two simultaneous `complete` calls on a recurring task, one moves it to the next occurrence and bumps `completionCount`; the other gets 409 (or 412 with If-Match) and changes nothing, so the task never skips an extra occurrence. For a one-off task the second call gets 409, as a later one would (that one because the task is already Done).
+- **Racing past a check.** Some checks look at other rows: a sibling group name being free, a parent existing, a task or group having no children. Two requests can both pass the check and then collide in the database (the unique index on group names, a foreign key, or a deadlock between the two writes). The one that loses gets exactly the answer the check would have given it a moment later: 409 "Group name already used", 409 "Task has subtasks" / "Group has tasks", or the 400 for a parent or group that no longer exists. Nothing is saved.

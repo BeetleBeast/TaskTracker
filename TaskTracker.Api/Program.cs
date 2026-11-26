@@ -7,6 +7,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.OpenApi.Models;
 using TaskTracker.Api.Data;
 using TaskTracker.Api.Formatters;
+using TaskTracker.Api.Infrastructure;
 using TaskTracker.Api.Repositories;
 using TaskTracker.Api.Service;
 
@@ -76,9 +77,16 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<ITaskRepository, TaskRepository>();
 builder.Services.AddScoped<TaskService>();
 
+// Error responses (RFC 7807) and health checks; see Infrastructure/.
+builder.Services.AddApiErrorHandling();
+builder.Services.AddApiHealthChecks();
+
 var app = builder.Build();
 
 // Configure the HTTP request pipeline.
+
+// First, so it also covers everything below it: unhandled exception -> 500, empty 404/405/415 -> problem+json.
+app.UseApiErrorHandling();
 
 // This must come before Swagger. Otherwise the Swagger page is served over http while the
 // OpenAPI document it fetches is redirected to https, which the browser blocks as a
@@ -101,6 +109,7 @@ if (app.Environment.IsDevelopment())
 app.UseAuthorization();
 
 app.MapControllers();
+app.MapApiHealthChecks(); // /health, /health/live
 
 app.Run();
 

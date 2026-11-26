@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using TaskTracker.Api.Dtos;
 using TaskTracker.Api.Model;
+using TaskTracker.Api.Service;
 
 namespace TaskTracker.Tests;
 
@@ -420,9 +421,12 @@ public class TaskDtoTests
         Assert.True(group.Archived);
         Assert.Equal(4, group.ParentId);
 
-        var response = group.ToResponse(3);
+        var response = group.ToResponse(new GroupTaskCount(3, 7));
         Assert.Equal(3, response.TaskCount);
-        Assert.Contains("\"taskCount\":3", JsonSerializer.Serialize(response, Json));
+        Assert.Equal(7, response.TotalTaskCount);
+        var json = JsonSerializer.Serialize(response, Json);
+        Assert.Contains("\"taskCount\":3", json);
+        Assert.Contains("\"totalTaskCount\":7", json);
     }
 
     [Fact]

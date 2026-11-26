@@ -1,4 +1,6 @@
+using TaskTracker.Api.Http;
 using TaskTracker.Api.Model;
+using TaskTracker.Api.Service;
 
 namespace TaskTracker.Api.Dtos
 {
@@ -24,13 +26,15 @@ namespace TaskTracker.Api.Dtos
             group.ParentId = request.ParentId;
         }
 
-        public static GroupResponse ToResponse(this Group group, int taskCount) => new(
+        public static GroupResponse ToResponse(this Group group, GroupTaskCount counts) => new(
             group.Id,
             group.Name,
             group.Description,
             group.Color,
             group.Archived,
             group.ParentId,
-            taskCount);
+            counts.Direct,
+            counts.Total,
+            ETags.Version(group.RowVersion));
     }
 }
