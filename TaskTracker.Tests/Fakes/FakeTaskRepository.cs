@@ -37,6 +37,9 @@ public sealed class FakeTaskRepository : ITaskRepository
     public Task<TaskPage> ListAsync(TaskFilter filter, CancellationToken ct = default) =>
         throw new NotSupportedException("Listing is covered by the persistence tests.");
 
+    public Task<List<TagCount>> ListTagCountsAsync(StatusType[]? statuses, int[]? groupIds, CancellationToken ct = default) =>
+        throw new NotSupportedException("Tag counts are covered by the persistence tests.");
+
     public Task<TaskItem?> GetAsync(int id, CancellationToken ct = default) =>
         Task.FromResult(stored.GetValueOrDefault(id));
 
@@ -71,6 +74,10 @@ public sealed class FakeTaskRepository : ITaskRepository
     public void Add(TaskItem task) => added.Add(task);
 
     public void Remove(TaskItem task) => removed.Add(task);
+
+    public void MarkChanged(TaskItem task)
+    {
+    }
 
     public Task SaveChangesAsync(CancellationToken ct = default)
     {

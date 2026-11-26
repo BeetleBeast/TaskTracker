@@ -5,8 +5,8 @@ namespace TaskTracker.Api.Model
 {
     public class TaskItem
     {
-        [Required]
-        public required int Id { get; set; }
+        // Assigned by the database (identity column).
+        public int Id { get; set; }
         [Required]
         public required string Title { get; set; }
 
@@ -39,6 +39,10 @@ namespace TaskTracker.Api.Model
         public List<TaskGroup> Memberships { get; set; } = [];
 
         public HistoryModel History { get; set; } = new HistoryModel();
+
+        // SQL Server rowversion: the database changes it on every write to the row. Used as the
+        // concurrency token (a save based on an old value fails) and sent to clients as the ETag.
+        public byte[] RowVersion { get; set; } = [];
 
     }
 }

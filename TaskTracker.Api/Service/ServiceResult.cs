@@ -11,6 +11,9 @@ public enum ProblemKind
 
     /// <summary>The request is well formed but clashes with the current state (409).</summary>
     Conflict,
+
+    /// <summary>An If-Match precondition no longer holds: the thing changed since the caller read it (412).</summary>
+    PreconditionFailed,
 }
 
 /// <summary>Why an operation did not happen. Nothing has been saved when one is returned.</summary>
@@ -41,6 +44,18 @@ public sealed record ServiceProblem
 
     public static ServiceProblem Conflict(string title, string detail) => new(ProblemKind.Conflict, title, detail, NoErrors);
 
+    /// <summary>The caller's If-Match version is stale, or went stale while the change was being saved.</summary>
+    public static ServiceProblem PreconditionFailed(string what) => new(
+        ProblemKind.PreconditionFailed,
+        $"{what} has changed",
+        $"The If-Match header does not match the {what.ToLowerInvariant()}'s current version, so nothing was saved. Fetch it again, reapply your change and send the new ETag.",
+        NoErrors);
+
+    /// <summary>A racing request changed or deleted the thing while this one was being saved (no If-Match was sent).</summary>
+    public static ServiceProblem ChangedMeanwhile(string what) => Conflict(
+        $"{what} was changed by another request",
+        $"Another request changed or deleted the {what.ToLowerInvariant()} while this one was being handled, so nothing was saved. Fetch it again and retry.");
+
     public static ServiceProblem Validation(IReadOnlyDictionary<string, string[]> errors) =>
         new(ProblemKind.Validation, null, null, errors);
 
@@ -55,6 +70,9 @@ public sealed class ValidationErrors
     private readonly List<KeyValuePair<string, List<string>>> fields = [];
 
     public bool IsEmpty => fields.Count == 0;
+
+    /// <summary>Every message, in the order the fields were first reported.</summary>
+    public IEnumerable<string> Messages => fields.SelectMany(f => f.Value);
 
     public void Add(string field, string message)
     {

@@ -13,11 +13,15 @@ namespace TaskTracker.Api.Repositories
             if (archived is { } wanted)
                 query = query.Where(g => g.Archived == wanted);
 
-            return await query
+            var groups = await query
                 .OrderBy(g => g.Name)
                 .ThenBy(g => g.Id)
-                .Select(g => new GroupWithCount(g, db.TaskGroups.Count(m => m.GroupId == g.Id)))
                 .ToListAsync(ct);
+
+            // Counts for every listed group at once: two queries in all, not one per group.
+            var counts = await GroupTaskCounts.ForAsync(db, groups.Select(g => g.Id).ToList(), ct);
+
+            return groups.Select(g => new GroupWithCount(g, counts[g.Id])).ToList();
         }
 
         public Task<Group?> GetAsync(int id, CancellationToken ct = default) =>
@@ -26,8 +30,11 @@ namespace TaskTracker.Api.Repositories
         public Task<Group?> GetForUpdateAsync(int id, CancellationToken ct = default) =>
             db.Groups.FirstOrDefaultAsync(g => g.Id == id, ct);
 
-        public Task<int> CountTasksAsync(int id, CancellationToken ct = default) =>
-            db.TaskGroups.CountAsync(m => m.GroupId == id, ct);
+        public async Task<GroupTaskCount> CountTasksAsync(int id, CancellationToken ct = default) =>
+            (await GroupTaskCounts.ForAsync(db, [id], ct)).GetValueOrDefault(id);
+
+        public Task<bool> ExistsAsync(int id, CancellationToken ct = default) =>
+            db.Groups.AnyAsync(g => g.Id == id, ct);
 
         public Task<bool> HasSubgroupsAsync(int id, CancellationToken ct = default) =>
             db.Groups.AnyAsync(g => g.ParentId == id, ct);
@@ -53,6 +60,9 @@ namespace TaskTracker.Api.Repositories
         public void Add(Group group) => db.Groups.Add(group);
 
         public void Remove(Group group) => db.Groups.Remove(group);
+
+        // Name is always sent, so the UPDATE runs and its row version check applies.
+        public void MarkChanged(Group group) => db.Entry(group).Property(g => g.Name).IsModified = true;
 
         public Task SaveChangesAsync(CancellationToken ct = default) => db.SaveChangesAsync(ct);
     }

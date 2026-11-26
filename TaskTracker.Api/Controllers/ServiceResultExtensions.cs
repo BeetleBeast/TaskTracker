@@ -7,8 +7,8 @@ namespace TaskTracker.Api.Controllers;
 public static class ServiceResultExtensions
 {
     /// <summary>
-    /// 404 for NotFound, a 400 validation problem listing each field for Validation, and a 409
-    /// problem for Conflict. Validation errors go through ModelState, so the body has the same
+    /// 404 for NotFound, a 400 validation problem listing each field for Validation, a 409
+    /// problem for Conflict and a 412 problem for PreconditionFailed. Validation errors go through ModelState, so the body has the same
     /// shape as the 400s ASP.NET produces itself.
     /// </summary>
     public static ActionResult ToActionResult(this ControllerBase controller, ServiceProblem problem)
@@ -29,6 +29,12 @@ public static class ServiceResultExtensions
                     title: problem.Title,
                     detail: problem.Detail,
                     statusCode: StatusCodes.Status409Conflict);
+
+            case ProblemKind.PreconditionFailed:
+                return controller.Problem(
+                    title: problem.Title,
+                    detail: problem.Detail,
+                    statusCode: StatusCodes.Status412PreconditionFailed);
 
             default:
                 throw new ArgumentOutOfRangeException(nameof(problem), problem.Kind, "Unknown problem kind.");

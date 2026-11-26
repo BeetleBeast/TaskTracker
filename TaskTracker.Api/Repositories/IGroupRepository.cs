@@ -2,8 +2,8 @@ using TaskTracker.Api.Model;
 
 namespace TaskTracker.Api.Repositories
 {
-    /// <summary>A group plus how many tasks are directly in it.</summary>
-    public sealed record GroupWithCount(Group Group, int TaskCount);
+    /// <summary>A group plus how many tasks are in it (directly, and including its subgroups).</summary>
+    public sealed record GroupWithCount(Group Group, GroupTaskCount Counts);
 
     /// <summary>Just enough of a group to walk up the parent chain without loading it all.</summary>
     public sealed record GroupParentLink(int? ParentId);
@@ -15,7 +15,7 @@ namespace TaskTracker.Api.Repositories
     public interface IGroupRepository
     {
         /// <summary>
-        /// Every group, ordered by name (then id), with its task count. <paramref name="archived"/>
+        /// Every group, ordered by name (then id), with its task counts (two queries in all, however many groups there are). <paramref name="archived"/>
         /// keeps only archived (true) or only active (false) groups; null keeps both. Not tracked.
         /// </summary>
         Task<List<GroupWithCount>> ListAsync(bool? archived, CancellationToken ct = default);
@@ -26,8 +26,10 @@ namespace TaskTracker.Api.Repositories
         /// <summary>The group with this id, or null. Tracked, so changes are saved by <see cref="SaveChangesAsync"/>.</summary>
         Task<Group?> GetForUpdateAsync(int id, CancellationToken ct = default);
 
-        /// <summary>How many tasks are directly in the group (not counting those only in a subgroup).</summary>
-        Task<int> CountTasksAsync(int id, CancellationToken ct = default);
+        /// <summary>How many tasks are directly in the group, and in it or any group below it (each task once).</summary>
+        Task<GroupTaskCount> CountTasksAsync(int id, CancellationToken ct = default);
+
+        Task<bool> ExistsAsync(int id, CancellationToken ct = default);
 
         Task<bool> HasSubgroupsAsync(int id, CancellationToken ct = default);
 
@@ -46,6 +48,12 @@ namespace TaskTracker.Api.Repositories
         void Add(Group group);
 
         void Remove(Group group);
+
+        /// <summary>
+        /// Makes the next save write the group's own row even if none of its columns changed, so its
+        /// version moves on and the save checks the version it read.
+        /// </summary>
+        void MarkChanged(Group group);
 
         Task SaveChangesAsync(CancellationToken ct = default);
     }

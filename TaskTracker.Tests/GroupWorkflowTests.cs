@@ -1,5 +1,6 @@
 using TaskTracker.Api.Dtos;
 using TaskTracker.Api.Model;
+using TaskTracker.Api.Repositories;
 using TaskTracker.Api.Service;
 using TaskTracker.Tests.Fakes;
 
@@ -35,10 +36,10 @@ public class GroupWorkflowTests
         var result = await workflow.CreateAsync(Request("  TaskTracker  ", parent.Id));
 
         Assert.True(result.Succeeded);
-        var (group, taskCount) = result.Value!;
+        var (group, counts) = result.Value!;
         Assert.NotEqual(0, group.Id);
         Assert.Equal(parent.Id, group.ParentId);
-        Assert.Equal(0, taskCount);
+        Assert.Equal(new GroupTaskCount(0, 0), counts);
         Assert.Equal(1, repo.Saves);
     }
 
@@ -148,7 +149,7 @@ public class GroupWorkflowTests
 
         Assert.True(result.Succeeded);
         Assert.Equal("HOME", group.Name);
-        Assert.Equal(3, result.Value!.TaskCount);
+        Assert.Equal(3, result.Value!.Counts.Direct);
         Assert.Equal(1, repo.Saves);
     }
 

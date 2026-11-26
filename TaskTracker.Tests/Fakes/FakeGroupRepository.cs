@@ -38,8 +38,11 @@ public sealed class FakeGroupRepository : IGroupRepository
     public Task<Group?> GetForUpdateAsync(int id, CancellationToken ct = default) =>
         Task.FromResult(stored.GetValueOrDefault(id));
 
-    public Task<int> CountTasksAsync(int id, CancellationToken ct = default) =>
-        Task.FromResult(TaskCounts.GetValueOrDefault(id));
+    public Task<GroupTaskCount> CountTasksAsync(int id, CancellationToken ct = default) =>
+        Task.FromResult(new GroupTaskCount(TaskCounts.GetValueOrDefault(id), TaskCounts.GetValueOrDefault(id)));
+
+    public Task<bool> ExistsAsync(int id, CancellationToken ct = default) =>
+        Task.FromResult(stored.ContainsKey(id));
 
     public Task<bool> HasSubgroupsAsync(int id, CancellationToken ct = default) =>
         Task.FromResult(stored.Values.Any(g => g.ParentId == id));
@@ -57,6 +60,10 @@ public sealed class FakeGroupRepository : IGroupRepository
     public void Add(Group group) => added.Add(group);
 
     public void Remove(Group group) => removed.Add(group);
+
+    public void MarkChanged(Group group)
+    {
+    }
 
     public Task SaveChangesAsync(CancellationToken ct = default)
     {

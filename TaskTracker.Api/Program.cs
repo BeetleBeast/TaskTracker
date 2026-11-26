@@ -1,9 +1,13 @@
 using System.ComponentModel;
 using System.Reflection;
 using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Microsoft.OpenApi.Models;
 using TaskTracker.Api.Data;
+using TaskTracker.Api.Formatters;
+using TaskTracker.Api.Infrastructure;
 using TaskTracker.Api.Repositories;
 using TaskTracker.Api.Service;
 
@@ -19,6 +23,8 @@ builder.Services.AddControllers()
         options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter(allowIntegerValues: false)));
 builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter(allowIntegerValues: false)));
+// PATCH bodies are JSON merge patches (application/merge-patch+json); see MergePatchInputFormatter.
+builder.Services.AddTransient<IConfigureOptions<MvcOptions>, MergePatchInputFormatter.Setup>();
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi(options =>
 {
@@ -29,9 +35,12 @@ builder.Services.AddOpenApi(options =>
     // into the shared enum schema, and OpenAPI 3.0 ignores anything written next to a $ref, so
     // such a field is wrapped as { allOf: [ enum ], description: field text }. The enum stays
     // shared (and described once), while the field keeps its own text.
+    //
+    // A nullable enum (e.g. status in a PATCH body) gets the same treatment; its shared schema
+    // (NullableOfStatusType) keeps null among its values and is marked nullable.
     options.AddSchemaTransformer((schema, context, _) =>
     {
-        var type = context.JsonTypeInfo.Type;
+        var type = Nullable.GetUnderlyingType(context.JsonTypeInfo.Type) ?? context.JsonTypeInfo.Type;
         if (!type.IsEnum) return Task.CompletedTask;
 
         var fieldDescription = context.JsonPropertyInfo is null ? null : schema.Description;
@@ -47,10 +56,12 @@ builder.Services.AddOpenApi(options =>
                 Type = schema.Type,
                 Enum = schema.Enum,
                 Description = schema.Description,
+                Nullable = schema.Nullable,
                 Annotations = schema.Annotations, // keeps the generator's marker, so this part becomes the shared $ref
             };
             schema.Type = null;
             schema.Enum = [];
+            schema.Nullable = false;
             schema.Annotations = new Dictionary<string, object>();
             schema.AllOf = [enumSchema];
             schema.Description = fieldDescription;
@@ -69,9 +80,16 @@ builder.Services.AddScoped<TaskService>();
 builder.Services.AddScoped<TaskWorkflow>();
 builder.Services.AddScoped<GroupWorkflow>();
 
+// Error responses (RFC 7807) and health checks; see Infrastructure/.
+builder.Services.AddApiErrorHandling();
+builder.Services.AddApiHealthChecks();
+
 var app = builder.Build();
 
 // Configure the HTTP request pipeline.
+
+// First, so it also covers everything below it: unhandled exception -> 500, empty 404/405/415 -> problem+json.
+app.UseApiErrorHandling();
 
 // This must come before Swagger. Otherwise the Swagger page is served over http while the
 // OpenAPI document it fetches is redirected to https, which the browser blocks as a
@@ -94,6 +112,7 @@ if (app.Environment.IsDevelopment())
 app.UseAuthorization();
 
 app.MapControllers();
+app.MapApiHealthChecks(); // /health, /health/live
 
 app.Run();
 
