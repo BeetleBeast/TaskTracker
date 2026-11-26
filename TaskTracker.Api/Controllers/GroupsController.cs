@@ -1,16 +1,14 @@
 using System.ComponentModel;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
-using TaskTracker.Api.Data;
 using TaskTracker.Api.Dtos;
-using TaskTracker.Api.Model;
+using TaskTracker.Api.Repositories;
 
 namespace TaskTracker.Api.Controllers;
 
 // [Route("api/[controller]")] maps this class to /api/groups (class name minus "Controller").
 [ApiController]
 [Route("api/[controller]")]
-public class GroupsController(TaskDbContext db) : ControllerBase
+public class GroupsController(IGroupRepository groups) : ControllerBase
 {
     // Guards the parent-loop check against bad data; real trees are nowhere near this deep.
     private const int MaxNesting = 1000;
@@ -25,16 +23,7 @@ public class GroupsController(TaskDbContext db) : ControllerBase
         bool? archived,
         CancellationToken ct)
     {
-        IQueryable<Group> query = db.Groups.AsNoTracking();
-
-        if (archived is { } wanted)
-            query = query.Where(g => g.Archived == wanted);
-
-        var rows = await query
-            .OrderBy(g => g.Name)
-            .ThenBy(g => g.Id)
-            .Select(g => new { Group = g, TaskCount = db.TaskGroups.Count(m => m.GroupId == g.Id) })
-            .ToListAsync(ct);
+        var rows = await groups.ListAsync(archived, ct);
 
         return rows.Select(r => r.Group.ToResponse(r.TaskCount)).ToList();
     }
@@ -47,8 +36,8 @@ public class GroupsController(TaskDbContext db) : ControllerBase
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<GroupResponse>> GetById(int id, CancellationToken ct)
     {
-        var group = await db.Groups.AsNoTracking().FirstOrDefaultAsync(g => g.Id == id, ct);
-        return group is null ? NotFound() : group.ToResponse(await CountTasksAsync(id, ct));
+        var group = await groups.GetAsync(id, ct);
+        return group is null ? NotFound() : group.ToResponse(await groups.CountTasksAsync(id, ct));
     }
 
     // POST /api/groups
@@ -64,8 +53,8 @@ public class GroupsController(TaskDbContext db) : ControllerBase
             return problem;
 
         var group = request.ToEntity();
-        db.Groups.Add(group);
-        await db.SaveChangesAsync(ct);
+        groups.Add(group);
+        await groups.SaveChangesAsync(ct);
 
         return CreatedAtAction(nameof(GetById), new { id = group.Id }, group.ToResponse(0));
     }
@@ -80,16 +69,16 @@ public class GroupsController(TaskDbContext db) : ControllerBase
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<GroupResponse>> Update(int id, GroupRequest request, CancellationToken ct)
     {
-        var group = await db.Groups.FirstOrDefaultAsync(g => g.Id == id, ct);
+        var group = await groups.GetForUpdateAsync(id, ct);
         if (group is null) return NotFound();
 
         if (await CheckRequestAsync(id, request, ct) is { } problem)
             return problem;
 
         request.ApplyTo(group);
-        await db.SaveChangesAsync(ct);
+        await groups.SaveChangesAsync(ct);
 
-        return group.ToResponse(await CountTasksAsync(id, ct));
+        return group.ToResponse(await groups.CountTasksAsync(id, ct));
     }
 
     // DELETE /api/groups/5 - refuses while the group still has subgroups or tasks.
@@ -101,29 +90,26 @@ public class GroupsController(TaskDbContext db) : ControllerBase
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Delete(int id, CancellationToken ct)
     {
-        var group = await db.Groups.FirstOrDefaultAsync(g => g.Id == id, ct);
+        var group = await groups.GetForUpdateAsync(id, ct);
         if (group is null) return NotFound();
 
-        if (await db.Groups.AnyAsync(g => g.ParentId == id, ct))
+        if (await groups.HasSubgroupsAsync(id, ct))
             return Problem(
                 title: "Group has subgroups",
                 detail: "Delete or move its subgroups first, or archive the group instead.",
                 statusCode: StatusCodes.Status409Conflict);
 
-        if (await db.TaskGroups.AnyAsync(m => m.GroupId == id, ct))
+        if (await groups.HasTasksAsync(id, ct))
             return Problem(
                 title: "Group has tasks",
                 detail: "Take its tasks out of the group first, or archive the group instead.",
                 statusCode: StatusCodes.Status409Conflict);
 
-        db.Groups.Remove(group);
-        await db.SaveChangesAsync(ct);
+        groups.Remove(group);
+        await groups.SaveChangesAsync(ct);
 
         return NoContent();
     }
-
-    private Task<int> CountTasksAsync(int groupId, CancellationToken ct) =>
-        db.TaskGroups.CountAsync(m => m.GroupId == groupId, ct);
 
     // Checks a create (groupId null) or update. A bad parent is a 400 on ParentId; a name that a
     // sibling already uses is a 409. Returns null when the request is fine.
@@ -135,11 +121,7 @@ public class GroupsController(TaskDbContext db) : ControllerBase
             return ValidationProblem(ModelState);
         }
 
-        // SQL Server compares text ignoring case by default (and the unique index agrees), but
-        // lower-casing both sides keeps this check from depending on the database collation.
-        var name = request.Name.Trim().ToLower();
-        var taken = await db.Groups.AnyAsync(
-            g => g.ParentId == request.ParentId && g.Id != groupId && g.Name.ToLower() == name, ct);
+        var taken = await groups.NameTakenAsync(request.ParentId, request.Name.Trim(), groupId, ct);
 
         return taken
             ? Problem(
@@ -164,10 +146,7 @@ public class GroupsController(TaskDbContext db) : ControllerBase
             if (depth > MaxNesting)
                 return "Groups are nested too deeply.";
 
-            var row = await db.Groups.AsNoTracking()
-                .Where(g => g.Id == id)
-                .Select(g => new { g.ParentId })
-                .FirstOrDefaultAsync(ct);
+            var row = await groups.GetParentLinkAsync(id, ct);
 
             if (row is null)
                 return depth == 0 ? $"Group {parentId} does not exist." : null;
