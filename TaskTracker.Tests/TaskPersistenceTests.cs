@@ -5,13 +5,13 @@ using TaskTracker.Api.Model;
 namespace TaskTracker.Tests;
 
 /// <summary>
-/// Round-trips tasks through a real SQL Server. Needs SQL Express at .\SQLEXPRESS;
+/// Round-trips tasks through a real SQL Server. Needs a local SQL Server (default instance);
 /// uses its own throwaway database, never the app's TaskTracker database.
 /// </summary>
 public class TaskPersistenceTests : IAsyncLifetime
 {
     private const string ConnectionString =
-        @"Server=.\SQLEXPRESS;Database=TaskTracker_Tests;Trusted_Connection=True;TrustServerCertificate=True";
+        @"Server=.;Database=TaskTracker_Tests;Trusted_Connection=True;TrustServerCertificate=True";
 
     private static TaskDbContext NewContext() =>
         new(new DbContextOptionsBuilder<TaskDbContext>().UseSqlServer(ConnectionString).Options);

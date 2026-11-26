@@ -1,10 +1,9 @@
 using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
-using TaskTracker.Api.Data;
 using TaskTracker.Api.Dtos;
 using TaskTracker.Api.Model;
+using TaskTracker.Api.Repositories;
 using TaskTracker.Api.Service;
 
 namespace TaskTracker.Api.Controllers;
@@ -13,7 +12,7 @@ namespace TaskTracker.Api.Controllers;
 // [Route("api/[controller]")] maps this class to /api/tasks (class name minus "Controller").
 [ApiController]
 [Route("api/[controller]")]
-public class TasksController(TaskDbContext db, TaskService service, TimeProvider time) : ControllerBase
+public class TasksController(ITaskRepository tasks, TaskService service, TimeProvider time) : ControllerBase
 {
     // Guards the parent-loop check against bad data; real trees are nowhere near this deep.
     private const int MaxNesting = 1000;
@@ -49,51 +48,10 @@ public class TasksController(TaskDbContext db, TaskService service, TimeProvider
         int offset = 0,
         CancellationToken ct = default)
     {
-        IQueryable<TaskItem> query = db.Tasks.AsNoTracking();
+        var filter = new TaskFilter(status, tag, parentId, topLevel == true, dueFrom, dueTo, search, limit, offset);
+        var found = await tasks.ListAsync(filter, ct);
 
-        if (status is { Length: > 0 })
-            query = query.Where(t => status.Contains(t.Status));
-
-        if (!string.IsNullOrWhiteSpace(tag))
-        {
-            var wanted = tag.Trim();
-            query = query.Where(t => t.Tags.Contains(wanted));
-        }
-
-        if (parentId is { } parent)
-            query = query.Where(t => t.ParentId == parent);
-
-        if (topLevel == true)
-            query = query.Where(t => t.ParentId == null);
-
-        // Dates are whole days, so dueTo includes everything due that day.
-        if (dueFrom is { } from)
-        {
-            var start = from.ToDateTime(TimeOnly.MinValue);
-            query = query.Where(t => t.DueDate >= start);
-        }
-
-        if (dueTo is { } to)
-        {
-            var end = to.AddDays(1).ToDateTime(TimeOnly.MinValue);
-            query = query.Where(t => t.DueDate < end);
-        }
-
-        if (!string.IsNullOrWhiteSpace(search))
-        {
-            var text = search.Trim();
-            query = query.Where(t => t.Title.Contains(text));
-        }
-
-        var tasks = await query
-            .OrderBy(t => t.DueDate == null)
-            .ThenBy(t => t.DueDate)
-            .ThenBy(t => t.Id)
-            .Skip(offset)
-            .Take(limit)
-            .ToListAsync(ct);
-
-        return tasks.Select(t => t.ToResponse()).ToList();
+        return found.Select(t => t.ToResponse()).ToList();
     }
 
     // GET /api/tasks/5
@@ -104,7 +62,7 @@ public class TasksController(TaskDbContext db, TaskService service, TimeProvider
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<TaskResponse>> GetById(int id, CancellationToken ct)
     {
-        var task = await db.Tasks.AsNoTracking().FirstOrDefaultAsync(t => t.Id == id, ct);
+        var task = await tasks.GetAsync(id, ct);
         return task is null ? NotFound() : task.ToResponse();
     }
 
@@ -120,8 +78,8 @@ public class TasksController(TaskDbContext db, TaskService service, TimeProvider
             return ParentProblem(problem);
 
         var task = request.ToEntity(Now);
-        db.Tasks.Add(task);
-        await db.SaveChangesAsync(ct);
+        tasks.Add(task);
+        await tasks.SaveChangesAsync(ct);
 
         return CreatedAtAction(nameof(GetById), new { id = task.Id }, task.ToResponse());
     }
@@ -135,14 +93,14 @@ public class TasksController(TaskDbContext db, TaskService service, TimeProvider
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<TaskResponse>> Update(int id, UpdateTaskRequest request, CancellationToken ct)
     {
-        var task = await db.Tasks.FirstOrDefaultAsync(t => t.Id == id, ct);
+        var task = await tasks.GetForUpdateAsync(id, ct);
         if (task is null) return NotFound();
 
         if (request.ParentId is { } parentId && await CheckParentAsync(id, parentId, ct) is { } problem)
             return ParentProblem(problem);
 
         request.ApplyTo(task, Now);
-        await db.SaveChangesAsync(ct);
+        await tasks.SaveChangesAsync(ct);
 
         return task.ToResponse();
     }
@@ -156,17 +114,17 @@ public class TasksController(TaskDbContext db, TaskService service, TimeProvider
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Delete(int id, CancellationToken ct)
     {
-        var task = await db.Tasks.FirstOrDefaultAsync(t => t.Id == id, ct);
+        var task = await tasks.GetForUpdateAsync(id, ct);
         if (task is null) return NotFound();
 
-        if (await db.Tasks.AnyAsync(t => t.ParentId == id, ct))
+        if (await tasks.HasSubtasksAsync(id, ct))
             return Problem(
                 title: "Task has subtasks",
                 detail: "Delete or move its subtasks first.",
                 statusCode: StatusCodes.Status409Conflict);
 
-        db.Tasks.Remove(task);
-        await db.SaveChangesAsync(ct);
+        tasks.Remove(task);
+        await tasks.SaveChangesAsync(ct);
 
         return NoContent();
     }
@@ -182,7 +140,7 @@ public class TasksController(TaskDbContext db, TaskService service, TimeProvider
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<TaskResponse>> Complete(int id, CancellationToken ct)
     {
-        var task = await db.Tasks.FirstOrDefaultAsync(t => t.Id == id, ct);
+        var task = await tasks.GetForUpdateAsync(id, ct);
         if (task is null) return NotFound();
 
         bool finished;
@@ -203,7 +161,7 @@ public class TasksController(TaskDbContext db, TaskService service, TimeProvider
             await ResetSubtasksAsync(task.Id, Now, ct);
 
         // One save, so the task and its subtasks change together or not at all.
-        await db.SaveChangesAsync(ct);
+        await tasks.SaveChangesAsync(ct);
 
         return task.ToResponse();
     }
@@ -223,10 +181,7 @@ public class TasksController(TaskDbContext db, TaskService service, TimeProvider
             if (depth > MaxNesting)
                 return "Subtasks are nested too deeply.";
 
-            var row = await db.Tasks.AsNoTracking()
-                .Where(t => t.Id == id)
-                .Select(t => new { t.ParentId })
-                .FirstOrDefaultAsync(ct);
+            var row = await tasks.GetParentLinkAsync(id, ct);
 
             if (row is null)
                 return depth == 0 ? $"Task {parentId} does not exist." : null;
@@ -253,9 +208,7 @@ public class TasksController(TaskDbContext db, TaskService service, TimeProvider
         while (level.Count > 0)
         {
             var parents = level;
-            var children = await db.Tasks
-                .Where(t => t.ParentId != null && parents.Contains(t.ParentId.Value))
-                .ToListAsync(ct);
+            var children = await tasks.GetChildrenForUpdateAsync(parents, ct);
 
             level = [];
             foreach (var child in children)

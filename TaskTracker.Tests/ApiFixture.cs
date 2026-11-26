@@ -27,7 +27,7 @@ public sealed class ApiFixture : WebApplicationFactory<Program>, IAsyncLifetime
     public TestClock Clock { get; } = new(new DateTime(2026, 11, 24, 9, 0, 0));
 
     private readonly string _connectionString =
-        $@"Server=.\SQLEXPRESS;Database=TaskTracker_ApiTests_{Guid.NewGuid():N};Trusted_Connection=True;TrustServerCertificate=True";
+        $@"Server=.;Database=TaskTracker_ApiTests_{Guid.NewGuid():N};Trusted_Connection=True;TrustServerCertificate=True";
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {

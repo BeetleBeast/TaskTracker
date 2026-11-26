@@ -6,7 +6,7 @@ Built with ASP.NET Core (.NET 9), EF Core and SQL Server (SQL Express).
 
 ## Running it
 
-You need the .NET 9 SDK and SQL Server Express (instance `.\SQLEXPRESS`).
+You need the .NET 9 SDK and a local SQL Server (the default instance, `.`).
 
 ```powershell
 dotnet tool restore                                   # installs dotnet-ef
