@@ -38,7 +38,6 @@ public class TaskPersistenceTests : IAsyncLifetime
         {
             var task = new TaskItem
             {
-                Id = 0,
                 Title = "Water the plants",
                 Description = "Balcony first",
                 Status = StatusType.InProgress,
@@ -81,7 +80,7 @@ public class TaskPersistenceTests : IAsyncLifetime
         int id;
         await using (var db = NewContext())
         {
-            var task = new TaskItem { Id = 0, Title = "Minimal" };
+            var task = new TaskItem { Title = "Minimal" };
             db.Tasks.Add(task);
             await db.SaveChangesAsync();
             id = task.Id;
@@ -106,12 +105,12 @@ public class TaskPersistenceTests : IAsyncLifetime
         int parentId;
         await using (var db = NewContext())
         {
-            var parent = new TaskItem { Id = 0, Title = "Plan the trip" };
+            var parent = new TaskItem { Title = "Plan the trip" };
             db.Tasks.Add(parent);
             await db.SaveChangesAsync();
             parentId = parent.Id;
 
-            db.Tasks.Add(new TaskItem { Id = 0, Title = "Book flights", ParentId = parentId });
+            db.Tasks.Add(new TaskItem { Title = "Book flights", ParentId = parentId });
             await db.SaveChangesAsync();
         }
 
@@ -129,7 +128,7 @@ public class TaskPersistenceTests : IAsyncLifetime
     public async Task Priority_outside_1_to_10_is_rejected_by_the_database()
     {
         await using var db = NewContext();
-        db.Tasks.Add(new TaskItem { Id = 0, Title = "Too important", Priority = 11 });
+        db.Tasks.Add(new TaskItem { Title = "Too important", Priority = 11 });
 
         await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
     }
@@ -148,7 +147,7 @@ public class TaskPersistenceTests : IAsyncLifetime
             await db.SaveChangesAsync();
             (firstId, secondId) = (first.Id, second.Id);
 
-            var task = new TaskItem { Id = 0, Title = "TaskTracker API", Memberships = [new TaskGroup { GroupId = firstId }, new TaskGroup { GroupId = secondId }] };
+            var task = new TaskItem { Title = "TaskTracker API", Memberships = [new TaskGroup { GroupId = firstId }, new TaskGroup { GroupId = secondId }] };
             db.Tasks.Add(task);
             await db.SaveChangesAsync();
             taskId = task.Id;
@@ -196,7 +195,7 @@ public class TaskPersistenceTests : IAsyncLifetime
             await db.SaveChangesAsync();
             groupId = group.Id;
 
-            var task = new TaskItem { Id = 0, Title = "member", Memberships = [new TaskGroup { GroupId = groupId }] };
+            var task = new TaskItem { Title = "member", Memberships = [new TaskGroup { GroupId = groupId }] };
             db.Tasks.Add(task);
             await db.SaveChangesAsync();
             taskId = task.Id;
