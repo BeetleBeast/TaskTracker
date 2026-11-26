@@ -18,5 +18,9 @@ namespace TaskTracker.Api.Model
         public bool Archived { get; set; }
 
         public int? ParentId { get; set; }
+
+        // SQL Server rowversion, changed by the database on every write to the row. Concurrency
+        // token and ETag, like TaskItem.RowVersion.
+        public byte[] RowVersion { get; set; } = [];
     }
 }

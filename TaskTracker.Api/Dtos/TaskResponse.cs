@@ -21,5 +21,6 @@ namespace TaskTracker.Api.Dtos
         [property: Description("How many times this task has been completed. Repeating tasks reset after each completion, so this is their only history.")] int CompletionCount,
         DateTime CreatedAt,
         DateTime UpdatedAt,
-        [property: Description("When it was last completed, or null if never.")] DateTime? CompletedAt);
+        [property: Description("When it was last completed, or null if never.")] DateTime? CompletedAt,
+        [property: Description("The task's current version, e.g. 00000000000007D1. It changes every time the task is written (group changes included) and is the same value as the ETag header, without the quotes. Send it back as If-Match: \"<version>\" to make a change only if nobody has changed the task since you read it.")] string Version);
 }

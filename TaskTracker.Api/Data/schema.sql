@@ -31,6 +31,7 @@ CREATE TABLE [dbo].[Groups] (
     [Color]       NVARCHAR(7)    NULL,          -- "#rrggbb"
     [Archived]    BIT            NOT NULL,
     [ParentId]    INT            NULL,
+    [RowVersion]  ROWVERSION     NOT NULL,      -- changes on every write; the API's ETag
 
     CONSTRAINT [PK_Groups] PRIMARY KEY ([Id]),
 
@@ -63,6 +64,7 @@ CREATE TABLE [dbo].[Tasks] (
     [History_CreatedAt]   DATETIME2      NOT NULL,
     [History_UpdatedAt]   DATETIME2      NOT NULL,
     [History_CompletedAt] DATETIME2      NULL,
+    [RowVersion]          ROWVERSION     NOT NULL,   -- changes on every write; the API's ETag
 
     CONSTRAINT [PK_Tasks] PRIMARY KEY ([Id]),
     CONSTRAINT [CK_Tasks_Priority] CHECK ([Priority] IS NULL OR [Priority] BETWEEN 1 AND 10),
