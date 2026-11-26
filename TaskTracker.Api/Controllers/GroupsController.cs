@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using TaskTracker.Api.Data;
 using TaskTracker.Api.Dtos;
 using TaskTracker.Api.Model;
+using TaskTracker.Api.Service;
 
 namespace TaskTracker.Api.Controllers;
 
@@ -18,7 +19,7 @@ public class GroupsController(TaskDbContext db) : ApiControllerBase
     // GET /api/groups?archived=false
     [HttpGet]
     [EndpointSummary("List groups")]
-    [EndpointDescription("Returns every group, ordered by name, each with taskCount (the tasks directly in it). The list is flat: use parentId to build the tree. Archived groups are included unless you filter: archived=false hides them, archived=true returns only them.")]
+    [EndpointDescription("Returns every group, ordered by name, each with taskCount (the tasks directly in it) and totalTaskCount (the tasks in it or in any group nested inside it, each task counted once). The list is flat: use parentId to build the tree. Archived groups are included unless you filter: archived=false hides them, archived=true returns only them.")]
     [ProducesResponseType<List<GroupResponse>>(StatusCodes.Status200OK)]
     public async Task<ActionResult<List<GroupResponse>>> GetAll(
         [FromQuery, Description("false = only groups that are not archived. true = only archived groups. Empty = both.")]
@@ -30,13 +31,15 @@ public class GroupsController(TaskDbContext db) : ApiControllerBase
         if (archived is { } wanted)
             query = query.Where(g => g.Archived == wanted);
 
-        var rows = await query
+        var groups = await query
             .OrderBy(g => g.Name)
             .ThenBy(g => g.Id)
-            .Select(g => new { Group = g, TaskCount = db.TaskGroups.Count(m => m.GroupId == g.Id) })
             .ToListAsync(ct);
 
-        return rows.Select(r => r.Group.ToResponse(r.TaskCount)).ToList();
+        // Counts for every listed group at once: two queries in all, not one per group.
+        var counts = await GroupTaskCounts.ForAsync(db, groups.Select(g => g.Id).ToList(), ct);
+
+        return groups.Select(g => g.ToResponse(counts[g.Id])).ToList();
     }
 
     // GET /api/groups/5
@@ -76,7 +79,7 @@ public class GroupsController(TaskDbContext db) : ApiControllerBase
             return failed;
 
         SetETag(group.RowVersion);
-        return CreatedAtAction(nameof(GetById), new { id = group.Id }, group.ToResponse(0));
+        return CreatedAtAction(nameof(GetById), new { id = group.Id }, group.ToResponse(new GroupTaskCount(0, 0)));
     }
 
     // PUT /api/groups/5 - replaces every editable field.
@@ -167,8 +170,8 @@ public class GroupsController(TaskDbContext db) : ApiControllerBase
         return null;
     }
 
-    private Task<int> CountTasksAsync(int groupId, CancellationToken ct) =>
-        db.TaskGroups.CountAsync(m => m.GroupId == groupId, ct);
+    private async Task<GroupTaskCount> CountTasksAsync(int groupId, CancellationToken ct) =>
+        (await GroupTaskCounts.ForAsync(db, [groupId], ct))[groupId];
 
     // Checks a create (groupId null) or update. A bad parent is a 400 on ParentId; a name that a
     // sibling already uses is a 409. Returns null when the request is fine.

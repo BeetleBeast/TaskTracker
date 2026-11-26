@@ -16,6 +16,7 @@ dotnet run --project TaskTracker.Api
 [`TaskTracker.Api/Data/schema.sql`](TaskTracker.Api/Data/schema.sql) is the whole database setup in one plain SQL file. You can also open it in SSMS or Azure Data Studio and run it there.
 
 - API: `http://localhost:5167/api/tasks` and `http://localhost:5167/api/groups`
+- Health: `http://localhost:5167/health` and `http://localhost:5167/health/live` (see "Errors and health")
 - Swagger UI (Development only): `http://localhost:5167/swagger`
 - Ready-made requests: [`TaskTracker.Api/TaskTracker.Api.http`](TaskTracker.Api/TaskTracker.Api.http)
 
@@ -59,7 +60,8 @@ Enums are sent and returned by name (`"InProgress"`), never as numbers. Dates ar
 
 | | |
 |---|---|
-| `GET /api/tasks` | List. Returns `{ "items": [...], "total": n }`, where `total` is how many tasks match in all, ignoring `limit` and `offset`. Filters: `status` (repeatable), `tag` (repeatable: `tag=home&tag=urgent` needs both), `groupId` (repeatable, needs all; includes subgroups, see "Groups"), `parentId`, `linkedTaskId`, `topLevel`, `dueFrom`, `dueTo` (whole days, inclusive), `search` (title text), `limit` (1 to 500, default 100), `offset`. Soonest due first; undated last. |
+| `GET /api/tasks` | List. Returns `{ "items": [...], "total": n }`, where `total` is how many tasks match in all, ignoring `limit` and `offset`. Filters: `status` (repeatable), `tag` (repeatable: `tag=home&tag=urgent` needs both), `groupId` (repeatable, needs all; includes subgroups, see "Groups"), `parentId`, `linkedTaskId`, `topLevel`, `dueFrom`, `dueTo`, `scheduledFrom`, `scheduledTo` (all whole days, inclusive; tasks without that date never match), `minPriority`, `maxPriority` (1 to 10, inclusive; tasks without a priority never match), `overdue` (see below), `search` (title or description), `searchIn` (`TitleAndDescription`, the default, or `Title`), `sort`, `order` (see below), `limit` (1 to 500, default 100), `offset`. Soonest due first; undated last, unless you sort. |
+| `GET /api/tags` | The tags in use, as `[{ "tag": "home", "count": 3 }]`: most used first, then alphabetical. Counts tasks (each once), and by default every task, `Done` and `Cancelled` included; `status` (repeatable) and `groupId` (repeatable, needs all, includes subgroups) narrow it exactly as on the task list. Tags are matched ignoring case, so `Home` and `home` are one tag, returned in lower case; pass the returned tag as `tag=` on the list to get those tasks. A tag no task has any more is not listed. |
 | `GET /api/tasks/{id}` | One task (with an `ETag` header), or 404 |
 | `POST /api/tasks` | Create (201 with `Location` and `ETag` headers). New tasks start as `ToDo` or `Backlog`. |
 | `PUT /api/tasks/{id}` | Replace every editable field. Anything left out is cleared. Cannot set `Done`, and a task that is already `Done` cannot be updated (409). Optional `If-Match`. |
@@ -67,7 +69,39 @@ Enums are sent and returned by name (`"InProgress"`), never as numbers. Dates ar
 | `PUT /api/tasks/{id}/groups` | Replace which groups the task is in, **Done tasks included**. Body `{ "groupIds": [1, 2] }`; an empty list clears them. Nothing else changes, not even `updatedAt` (only `version` moves on). 404 for an unknown task, 400 for an unknown group. Optional `If-Match`. |
 | `POST /api/tasks/{id}/complete` | Complete the task (see below), or 409 if it is already `Done` or `Cancelled`, or still has open subtasks. Optional `If-Match`. |
 
+`overdue=true` returns the tasks whose `dueDate` is before right now (the server's clock, time of day included: a task due at 09:00 is overdue from 09:01) and whose status is not `Done` or `Cancelled`. `overdue=false` is the same as leaving it out. It combines with the other filters like any of them, so `overdue=true&minPriority=8` is the urgent backlog.
+
+**Sorting.** `sort` is one of `DueDate` (the default), `ScheduledDate`, `Priority`, `CreatedAt`, `UpdatedAt`, `Title`, and `order` is `Asc` (the default) or `Desc`; both ignore case (`sort=dueDate&order=desc` works). Without either, the list is soonest due first with undated tasks last, exactly as it always was. Tasks that lack the field you sort by (no due date, scheduled date or priority) come last in both directions, so `sort=priority&order=desc` is "most important first, unprioritised at the end". Ties are broken by `id`, in the same direction as `order`, so paging through a sorted list never repeats or skips a task. An unknown `sort` or `order` (including an empty one) is a 400 listing the allowed values, and the OpenAPI document lists them as enums.
+
 Invalid requests get a 400 listing each problem by field. A `parentId` must point at an existing task that is not `Done`, and cannot create a loop. A `linkedTaskId` must point at an existing task other than the task itself. Every id in `groupIds` must be an existing group.
+
+## Errors and health
+
+**Every error is a problem document** (RFC 7807, `Content-Type: application/problem+json`) with `status`, `title` and a `traceId`, whatever produced it:
+
+| Status | When |
+|---|---|
+| 400 | Invalid request; `errors` lists each problem by field (see above) |
+| 404, 409 | A missing task or group; a conflict (see the endpoints above) |
+| 404, 405, 415 | An unknown route, a method the route does not allow, a body that is not JSON. These come from the framework itself, not a controller, but look the same. |
+| 500 | An unhandled exception |
+
+A 500 never says what went wrong: no message, no stack trace, no connection string, so nothing leaks to a client. Quote the `traceId` to find the matching entry (with the exception) in the server log. In the Development environment only, `detail` carries the exception and its stack trace.
+
+**Health checks** need no login and are never cached:
+
+| | |
+|---|---|
+| `GET /health/live` | 200 whenever the process is running. Checks nothing else, so a database outage does not make the process look dead (use it for a liveness probe). |
+| `GET /health` | Also checks that SQL Server can be reached: 200 when it can, 503 when it cannot (use it for readiness and monitoring). |
+
+Both return only names, statuses and timings, never the reason a check failed (that is in the server log):
+
+```json
+{ "status": "Healthy", "totalDurationMs": 12, "checks": [ { "name": "database", "status": "Healthy", "durationMs": 11 } ] }
+```
+
+The error handling and health checks are set up in [`TaskTracker.Api/Infrastructure`](TaskTracker.Api/Infrastructure), and `Program.cs` only calls them.
 
 ## Subtasks and finishing a parent
 
@@ -96,11 +130,12 @@ A group is a project or a general direction: `TaskTracker`, `coding`, `home`. A 
 | `archived` | `false` by default. Hides a group you are done with without deleting it; its tasks stay in it |
 | `parentId` | Nests the group inside another. Must exist, cannot be the group itself or one of its own subgroups |
 | `taskCount` | Maintained by the server: tasks directly in this group (not those only in a subgroup) |
+| `totalTaskCount` | Maintained by the server: tasks in this group or in any group below it, at any depth, each task counted once even if it is in several of them. Archived subgroups count, and so do `Done` tasks. It equals `total` from `GET /api/tasks?groupId=<this group>` with no other filter. |
 | `version` | Maintained by the server: changes on every write to the group's own fields (not when tasks join or leave it). Same value as the `ETag` header |
 
 | | |
 |---|---|
-| `GET /api/groups` | Every group as a flat list ordered by name (build the tree from `parentId`). `archived=false` hides archived groups, `archived=true` shows only them. |
+| `GET /api/groups` | Every group as a flat list ordered by name (build the tree from `parentId`). `archived=false` hides archived groups, `archived=true` shows only them. Both counts are worked out for the whole list in two queries, not one per group. |
 | `GET /api/groups/{id}` | One group (with an `ETag` header), or 404 |
 | `POST /api/groups` | Create (201 with `Location` and `ETag` headers) |
 | `PUT /api/groups/{id}` | Replace every editable field. Anything left out is cleared (`archived` goes back to `false`). Optional `If-Match`. |

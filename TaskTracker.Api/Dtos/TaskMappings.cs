@@ -14,7 +14,6 @@ namespace TaskTracker.Api.Dtos
         {
             var task = new TaskItem
             {
-                Id = 0, // assigned by the database
                 Title = request.Title.Trim(),
                 Status = request.Status,
                 CompletionCount = 0,

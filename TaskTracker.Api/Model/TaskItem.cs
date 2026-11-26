@@ -5,8 +5,8 @@ namespace TaskTracker.Api.Model
 {
     public class TaskItem
     {
-        [Required]
-        public required int Id { get; set; }
+        // Assigned by the database (identity column).
+        public int Id { get; set; }
         [Required]
         public required string Title { get; set; }
 
