@@ -10,6 +10,7 @@ public static class HardeningExtensions
     public static IServiceCollection AddApiHardening(this IServiceCollection services)
     {
         services.AddApiKeyAuth();
+        services.AddApiCors();
         return services;
     }
 
@@ -24,6 +25,11 @@ public static class HardeningExtensions
         else
             log.LogWarning("No API key is configured ({Key}): the API is open to anyone who can reach it.", ApiKeyDefaults.ConfigKey);
 
+        app.LogCors(log);
+        app.LogAllowedHosts(log);
+
+        // CORS first: a browser's preflight request carries no API key and must be answered before authentication.
+        app.UseCors();
         app.UseAuthentication();
         return app;
     }
