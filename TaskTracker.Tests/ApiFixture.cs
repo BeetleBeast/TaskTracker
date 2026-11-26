@@ -42,7 +42,7 @@ public sealed class ApiFixture : WebApplicationFactory<Program>, IAsyncLifetime
     public async Task InitializeAsync()
     {
         using var scope = Services.CreateScope();
-        await scope.ServiceProvider.GetRequiredService<TaskDbContext>().Database.EnsureCreatedAsync();
+        await TestSqlServer.CreateDatabaseAsync(scope.ServiceProvider.GetRequiredService<TaskDbContext>());
     }
 
     public new async Task DisposeAsync()
