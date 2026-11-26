@@ -1,0 +1,46 @@
+using Microsoft.AspNetCore.Mvc;
+using TaskTracker.Api.Service;
+
+namespace TaskTracker.Api.Controllers;
+
+/// <summary>Turns the outcome of a service operation into an HTTP response.</summary>
+public static class ServiceResultExtensions
+{
+    /// <summary>
+    /// 404 for NotFound, a 400 validation problem listing each field for Validation, and a 409
+    /// problem for Conflict. Validation errors go through ModelState, so the body has the same
+    /// shape as the 400s ASP.NET produces itself.
+    /// </summary>
+    public static ActionResult ToActionResult(this ControllerBase controller, ServiceProblem problem)
+    {
+        switch (problem.Kind)
+        {
+            case ProblemKind.NotFound:
+                return controller.NotFound();
+
+            case ProblemKind.Validation:
+                foreach (var (field, messages) in problem.Errors)
+                    foreach (var message in messages)
+                        controller.ModelState.AddModelError(field, message);
+                return controller.ValidationProblem(controller.ModelState);
+
+            case ProblemKind.Conflict:
+                return controller.Problem(
+                    title: problem.Title,
+                    detail: problem.Detail,
+                    statusCode: StatusCodes.Status409Conflict);
+
+            default:
+                throw new ArgumentOutOfRangeException(nameof(problem), problem.Kind, "Unknown problem kind.");
+        }
+    }
+
+    /// <summary>The mapped problem, or <paramref name="onSuccess"/> of the value.</summary>
+    public static ActionResult<TResponse> ToActionResult<T, TResponse>(
+        this ControllerBase controller, ServiceResult<T> result, Func<T, TResponse> onSuccess) =>
+        result.Problem is { } problem ? controller.ToActionResult(problem) : onSuccess(result.Value!);
+
+    /// <summary>The mapped problem, or 204 No Content.</summary>
+    public static IActionResult ToActionResult(this ControllerBase controller, ServiceResult result) =>
+        result.Problem is { } problem ? controller.ToActionResult(problem) : controller.NoContent();
+}

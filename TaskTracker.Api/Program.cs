@@ -65,6 +65,7 @@ builder.Services.AddDbContext<TaskDbContext>(options =>
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<ITaskRepository, TaskRepository>();
 builder.Services.AddScoped<TaskService>();
+builder.Services.AddScoped<TaskWorkflow>();
 
 var app = builder.Build();
 
