@@ -21,12 +21,14 @@ public class TasksController(ITaskRepository tasks, TaskService service, TimePro
 
     // GET /api/tasks?status=ToDo&status=InProgress&tag=home&tag=urgent&parentId=3&topLevel=true
     //                &groupId=2&groupId=5&linkedTaskId=1&dueFrom=2026-11-01&dueTo=2026-11-30&search=plants&limit=50&offset=0
-    // All filters are optional and combine with AND. Soonest due first, tasks without a due date last.
+    //                &scheduledFrom=2026-11-01&scheduledTo=2026-11-07&minPriority=5&maxPriority=9&overdue=true&searchIn=Title
+    //                &sort=priority&order=desc
+    // All filters are optional and combine with AND. Soonest due first, tasks without a due date last, unless sorted.
     [HttpGet]
     [EndpointSummary("List tasks")]
     [ProducesResponseType<TaskListResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
-    [EndpointDescription("Returns one page of tasks, soonest due first, with undated tasks last, plus the total number of matching tasks so a client can work out how many pages exist. Every filter is optional; filters you fill in are combined (a task must match all of them). Leave a field empty to ignore it.")]
+    [EndpointDescription("Returns one page of tasks, soonest due first, with undated tasks last, plus the total number of matching tasks so a client can work out how many pages exist. Every filter is optional; filters you fill in are combined (a task must match all of them). Leave a field empty to ignore it. Date filters (dueFrom/dueTo, scheduledFrom/scheduledTo) are whole days, both ends included. overdue=true returns open tasks (not Done or Cancelled) whose due time has already passed. search looks in the title and the description unless searchIn=Title. sort and order change the ordering (the default is dueDate ascending, undated last); an unknown sort or order is a 400.")]
     public async Task<ActionResult<TaskListResponse>> GetAll(
         [FromQuery, Description("Only tasks with one of these statuses. Add the parameter once per status to allow several, e.g. status=ToDo&status=InProgress.")]
         StatusType[]? status,
@@ -44,15 +46,44 @@ public class TasksController(ITaskRepository tasks, TaskService service, TimePro
         DateOnly? dueFrom,
         [FromQuery, Description("Only tasks due on or before this date, written yyyy-MM-dd, e.g. 2026-11-30. The whole day counts, whatever the time. Tasks with no due date are excluded.")]
         DateOnly? dueTo,
-        [FromQuery, Description("Only tasks whose title contains this text, e.g. plants.")]
+        [FromQuery, Description("Only tasks planned (scheduledDate) on or after this date, written yyyy-MM-dd. Tasks with no scheduled date are excluded.")]
+        DateOnly? scheduledFrom,
+        [FromQuery, Description("Only tasks planned (scheduledDate) on or before this date, written yyyy-MM-dd. The whole day counts, whatever the time. Tasks with no scheduled date are excluded.")]
+        DateOnly? scheduledTo,
+        [FromQuery, Range(1, 10), Description("Only tasks with this priority or higher (1 to 10). Tasks with no priority are excluded.")]
+        int? minPriority,
+        [FromQuery, Range(1, 10), Description("Only tasks with this priority or lower (1 to 10). Tasks with no priority are excluded.")]
+        int? maxPriority,
+        [FromQuery, Description("true = only overdue tasks: due before right now (the time of day counts) and not Done or Cancelled. false or empty = no restriction.")]
+        bool? overdue,
+        [FromQuery, Description("Only tasks whose title or description contains this text, e.g. plants. Use searchIn to look in the title only.")]
         string? search,
+        [FromQuery, Description("Where search looks: TitleAndDescription (default) or Title. Has no effect without search.")]
+        SearchScope searchIn = SearchScope.TitleAndDescription,
+        [FromQuery, Description("What to sort by: DueDate (default), ScheduledDate, Priority, CreatedAt, UpdatedAt or Title (not case sensitive). Tasks without a due date, scheduled date or priority always come last. Ties are ordered by id.")]
+        TaskSort sort = TaskSort.DueDate,
+        [FromQuery, Description("Asc (default) or Desc. With sort left out, order applies to the due date.")]
+        SortOrder order = SortOrder.Asc,
         [FromQuery, Range(1, 500), Description("How many tasks to return at most (1 to 500). Default 100.")]
         int limit = 100,
         [FromQuery, Range(0, int.MaxValue), Description("How many tasks to skip before returning results. Use with limit to page through a long list. Default 0.")]
         int offset = 0,
         CancellationToken ct = default)
     {
-        var filter = new TaskFilter(status, tag, groupId, parentId, linkedTaskId, topLevel == true, dueFrom, dueTo, search, limit, offset);
+        // Binding rejects names that aren't in the enum, but it accepts any number (sort=99).
+        // (The parameters are not nullable on purpose: a nullable enum parameter loses its
+        // list of values in the OpenAPI document.)
+        if (!Enum.IsDefined(sort))
+            ModelState.AddModelError(nameof(sort), $"'{sort:D}' is not a valid sort. Use one of: {string.Join(", ", Enum.GetNames<TaskSort>())}.");
+        if (!Enum.IsDefined(order))
+            ModelState.AddModelError(nameof(order), $"'{order:D}' is not a valid order. Use one of: {string.Join(", ", Enum.GetNames<SortOrder>())}.");
+        if (!ModelState.IsValid)
+            return ValidationProblem(ModelState);
+
+        var filter = new TaskFilter(status, tag, groupId, parentId, linkedTaskId, topLevel == true, dueFrom, dueTo, search, limit, offset,
+            ScheduledFrom: scheduledFrom, ScheduledTo: scheduledTo, MinPriority: minPriority, MaxPriority: maxPriority,
+            OverdueAt: overdue == true ? Now : null, SearchIn: searchIn,
+            Sort: sort, Order: order);
         var page = await tasks.ListAsync(filter, ct);
 
         return new TaskListResponse(page.Items.Select(t => t.ToResponse()).ToList(), page.Total);

@@ -200,6 +200,301 @@ public class TasksApiTests : IClassFixture<ApiFixture>
     }
 
     [Fact]
+    public async Task List_scheduled_range_includes_the_whole_last_day()
+    {
+        var tag = NewTag();
+        await Create(new { title = "before", tags = new[] { tag }, scheduledDate = "2026-11-30T23:00:00" });
+        var inside = await Create(new { title = "inside", tags = new[] { tag }, scheduledDate = "2026-12-05T17:00:00" });
+        var lastDay = await Create(new { title = "last day", tags = new[] { tag }, scheduledDate = "2026-12-10T23:30:00" });
+        await Create(new { title = "after", tags = new[] { tag }, scheduledDate = "2026-12-11T00:00:00" });
+        await Create(new { title = "unscheduled", tags = new[] { tag }, dueDate = "2026-12-05T00:00:00" });
+
+        var both = await List($"tag={tag}&scheduledFrom=2026-12-01&scheduledTo=2026-12-10");
+        var fromOnly = await List($"tag={tag}&scheduledFrom=2026-12-10");
+        var toOnly = await List($"tag={tag}&scheduledTo=2026-11-30");
+
+        Assert.Equal([inside.Id, lastDay.Id], both.Select(t => t.Id).Order());
+        Assert.Equal(2, fromOnly.Count);                       // last day and "after"; the unscheduled task never matches
+        Assert.Equal("before", Assert.Single(toOnly).Title);
+    }
+
+    [Fact]
+    public async Task List_scheduled_and_due_ranges_are_independent_and_combine()
+    {
+        var tag = NewTag();
+        var match = await Create(new { title = "match", tags = new[] { tag }, scheduledDate = "2026-12-02T09:00:00", dueDate = "2026-12-20T09:00:00" });
+        await Create(new { title = "scheduled in range, due outside", tags = new[] { tag }, scheduledDate = "2026-12-02T09:00:00", dueDate = "2026-12-30T09:00:00" });
+
+        var result = await List($"tag={tag}&scheduledFrom=2026-12-01&scheduledTo=2026-12-03&dueTo=2026-12-25");
+
+        Assert.Equal([match.Id], result.Select(t => t.Id));
+    }
+
+    [Fact]
+    public async Task List_filters_by_priority_range_and_skips_tasks_without_one()
+    {
+        var tag = NewTag();
+        var low = await Create(new { title = "low", tags = new[] { tag }, priority = 2 });
+        var mid = await Create(new { title = "mid", tags = new[] { tag }, priority = 5 });
+        var high = await Create(new { title = "high", tags = new[] { tag }, priority = 10 });
+        var none = await Create(new { title = "none", tags = new[] { tag } });
+
+        Assert.Equal([mid.Id, high.Id], (await List($"tag={tag}&minPriority=5")).Select(t => t.Id).Order());
+        Assert.Equal([low.Id, mid.Id], (await List($"tag={tag}&maxPriority=5")).Select(t => t.Id).Order());
+        Assert.Equal([mid.Id], (await List($"tag={tag}&minPriority=5&maxPriority=5")).Select(t => t.Id));
+        Assert.Equal([low.Id, mid.Id, high.Id, none.Id], (await List($"tag={tag}")).Select(t => t.Id).Order());
+        Assert.Equal(3, (await ListPage($"tag={tag}&minPriority=1&maxPriority=10")).Total);
+    }
+
+    [Fact]
+    public async Task List_priority_bounds_outside_1_to_10_return_400()
+    {
+        foreach (var query in new[] { "minPriority=0", "minPriority=11", "maxPriority=0", "maxPriority=11", "minPriority=abc" })
+            Assert.Equal(HttpStatusCode.BadRequest, (await _http.GetAsync($"/api/tasks?{query}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task List_overdue_means_due_before_now_and_still_open()
+    {
+        var tag = NewTag();
+        var pastDue = await Create(new { title = "past due", tags = new[] { tag }, dueDate = "2026-11-24T08:59:00" });
+        var yesterday = await Create(new { title = "yesterday", tags = new[] { tag }, dueDate = "2026-11-23T00:00:00", status = "Backlog" });
+        var started = await Create(new { title = "started", tags = new[] { tag }, dueDate = "2026-11-01T00:00:00" });
+        await Put(started.Id, new { title = "started", status = "InProgress", tags = new[] { tag }, dueDate = "2026-11-01T00:00:00" });
+        var done = await Create(new { title = "done", tags = new[] { tag }, dueDate = "2026-11-01T00:00:00" });
+        await Complete(done.Id);
+        var cancelled = await Create(new { title = "cancelled", tags = new[] { tag }, dueDate = "2026-11-01T00:00:00" });
+        await Put(cancelled.Id, new { title = "cancelled", status = "Cancelled", tags = new[] { tag }, dueDate = "2026-11-01T00:00:00" });
+        await Create(new { title = "due later today", tags = new[] { tag }, dueDate = "2026-11-24T17:00:00" });
+        await Create(new { title = "due exactly now", tags = new[] { tag }, dueDate = "2026-11-24T09:00:00" });
+        await Create(new { title = "undated", tags = new[] { tag } });
+
+        var result = await ListPage($"tag={tag}&overdue=true");
+
+        Assert.Equal([pastDue.Id, yesterday.Id, started.Id], result.Items.Select(t => t.Id).Order());
+        Assert.Equal(3, result.Total);
+        Assert.Equal(8, (await ListPage($"tag={tag}&overdue=false")).Total);   // false is "no restriction"
+    }
+
+    [Fact]
+    public async Task List_overdue_follows_the_clock()
+    {
+        var tag = NewTag();
+        var task = await Create(new { title = "tonight", tags = new[] { tag }, dueDate = "2026-11-24T17:00:00" });
+
+        Assert.Empty(await List($"tag={tag}&overdue=true"));
+
+        _api.Clock.Now = new DateTime(2026, 11, 24, 17, 0, 1);
+
+        Assert.Equal([task.Id], (await List($"tag={tag}&overdue=true")).Select(t => t.Id));
+    }
+
+    [Fact]
+    public async Task List_overdue_combines_with_other_filters()
+    {
+        var tag = NewTag();
+        var important = await Create(new { title = "important", tags = new[] { tag }, dueDate = "2026-11-01T00:00:00", priority = 8 });
+        await Create(new { title = "minor", tags = new[] { tag }, dueDate = "2026-11-01T00:00:00", priority = 2 });
+
+        Assert.Equal([important.Id], (await List($"tag={tag}&overdue=true&minPriority=5")).Select(t => t.Id));
+        Assert.Empty(await List($"tag={tag}&overdue=true&status=Done"));
+    }
+
+    [Fact]
+    public async Task List_search_matches_the_description_as_well_as_the_title()
+    {
+        var tag = NewTag();
+        var inTitle = await Create(new { title = "Repot the cactus", tags = new[] { tag } });
+        var inDescription = await Create(new { title = "Garden chore", description = "the cactus on the balcony", tags = new[] { tag } });
+        await Create(new { title = "Unrelated", description = "nothing to see", tags = new[] { tag } });
+        await Create(new { title = "No description", tags = new[] { tag } });
+
+        Assert.Equal([inTitle.Id, inDescription.Id], (await List($"tag={tag}&search=CACTUS")).Select(t => t.Id).Order());
+        Assert.Equal([inTitle.Id, inDescription.Id], (await List($"tag={tag}&search=cactus&searchIn=TitleAndDescription")).Select(t => t.Id).Order());
+        Assert.Equal([inTitle.Id], (await List($"tag={tag}&search=cactus&searchIn=Title")).Select(t => t.Id));
+        Assert.Equal(2, (await ListPage($"tag={tag}&search=cactus")).Total);
+    }
+
+    [Fact]
+    public async Task List_search_treats_wildcard_characters_as_plain_text()
+    {
+        var tag = NewTag();
+        var percent = await Create(new { title = "Save 100% of it", tags = new[] { tag } });
+        await Create(new { title = "Save 100 of it", description = "a_b", tags = new[] { tag } });
+
+        Assert.Equal([percent.Id], (await List($"tag={tag}&search=" + Uri.EscapeDataString("100%"))).Select(t => t.Id));
+        Assert.Empty(await List($"tag={tag}&search=" + Uri.EscapeDataString("a%b")));
+        Assert.Single(await List($"tag={tag}&search=" + Uri.EscapeDataString("a_b")));
+    }
+
+    [Fact]
+    public async Task List_rejects_an_unknown_searchIn()
+    {
+        Assert.Equal(HttpStatusCode.BadRequest, (await _http.GetAsync("/api/tasks?search=x&searchIn=Everywhere")).StatusCode);
+    }
+
+    // ---- list: sorting -------------------------------------------------------------
+
+    [Fact]
+    public async Task List_without_sort_is_the_same_as_sorting_by_due_date_ascending()
+    {
+        var tag = NewTag();
+        await Create(new { title = "undated b", tags = new[] { tag } });
+        await Create(new { title = "later", tags = new[] { tag }, dueDate = "2026-12-10T00:00:00" });
+        await Create(new { title = "sooner", tags = new[] { tag }, dueDate = "2026-12-01T00:00:00" });
+        await Create(new { title = "undated a", tags = new[] { tag } });
+        await Create(new { title = "same day, created second", tags = new[] { tag }, dueDate = "2026-12-01T00:00:00" });
+
+        var byDefault = (await List($"tag={tag}")).Select(t => t.Id).ToList();
+
+        Assert.Equal(byDefault, (await List($"tag={tag}&sort=dueDate")).Select(t => t.Id));
+        Assert.Equal(byDefault, (await List($"tag={tag}&sort=DueDate&order=asc")).Select(t => t.Id));
+        Assert.Equal(byDefault, (await List($"tag={tag}&order=Asc")).Select(t => t.Id));
+    }
+
+    [Fact]
+    public async Task List_sorts_by_due_date_descending_with_undated_tasks_still_last()
+    {
+        var tag = NewTag();
+        var undated = await Create(new { title = "undated", tags = new[] { tag } });
+        var later = await Create(new { title = "later", tags = new[] { tag }, dueDate = "2026-12-10T00:00:00" });
+        var sooner = await Create(new { title = "sooner", tags = new[] { tag }, dueDate = "2026-12-01T00:00:00" });
+
+        Assert.Equal([later.Id, sooner.Id, undated.Id], (await List($"tag={tag}&sort=dueDate&order=desc")).Select(t => t.Id));
+        Assert.Equal([later.Id, sooner.Id, undated.Id], (await List($"tag={tag}&order=desc")).Select(t => t.Id)); // sort left out = due date
+    }
+
+    [Fact]
+    public async Task List_sorts_by_scheduled_date_with_unscheduled_tasks_last_in_both_directions()
+    {
+        var tag = NewTag();
+        var none = await Create(new { title = "none", tags = new[] { tag }, dueDate = "2026-12-01T00:00:00" });
+        var late = await Create(new { title = "late", tags = new[] { tag }, scheduledDate = "2026-12-09T00:00:00" });
+        var early = await Create(new { title = "early", tags = new[] { tag }, scheduledDate = "2026-12-02T00:00:00" });
+
+        Assert.Equal([early.Id, late.Id, none.Id], (await List($"tag={tag}&sort=scheduledDate")).Select(t => t.Id));
+        Assert.Equal([late.Id, early.Id, none.Id], (await List($"tag={tag}&sort=scheduledDate&order=desc")).Select(t => t.Id));
+    }
+
+    [Fact]
+    public async Task List_sorts_by_priority_with_unprioritised_tasks_last_in_both_directions()
+    {
+        var tag = NewTag();
+        var none = await Create(new { title = "none", tags = new[] { tag } });
+        var p7 = await Create(new { title = "p7", tags = new[] { tag }, priority = 7 });
+        var p2 = await Create(new { title = "p2", tags = new[] { tag }, priority = 2 });
+        var p10 = await Create(new { title = "p10", tags = new[] { tag }, priority = 10 });
+
+        Assert.Equal([p2.Id, p7.Id, p10.Id, none.Id], (await List($"tag={tag}&sort=priority")).Select(t => t.Id));
+        Assert.Equal([p10.Id, p7.Id, p2.Id, none.Id], (await List($"tag={tag}&sort=priority&order=desc")).Select(t => t.Id));
+    }
+
+    [Fact]
+    public async Task List_sorts_by_created_and_updated_time()
+    {
+        var tag = NewTag();
+        _api.Clock.Now = new DateTime(2026, 11, 24, 9, 0, 0);
+        var first = await Create(new { title = "first", tags = new[] { tag } });
+        _api.Clock.Now = new DateTime(2026, 11, 24, 10, 0, 0);
+        var second = await Create(new { title = "second", tags = new[] { tag } });
+        _api.Clock.Now = new DateTime(2026, 11, 24, 11, 0, 0);
+        var third = await Create(new { title = "third", tags = new[] { tag } });
+
+        _api.Clock.Now = new DateTime(2026, 11, 25, 9, 0, 0);
+        await Put(first.Id, new { title = "first", status = "InProgress", tags = new[] { tag } }); // touched last
+
+        Assert.Equal([first.Id, second.Id, third.Id], (await List($"tag={tag}&sort=createdAt")).Select(t => t.Id));
+        Assert.Equal([third.Id, second.Id, first.Id], (await List($"tag={tag}&sort=createdAt&order=desc")).Select(t => t.Id));
+        Assert.Equal([second.Id, third.Id, first.Id], (await List($"tag={tag}&sort=updatedAt")).Select(t => t.Id));
+        Assert.Equal([first.Id, third.Id, second.Id], (await List($"tag={tag}&sort=updatedAt&order=desc")).Select(t => t.Id));
+    }
+
+    [Fact]
+    public async Task List_sorts_by_title_ignoring_case()
+    {
+        var tag = NewTag();
+        var banana = await Create(new { title = "banana", tags = new[] { tag } });
+        var cherry = await Create(new { title = "Cherry", tags = new[] { tag } });
+        var apple = await Create(new { title = "APPLE", tags = new[] { tag } });
+
+        Assert.Equal([apple.Id, banana.Id, cherry.Id], (await List($"tag={tag}&sort=title")).Select(t => t.Id));
+        Assert.Equal([cherry.Id, banana.Id, apple.Id], (await List($"tag={tag}&sort=title&order=desc")).Select(t => t.Id));
+    }
+
+    [Fact]
+    public async Task Ties_are_broken_by_id_in_the_direction_of_the_sort_so_paging_is_stable()
+    {
+        var tag = NewTag();
+        var ids = new List<int>();
+        for (var i = 0; i < 5; i++)
+            ids.Add((await Create(new { title = $"t{i}", tags = new[] { tag }, priority = 4 })).Id); // all tied
+
+        Assert.Equal(ids, (await List($"tag={tag}&sort=priority")).Select(t => t.Id));
+        Assert.Equal(Enumerable.Reverse(ids), (await List($"tag={tag}&sort=priority&order=desc")).Select(t => t.Id));
+
+        // Walking the pages one task at a time visits every task exactly once.
+        var walked = new List<int>();
+        for (var offset = 0; offset < 5; offset++)
+            walked.AddRange((await List($"tag={tag}&sort=priority&order=desc&limit=1&offset={offset}")).Select(t => t.Id));
+        Assert.Equal(Enumerable.Reverse(ids), walked);
+    }
+
+    [Fact]
+    public async Task Sorting_combines_with_filters_and_leaves_the_total_alone()
+    {
+        var tag = NewTag();
+        var a = await Create(new { title = "a", tags = new[] { tag }, priority = 3 });
+        var b = await Create(new { title = "b", tags = new[] { tag }, priority = 9 });
+        await Create(new { title = "c", tags = new[] { tag }, priority = 1 });
+
+        var page = await ListPage($"tag={tag}&minPriority=3&sort=priority&order=desc&limit=1");
+
+        Assert.Equal([b.Id], page.Items.Select(t => t.Id));
+        Assert.Equal(2, page.Total);
+        Assert.Equal([a.Id], (await List($"tag={tag}&minPriority=3&sort=priority&order=desc&limit=1&offset=1")).Select(t => t.Id));
+    }
+
+    [Theory]
+    [InlineData("sort=banana")]
+    [InlineData("sort=")]
+    [InlineData("sort=99")]
+    [InlineData("sort=-1")]
+    [InlineData("order=sideways")]
+    [InlineData("order=2")]
+    [InlineData("sort=title&order=up")]
+    public async Task List_with_an_unknown_sort_or_order_returns_a_validation_problem(string query)
+    {
+        var response = await _http.GetAsync($"/api/tasks?{query}");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(400, problem.GetProperty("status").GetInt32());
+        Assert.True(HasErrorOn(problem.GetProperty("errors"), query.StartsWith("order") || query.Contains("&order") ? "order" : "sort"));
+    }
+
+    [Fact]
+    public async Task OpenApi_lists_the_allowed_sort_and_order_values()
+    {
+        var doc = await _http.GetFromJsonAsync<JsonElement>("/openapi/v1.json");
+        var parameters = doc.GetProperty("paths").GetProperty("/api/Tasks").GetProperty("get").GetProperty("parameters");
+
+        string[] EnumValues(string name)
+        {
+            var schema = parameters.EnumerateArray().Single(p => p.GetProperty("name").GetString() == name).GetProperty("schema");
+            // The shared enum is a $ref into components, possibly wrapped in allOf (see Program.cs).
+            var reference = schema.TryGetProperty("$ref", out var r) ? r
+                : schema.TryGetProperty("allOf", out var all) ? all[0].GetProperty("$ref") : default;
+            if (reference.ValueKind != JsonValueKind.Undefined)
+                schema = doc.GetProperty("components").GetProperty("schemas").GetProperty(reference.GetString()!.Split('/').Last());
+            return schema.GetProperty("enum").EnumerateArray().Select(v => v.GetString()!).ToArray();
+        }
+
+        Assert.Equal(["DueDate", "ScheduledDate", "Priority", "CreatedAt", "UpdatedAt", "Title"], EnumValues("sort"));
+        Assert.Equal(["Asc", "Desc"], EnumValues("order"));
+        Assert.Equal(["TitleAndDescription", "Title"], EnumValues("searchIn"));
+    }
+
+    [Fact]
     public async Task List_filters_by_parent_and_top_level()
     {
         var tag = NewTag();
@@ -644,6 +939,7 @@ public class TasksApiTests : IClassFixture<ApiFixture>
         Assert.Null(created.ParentId);
         Assert.False(created.Archived);
         Assert.Equal(0, created.TaskCount);
+        Assert.Equal(0, created.TotalTaskCount);
         Assert.Equal(created, await GetGroup(created.Id));
     }
 
@@ -682,7 +978,7 @@ public class TasksApiTests : IClassFixture<ApiFixture>
 
         Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
         var body = (await updated.Content.ReadFromJsonAsync<GroupResponse>(Json))!;
-        Assert.Equal(new GroupResponse(group.Id, newName, "new", null, false, null, 0), body);
+        Assert.Equal(new GroupResponse(group.Id, newName, "new", null, false, null, 0, 0), body);
         Assert.Equal(body, await GetGroup(group.Id));
     }
 
@@ -709,6 +1005,137 @@ public class TasksApiTests : IClassFixture<ApiFixture>
         Assert.DoesNotContain(onlyArchived, g => g.Id == parent.Id);
         Assert.Equal(all.OrderBy(g => g.Name, StringComparer.OrdinalIgnoreCase).Select(g => g.Id), all.Select(g => g.Id));
     }
+
+    // ---- groups: totalTaskCount ----------------------------------------------------
+
+    [Fact]
+    public async Task A_group_total_counts_tasks_in_it_and_in_every_subgroup()
+    {
+        var coding = await CreateGroup(new { name = NewName() });
+        var tracker = await CreateGroup(new { name = NewName(), parentId = coding.Id });
+        var api = await CreateGroup(new { name = NewName(), parentId = tracker.Id });
+        var home = await CreateGroup(new { name = NewName() });
+        await Create(new { title = "in coding", groupIds = new[] { coding.Id } });
+        await Create(new { title = "in tracker 1", groupIds = new[] { tracker.Id } });
+        await Create(new { title = "in tracker 2", groupIds = new[] { tracker.Id } });
+        await Create(new { title = "in api", groupIds = new[] { api.Id } });
+        await Create(new { title = "in home", groupIds = new[] { home.Id } });
+        await Create(new { title = "loose" });
+
+        var all = await ListGroups("");
+
+        Assert.Equal((1, 4), Counts(all, coding));
+        Assert.Equal((2, 3), Counts(all, tracker));
+        Assert.Equal((1, 1), Counts(all, api));
+        Assert.Equal((1, 1), Counts(all, home));
+        Assert.Equal(Counts(all, coding), Counts(await GetGroup(coding.Id)));
+        Assert.Equal(Counts(all, tracker), Counts(await GetGroup(tracker.Id)));
+    }
+
+    [Fact]
+    public async Task A_task_in_several_subgroups_is_counted_once_in_the_total_of_their_parent()
+    {
+        var coding = await CreateGroup(new { name = NewName() });
+        var a = await CreateGroup(new { name = NewName(), parentId = coding.Id });
+        var b = await CreateGroup(new { name = NewName(), parentId = coding.Id });
+        await Create(new { title = "in both subgroups and the parent", groupIds = new[] { coding.Id, a.Id, b.Id } });
+        await Create(new { title = "only a", groupIds = new[] { a.Id } });
+
+        var all = await ListGroups("");
+
+        Assert.Equal((1, 2), Counts(all, coding));   // not 4: two tasks
+        Assert.Equal((2, 2), Counts(all, a));
+        Assert.Equal((1, 1), Counts(all, b));
+    }
+
+    [Fact]
+    public async Task A_group_total_agrees_with_the_task_list_filtered_by_that_group()
+    {
+        var tag = NewTag();
+        var coding = await CreateGroup(new { name = NewName() });
+        var tracker = await CreateGroup(new { name = NewName(), parentId = coding.Id });
+        var home = await CreateGroup(new { name = NewName(), parentId = coding.Id });
+        await Create(new { title = "1", tags = new[] { tag }, groupIds = new[] { tracker.Id, home.Id } });
+        await Create(new { title = "2", tags = new[] { tag }, groupIds = new[] { coding.Id, tracker.Id } });
+        await Create(new { title = "3", tags = new[] { tag }, groupIds = new[] { home.Id } });
+
+        foreach (var group in new[] { coding, tracker, home })
+            Assert.Equal((await ListPage($"groupId={group.Id}")).Total, (await GetGroup(group.Id)).TotalTaskCount);
+    }
+
+    [Fact]
+    public async Task A_group_total_includes_done_tasks_and_archived_subgroups_and_follows_moves_and_deletes()
+    {
+        var parent = await CreateGroup(new { name = NewName() });
+        var archived = await CreateGroup(new { name = NewName(), parentId = parent.Id, archived = true });
+        var task = await Create(new { title = "in archived", groupIds = new[] { archived.Id } });
+        var done = await Create(new { title = "done", groupIds = new[] { parent.Id } });
+        await Complete(done.Id);
+
+        // Hiding the archived subgroup from the list does not take its tasks out of the parent's total.
+        var visible = await ListGroups("?archived=false");
+        Assert.Equal((1, 2), Counts(visible, parent));
+        Assert.DoesNotContain(visible, g => g.Id == archived.Id);
+
+        // Moving the subgroup to the top level takes its tasks out of the old parent's total.
+        await PutGroup(archived.Id, new { name = archived.Name, archived = true });
+        Assert.Equal((1, 1), Counts(await GetGroup(parent.Id)));
+
+        // A task leaving its group, and a deleted task, leave the totals.
+        await SetGroups(done.Id, Array.Empty<int>());
+        Assert.Equal((0, 0), Counts(await GetGroup(parent.Id)));
+        await SetGroups(task.Id, new[] { parent.Id });
+        Assert.Equal((1, 1), Counts(await GetGroup(parent.Id)));
+        Assert.Equal(HttpStatusCode.NoContent, (await _http.DeleteAsync($"/api/tasks/{task.Id}")).StatusCode);
+        Assert.Equal((0, 0), Counts(await GetGroup(parent.Id)));
+    }
+
+    [Fact]
+    public async Task A_group_update_returns_the_new_totals()
+    {
+        var a = await CreateGroup(new { name = NewName() });
+        var b = await CreateGroup(new { name = NewName() });
+        await Create(new { title = "in b", groupIds = new[] { b.Id } });
+
+        var response = await PutGroup(b.Id, new { name = b.Name, parentId = a.Id });
+        var moved = (await response.Content.ReadFromJsonAsync<GroupResponse>(Json))!;
+
+        Assert.Equal((1, 1), Counts(moved));
+        Assert.Equal((0, 1), Counts(await GetGroup(a.Id)));
+    }
+
+    [Fact]
+    public async Task Listing_groups_does_not_query_once_per_group()
+    {
+        async Task<int> CommandsForList()
+        {
+            var before = _api.Commands.Count;
+            await ListGroups("");
+            return _api.Commands.Count - before;
+        }
+
+        var root = await CreateGroup(new { name = NewName() });
+        await Create(new { title = "t", groupIds = new[] { root.Id } });
+        var withFewGroups = await CommandsForList();
+
+        // Many more groups, nested and with tasks: the number of commands must not grow.
+        var parent = root;
+        for (var i = 0; i < 25; i++)
+        {
+            parent = await CreateGroup(new { name = NewName(), parentId = i % 3 == 0 ? root.Id : parent.Id });
+            await Create(new { title = $"t{i}", groupIds = new[] { parent.Id } });
+        }
+        var withManyGroups = await CommandsForList();
+
+        Assert.True(withFewGroups >= 2, "The command counter is not seeing the app's queries.");
+        Assert.Equal(withFewGroups, withManyGroups);
+        Assert.True(withManyGroups <= 3, $"GET /api/groups sent {withManyGroups} SQL commands.");
+    }
+
+    private static (int Direct, int Total) Counts(GroupResponse group) => (group.TaskCount, group.TotalTaskCount);
+
+    private static (int Direct, int Total) Counts(IEnumerable<GroupResponse> groups, GroupResponse group) =>
+        Counts(groups.Single(g => g.Id == group.Id));
 
     // ---- groups: names -------------------------------------------------------------
 
@@ -1076,6 +1503,114 @@ public class TasksApiTests : IClassFixture<ApiFixture>
 
         Assert.Equal([a.Id, b.Id], result.Single(t => t.Id == task.Id).GroupIds);
         Assert.Contains(result, t => t.Id != task.Id && t.GroupIds.Count == 0);
+    }
+
+    // ---- tags in use ---------------------------------------------------------------
+
+    // The fixture's database is shared by every test, so these scope themselves to a group of their own.
+    private async Task<List<TagResponse>> ListTags(string query = "") =>
+        (await _http.GetFromJsonAsync<List<TagResponse>>($"/api/tags{(query.Length > 0 ? "?" + query : "")}", Json))!;
+
+    [Fact]
+    public async Task Tags_are_listed_with_a_count_most_used_first_then_alphabetical()
+    {
+        var group = await CreateGroup(new { name = NewName() });
+        var g = new[] { group.Id };
+        await Create(new { title = "1", tags = new[] { "home", "urgent" }, groupIds = g });
+        await Create(new { title = "2", tags = new[] { "home", "errand" }, groupIds = g });
+        await Create(new { title = "3", tags = new[] { "home" }, groupIds = g });
+        await Create(new { title = "4", tags = new[] { "work" }, groupIds = g });
+        await Create(new { title = "no tags", groupIds = g });
+
+        var tags = await ListTags($"groupId={group.Id}");
+
+        Assert.Equal(
+            [("home", 3), ("errand", 1), ("urgent", 1), ("work", 1)],
+            tags.Select(t => (t.Tag, t.Count)));
+    }
+
+    [Fact]
+    public async Task Tags_that_differ_only_in_case_are_one_tag_and_come_back_lower_case()
+    {
+        var group = await CreateGroup(new { name = NewName() });
+        var g = new[] { group.Id };
+        await Create(new { title = "1", tags = new[] { "Home" }, groupIds = g });
+        await Create(new { title = "2", tags = new[] { "HOME", "Errand" }, groupIds = g });
+        await Create(new { title = "3", tags = new[] { "home", "Home" }, groupIds = g }); // merged to one when saved
+
+        var tags = await ListTags($"groupId={group.Id}");
+
+        Assert.Equal([("home", 3), ("errand", 1)], tags.Select(t => (t.Tag, t.Count)));
+        // The returned tag is usable as a filter and finds exactly the counted tasks.
+        Assert.Equal(3, (await ListPage($"tag=home&groupId={group.Id}")).Total);
+    }
+
+    [Fact]
+    public async Task Tag_counts_follow_the_status_filter()
+    {
+        var group = await CreateGroup(new { name = NewName() });
+        var g = new[] { group.Id };
+        await Create(new { title = "todo", tags = new[] { "a", "b" }, groupIds = g });
+        await Create(new { title = "backlog", tags = new[] { "a" }, groupIds = g, status = "Backlog" });
+        var done = await Create(new { title = "done", tags = new[] { "a", "c" }, groupIds = g });
+        await Complete(done.Id);
+
+        Assert.Equal([("a", 3), ("b", 1), ("c", 1)], (await ListTags($"groupId={group.Id}")).Select(t => (t.Tag, t.Count)));
+        Assert.Equal([("a", 1), ("c", 1)], (await ListTags($"groupId={group.Id}&status=Done")).Select(t => (t.Tag, t.Count)));
+        Assert.Equal([("a", 2), ("b", 1)], (await ListTags($"groupId={group.Id}&status=ToDo&status=Backlog")).Select(t => (t.Tag, t.Count)));
+        Assert.Empty(await ListTags($"groupId={group.Id}&status=Cancelled"));
+    }
+
+    [Fact]
+    public async Task Tag_counts_follow_the_group_filter_including_subgroups()
+    {
+        var coding = await CreateGroup(new { name = NewName() });
+        var tracker = await CreateGroup(new { name = NewName(), parentId = coding.Id });
+        var home = await CreateGroup(new { name = NewName() });
+        await Create(new { title = "in coding", tags = new[] { "x" }, groupIds = new[] { coding.Id } });
+        await Create(new { title = "in tracker", tags = new[] { "x", "y" }, groupIds = new[] { tracker.Id } });
+        await Create(new { title = "in both branches", tags = new[] { "x" }, groupIds = new[] { tracker.Id, home.Id } });
+        await Create(new { title = "in home", tags = new[] { "z" }, groupIds = new[] { home.Id } });
+
+        Assert.Equal([("x", 3), ("y", 1)], (await ListTags($"groupId={coding.Id}")).Select(t => (t.Tag, t.Count)));   // the "in both" task counts once
+        Assert.Equal([("x", 2), ("y", 1)], (await ListTags($"groupId={tracker.Id}")).Select(t => (t.Tag, t.Count)));
+        Assert.Equal([("x", 1)], (await ListTags($"groupId={coding.Id}&groupId={home.Id}")).Select(t => (t.Tag, t.Count))); // must be in both
+        Assert.Empty(await ListTags("groupId=987654"));
+    }
+
+    [Fact]
+    public async Task Tags_nobody_has_any_more_are_not_listed()
+    {
+        var group = await CreateGroup(new { name = NewName() });
+        var task = await Create(new { title = "t", tags = new[] { "temporary" }, groupIds = new[] { group.Id } });
+        Assert.Contains(await ListTags($"groupId={group.Id}"), t => t.Tag == "temporary");
+
+        await Put(task.Id, new { title = "t", status = "ToDo", groupIds = new[] { group.Id } }); // tags left out, so cleared
+
+        Assert.Empty(await ListTags($"groupId={group.Id}"));
+        Assert.DoesNotContain(await ListTags(), t => t.Tag == "temporary");
+    }
+
+    [Fact]
+    public async Task Tags_with_special_characters_are_counted_as_they_are()
+    {
+        var group = await CreateGroup(new { name = NewName() });
+        var g = new[] { group.Id };
+        await Create(new { title = "1", tags = new[] { "c#", "say \"hi\"", "50%", "über" }, groupIds = g });
+        await Create(new { title = "2", tags = new[] { "C#", "ÜBER" }, groupIds = g });
+
+        var tags = (await ListTags($"groupId={group.Id}")).ToDictionary(t => t.Tag, t => t.Count);
+
+        Assert.Equal(2, tags["c#"]);
+        Assert.Equal(2, tags["über"]);
+        Assert.Equal(1, tags["say \"hi\""]);
+        Assert.Equal(1, tags["50%"]);
+    }
+
+    [Fact]
+    public async Task Tags_reject_an_unknown_status()
+    {
+        Assert.Equal(HttpStatusCode.BadRequest, (await _http.GetAsync("/api/tags?status=Nope")).StatusCode);
     }
 
     // ---- changing groups on any task, Done included --------------------------------

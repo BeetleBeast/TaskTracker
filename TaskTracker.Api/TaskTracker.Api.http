@@ -12,6 +12,22 @@ Accept: application/json
 GET {{TaskTracker.Api_HostAddress}}/api/tasks?groupId=1&groupId=2
 Accept: application/json
 
+### Planned this week, important, text in the title or description (searchIn=Title for title only)
+GET {{TaskTracker.Api_HostAddress}}/api/tasks?scheduledFrom=2026-11-23&scheduledTo=2026-11-29&minPriority=5&search=plants
+Accept: application/json
+
+### What is overdue and still open
+GET {{TaskTracker.Api_HostAddress}}/api/tasks?overdue=true
+Accept: application/json
+
+### Most important first (sort: DueDate, ScheduledDate, Priority, CreatedAt, UpdatedAt, Title; order: Asc, Desc)
+GET {{TaskTracker.Api_HostAddress}}/api/tasks?sort=priority&order=desc
+Accept: application/json
+
+### Tags in use with a count (optionally only for some statuses / a group and its subgroups)
+GET {{TaskTracker.Api_HostAddress}}/api/tags?status=ToDo&status=InProgress&groupId=1
+Accept: application/json
+
 ### Follow-ups of task 1
 GET {{TaskTracker.Api_HostAddress}}/api/tasks?linkedTaskId=1
 Accept: application/json

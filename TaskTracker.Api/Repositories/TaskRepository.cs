@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using TaskTracker.Api.Data;
 using TaskTracker.Api.Model;
@@ -12,29 +13,12 @@ namespace TaskTracker.Api.Repositories
         {
             IQueryable<TaskItem> query = db.Tasks.AsNoTracking();
 
-            if (filter.Statuses is { Length: > 0 } statuses)
-                query = query.Where(t => statuses.Contains(t.Status));
+            query = await FilterByStatusAndGroupsAsync(query, filter.Statuses, filter.GroupIds, ct);
 
             // Every tag given must be on the task.
             var wantedTags = (filter.Tags ?? []).Select(t => t.Trim()).Where(t => t.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase);
             foreach (var wanted in wantedTags)
                 query = query.Where(t => t.Tags.Contains(wanted));
-
-            // Every group given must match, and a group matches its own tasks and those of all its
-            // subgroups. The id/parent pairs are small, so the descendants are worked out in memory.
-            var wantedGroups = (filter.GroupIds ?? []).Distinct().ToList();
-            if (wantedGroups.Count > 0)
-            {
-                var pairs = await db.Groups.AsNoTracking()
-                    .Select(g => new GroupLink(g.Id, g.ParentId))
-                    .ToListAsync(ct);
-
-                foreach (var wanted in wantedGroups)
-                {
-                    var ids = WithDescendants(wanted, pairs).ToArray();
-                    query = query.Where(t => t.Memberships.Any(m => ids.Contains(m.GroupId)));
-                }
-            }
 
             if (filter.ParentId is { } parent)
                 query = query.Where(t => t.ParentId == parent);
@@ -58,24 +42,100 @@ namespace TaskTracker.Api.Repositories
                 query = query.Where(t => t.DueDate < end);
             }
 
+            // Same whole-day rule for the planned date.
+            if (filter.ScheduledFrom is { } scheduledFrom)
+            {
+                var start = scheduledFrom.ToDateTime(TimeOnly.MinValue);
+                query = query.Where(t => t.ScheduledDate >= start);
+            }
+
+            if (filter.ScheduledTo is { } scheduledTo)
+            {
+                var end = scheduledTo.AddDays(1).ToDateTime(TimeOnly.MinValue);
+                query = query.Where(t => t.ScheduledDate < end);
+            }
+
+            // A task without a priority never matches a priority bound.
+            if (filter.MinPriority is { } minPriority)
+                query = query.Where(t => t.Priority >= minPriority);
+
+            if (filter.MaxPriority is { } maxPriority)
+                query = query.Where(t => t.Priority <= maxPriority);
+
+            // Overdue: the due moment has passed (compared exactly, not by whole days) and the task is still open.
+            if (filter.OverdueAt is { } now)
+                query = query.Where(t => t.DueDate < now && t.Status != StatusType.Done && t.Status != StatusType.Cancelled);
+
             if (!string.IsNullOrWhiteSpace(filter.Search))
             {
                 var text = filter.Search.Trim();
-                query = query.Where(t => t.Title.Contains(text));
+                query = filter.SearchIn == SearchScope.Title
+                    ? query.Where(t => t.Title.Contains(text))
+                    : query.Where(t => t.Title.Contains(text) || (t.Description != null && t.Description.Contains(text)));
             }
 
             var total = await query.CountAsync(ct);
 
-            var items = await query
-                .Include(t => t.Memberships)
-                .OrderBy(t => t.DueDate == null)
-                .ThenBy(t => t.DueDate)
-                .ThenBy(t => t.Id)
+            var items = await Sorted(query.Include(t => t.Memberships), filter.Sort, filter.Order == SortOrder.Desc)
                 .Skip(filter.Offset)
                 .Take(filter.Limit)
                 .ToListAsync(ct);
 
             return new TaskPage(items, total);
+        }
+
+        // The tags are a JSON array inside the Tasks row (an NVARCHAR(MAX) column), so there is no
+        // tag table to count over. Three ways to count them:
+        //   - load every task and count in C#: simple, but drags every row across for a few numbers;
+        //   - a hand-written OPENJSON query: fast, but a second place where the tag rules live;
+        //   - let EF unpack the array (SelectMany over the primitive collection), which is the same
+        //     OPENJSON ... CROSS APPLY the `tag` filter in ListAsync already uses.
+        // This takes the third: the database does the counting, and tags are compared with the
+        // same collation as the `tag` filter, so a count here is exactly what `tag=<that tag>`
+        // would return (the filter ignores case, so "Home" and "home" are one tag).
+        // A task is counted once per tag even if its stored array repeats a spelling, so the
+        // count is the number of tasks, never the number of mentions.
+        // The tag comes back lower-cased: tasks may spell the same tag differently, and the
+        // database has no "first spelling wins", so one fixed spelling is the only stable answer.
+        public async Task<List<TagCount>> ListTagCountsAsync(StatusType[]? statuses, int[]? groupIds, CancellationToken ct = default)
+        {
+            var tasks = await FilterByStatusAndGroupsAsync(db.Tasks.AsNoTracking(), statuses, groupIds, ct);
+
+            var rows = await tasks
+                .SelectMany(t => t.Tags, (t, tag) => new { t.Id, Tag = tag.ToLower() })
+                .GroupBy(x => x.Tag)
+                .Select(g => new { Tag = g.Key, Count = g.Select(x => x.Id).Distinct().Count() })
+                .OrderByDescending(x => x.Count)
+                .ThenBy(x => x.Tag)
+                .ToListAsync(ct);
+
+            return rows.Select(r => new TagCount(r.Tag, r.Count)).ToList();
+        }
+
+        // The status and group filters shared by the task list and the tag counts, so both mean the same thing.
+        private async Task<IQueryable<TaskItem>> FilterByStatusAndGroupsAsync(
+            IQueryable<TaskItem> query, StatusType[]? statuses, int[]? groupIds, CancellationToken ct)
+        {
+            if (statuses is { Length: > 0 })
+                query = query.Where(t => statuses.Contains(t.Status));
+
+            // Every group given must match, and a group matches its own tasks and those of all its
+            // subgroups. The id/parent pairs are small, so the descendants are worked out in memory.
+            var wantedGroups = (groupIds ?? []).Distinct().ToList();
+            if (wantedGroups.Count > 0)
+            {
+                var pairs = await db.Groups.AsNoTracking()
+                    .Select(g => new GroupLink(g.Id, g.ParentId))
+                    .ToListAsync(ct);
+
+                foreach (var wanted in wantedGroups)
+                {
+                    var ids = WithDescendants(wanted, pairs).ToArray();
+                    query = query.Where(t => t.Memberships.Any(m => ids.Contains(m.GroupId)));
+                }
+            }
+
+            return query;
         }
 
         public Task<TaskItem?> GetAsync(int id, CancellationToken ct = default) =>
@@ -128,6 +188,37 @@ namespace TaskTracker.Api.Repositories
         public void Remove(TaskItem task) => db.Tasks.Remove(task);
 
         public Task SaveChangesAsync(CancellationToken ct = default) => db.SaveChangesAsync(ct);
+
+        // Orders by the chosen field, then by Id in the same direction so rows with equal values
+        // (or none at all) never swap places between pages. A task without the field (null due
+        // date, scheduled date or priority) goes last whichever way you sort: a missing date is
+        // not "earliest", and "latest due first" should not start with the undated tasks.
+        private static IOrderedQueryable<TaskItem> Sorted(IQueryable<TaskItem> query, TaskSort sort, bool desc)
+        {
+            var ordered = sort switch
+            {
+                TaskSort.DueDate => OrderNullsLast(query, t => t.DueDate, desc),
+                TaskSort.ScheduledDate => OrderNullsLast(query, t => t.ScheduledDate, desc),
+                TaskSort.Priority => OrderNullsLast(query, t => t.Priority, desc),
+                TaskSort.CreatedAt => desc ? query.OrderByDescending(t => t.History.CreatedAt) : query.OrderBy(t => t.History.CreatedAt),
+                TaskSort.UpdatedAt => desc ? query.OrderByDescending(t => t.History.UpdatedAt) : query.OrderBy(t => t.History.UpdatedAt),
+                TaskSort.Title => desc ? query.OrderByDescending(t => t.Title) : query.OrderBy(t => t.Title),
+                _ => throw new ArgumentOutOfRangeException(nameof(sort), sort, "Unknown sort."),
+            };
+
+            return desc ? ordered.ThenByDescending(t => t.Id) : ordered.ThenBy(t => t.Id);
+        }
+
+        private static IOrderedQueryable<TaskItem> OrderNullsLast<TKey>(
+            IQueryable<TaskItem> query, Expression<Func<TaskItem, TKey?>> key, bool desc) where TKey : struct
+        {
+            // "key IS NULL" as its own first sort key puts the nulls after every real value.
+            var isNull = Expression.Lambda<Func<TaskItem, bool>>(
+                Expression.Equal(key.Body, Expression.Constant(null, typeof(TKey?))), key.Parameters);
+
+            var first = query.OrderBy(isNull);
+            return desc ? first.ThenByDescending(key) : first.ThenBy(key);
+        }
 
         // The group itself plus every group below it, at any depth. Tracks what it has seen, so
         // even loops in bad data end.
