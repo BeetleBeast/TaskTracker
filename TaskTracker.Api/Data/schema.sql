@@ -3,7 +3,7 @@
 
     Run it once against your SQL Server, in SSMS / Azure Data Studio, or from a terminal:
 
-        sqlcmd -S . -E -i database\schema.sql
+        sqlcmd -S . -E -i TaskTracker.Api\Data\schema.sql
 
     (-S is the server, "." being the default local instance; -E is Windows authentication.)
 
