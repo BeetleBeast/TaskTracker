@@ -682,7 +682,7 @@ public class TasksApiTests : IClassFixture<ApiFixture>
 
         Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
         var body = (await updated.Content.ReadFromJsonAsync<GroupResponse>(Json))!;
-        Assert.Equal(new GroupResponse(group.Id, newName, "new", null, false, null, 0), body);
+        Assert.Equal(new GroupResponse(group.Id, newName, "new", null, false, null, 0, body.Version), body);
         Assert.Equal(body, await GetGroup(group.Id));
     }
 
@@ -1097,7 +1097,9 @@ public class TasksApiTests : IClassFixture<ApiFixture>
         Assert.Equal(done.UpdatedAt, changed.UpdatedAt);
         Assert.Equal(StatusType.Done, changed.Status);
         AssertSame(changed, await Get(task.Id));
-        AssertSame(done with { GroupIds = [b.Id] }, changed);
+        // Only the version moves on, so a client holding the old ETag notices the change.
+        Assert.NotEqual(done.Version, changed.Version);
+        AssertSame(done with { GroupIds = [b.Id], Version = changed.Version }, changed);
         Assert.Equal(0, (await GetGroup(a.Id)).TaskCount);
         Assert.Equal(1, (await GetGroup(b.Id)).TaskCount);
     }

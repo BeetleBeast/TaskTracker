@@ -127,6 +127,15 @@ namespace TaskTracker.Api.Repositories
 
         public void Remove(TaskItem task) => db.Tasks.Remove(task);
 
+        public void MarkChanged(TaskItem task)
+        {
+            // Writing Title back as it is costs nothing and makes EF issue the UPDATE (with its
+            // rowversion check) that it would otherwise skip. RowVersion itself can't be written.
+            var entry = db.Entry(task);
+            if (entry.State == EntityState.Unchanged)
+                entry.Property(t => t.Title).IsModified = true;
+        }
+
         public Task SaveChangesAsync(CancellationToken ct = default) => db.SaveChangesAsync(ct);
 
         // The group itself plus every group below it, at any depth. Tracks what it has seen, so

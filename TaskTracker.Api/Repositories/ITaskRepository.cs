@@ -66,6 +66,12 @@ namespace TaskTracker.Api.Repositories
 
         void Remove(TaskItem task);
 
+        /// <summary>
+        /// Makes the next save write the task's own row even if none of its columns changed (e.g. only
+        /// its group memberships did), so its version moves on and the save checks the version it read.
+        /// </summary>
+        void MarkChanged(TaskItem task);
+
         Task SaveChangesAsync(CancellationToken ct = default);
     }
 }

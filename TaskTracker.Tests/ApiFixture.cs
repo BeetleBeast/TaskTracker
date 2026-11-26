@@ -26,6 +26,9 @@ public sealed class ApiFixture : WebApplicationFactory<Program>, IAsyncLifetime
     // 2026-11-24 is a Tuesday.
     public TestClock Clock { get; } = new(new DateTime(2026, 11, 24, 9, 0, 0));
 
+    /// <summary>Lets a test line requests up at SaveChanges so they race (see <see cref="SaveGate"/>).</summary>
+    public SaveGate SaveGate { get; } = new();
+
     private readonly string _connectionString =
         TestSqlServer.ConnectionString($"TaskTracker_ApiTests_{Guid.NewGuid():N}");
 
@@ -36,6 +39,7 @@ public sealed class ApiFixture : WebApplicationFactory<Program>, IAsyncLifetime
         {
             services.RemoveAll<TimeProvider>();
             services.AddSingleton<TimeProvider>(Clock);
+            services.ConfigureDbContext<TaskDbContext>(options => options.AddInterceptors(SaveGate));
         });
     }
 

@@ -1,3 +1,4 @@
+using TaskTracker.Api.Http;
 using TaskTracker.Api.Model;
 
 namespace TaskTracker.Api.Dtos
@@ -54,7 +55,8 @@ namespace TaskTracker.Api.Dtos
             task.CompletionCount,
             task.History.CreatedAt,
             task.History.UpdatedAt,
-            task.History.CompletedAt);
+            task.History.CompletedAt,
+            ETags.Version(task.RowVersion));
 
         // The fields create and update have in common (everything on TaskInput except Title,
         // which both trim themselves above).
