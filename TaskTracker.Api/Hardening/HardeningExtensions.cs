@@ -11,6 +11,7 @@ public static class HardeningExtensions
     {
         services.AddApiKeyAuth();
         services.AddApiCors();
+        services.AddApiRateLimiting();
         return services;
     }
 
@@ -27,9 +28,12 @@ public static class HardeningExtensions
 
         app.LogCors(log);
         app.LogAllowedHosts(log);
+        app.LogRateLimiting(log);
 
         // CORS first: a browser's preflight request carries no API key and must be answered before authentication.
         app.UseCors();
+        // Before authentication, so guessing API keys is throttled too.
+        app.UseRateLimiter();
         app.UseAuthentication();
         return app;
     }
