@@ -4,6 +4,8 @@ A small task-tracking API. A task is anything someone intends to get done, so it
 
 Built with ASP.NET Core (.NET 9), EF Core and SQL Server (SQL Express).
 
+> **Want the simple version?** The [`simple-API`](https://github.com/BeetleBeast/TaskTracker/tree/simple-API) branch (also tagged [`v0.0.3-simple`](https://github.com/BeetleBeast/TaskTracker/releases/tag/v0.0.3-simple)) is the API as it was before ETags and `If-Match`, `PATCH`, the extra list filters and sorting, API-key auth/CORS/rate limiting and the service-layer refactor. It is a frozen snapshot: it does not receive the changes made on `master`.
+
 ## Running it
 
 You need the .NET 9 SDK and a local SQL Server (the default instance, `.`).
