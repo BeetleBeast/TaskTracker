@@ -267,7 +267,7 @@ public class TaskServiceTests
     [Theory]
     [InlineData("not a rule")]
     [InlineData("BYDAY=MO")]
-    [InlineData("FREQ=HOURLY")]
+    [InlineData("FREQ=SECONDLY")]
     [InlineData("FREQ=NEVER")]
     public void Invalid_or_unsupported_rule_throws_and_changes_nothing(string rule)
     {
@@ -289,6 +289,88 @@ public class TaskServiceTests
         Assert.Throws<InvalidOperationException>(() => ServiceAt(Today).Complete(task));
         Assert.Equal(StatusType.ToDo, task.Status);
         Assert.Equal(0, task.CompletionCount);
+    }
+
+    // ---- sub-daily rules (hourly, every minute) ------------------------------------
+
+    private static readonly DateTime Nine = Today.AddHours(9);
+
+    [Fact]
+    public void Every_five_minutes_moves_to_the_next_slot()
+    {
+        var task = NewTask(due: Nine, rule: "FREQ=MINUTELY;INTERVAL=5");
+        ServiceAt(Nine).Complete(task);
+
+        Assert.Equal(StatusType.ToDo, task.Status);
+        Assert.Equal(Nine.AddMinutes(5), task.DueDate);
+    }
+
+    [Fact]
+    public void Every_minute_is_allowed()
+    {
+        var task = NewTask(due: Nine, rule: "FREQ=MINUTELY");
+        ServiceAt(Nine).Complete(task);
+
+        Assert.Equal(Nine.AddMinutes(1), task.DueDate);
+    }
+
+    [Fact]
+    public void A_late_sub_daily_task_skips_to_the_next_future_slot()
+    {
+        var task = NewTask(due: Nine, rule: "FREQ=MINUTELY;INTERVAL=5");
+        ServiceAt(Nine.AddMinutes(12)).Complete(task); // missed 09:05 and 09:10
+
+        Assert.Equal(Nine.AddMinutes(15), task.DueDate);
+    }
+
+    [Fact]
+    public void An_early_sub_daily_task_keeps_the_schedule()
+    {
+        var task = NewTask(due: Nine, rule: "FREQ=MINUTELY;INTERVAL=5");
+        ServiceAt(Nine.AddMinutes(-10)).Complete(task);
+
+        Assert.Equal(Nine.AddMinutes(5), task.DueDate);
+    }
+
+    [Fact]
+    public void Hourly_from_completion_counts_from_the_minute_it_was_done()
+    {
+        var task = NewTask(due: Nine, rule: "FREQ=HOURLY;INTERVAL=4", repeatFrom: RepeatFrom.Completion);
+        ServiceAt(Nine.AddMinutes(27).AddSeconds(40)).Complete(task);
+
+        Assert.Equal(Nine.AddMinutes(27).AddHours(4), task.DueDate);
+    }
+
+    [Fact]
+    public void Sub_daily_move_keeps_the_gap_between_scheduled_and_due()
+    {
+        var task = NewTask(due: Nine.AddHours(1), scheduled: Nine, rule: "FREQ=HOURLY");
+        ServiceAt(Nine).Complete(task);
+
+        Assert.Equal(Nine.AddHours(2), task.DueDate);
+        Assert.Equal(Nine.AddHours(1), task.ScheduledDate);
+    }
+
+    [Fact]
+    public void Sub_daily_count_counts_down_and_missed_slots_use_it_up()
+    {
+        var onTime = NewTask(due: Nine, rule: "FREQ=MINUTELY;INTERVAL=5;COUNT=3");
+        ServiceAt(Nine).Complete(onTime);
+        Assert.Equal("FREQ=MINUTELY;INTERVAL=5;COUNT=2", onTime.Recurrence);
+
+        // Three slots (09:05, 09:10, 09:15) pass before it is completed, which is all three left.
+        var late = NewTask(due: Nine, rule: "FREQ=MINUTELY;INTERVAL=5;COUNT=3");
+        ServiceAt(Nine.AddMinutes(12)).Complete(late);
+        Assert.Equal(StatusType.Done, late.Status);
+    }
+
+    [Fact]
+    public void An_every_minute_task_left_for_a_week_can_still_be_completed()
+    {
+        var task = NewTask(due: Nine.AddDays(-7), rule: "FREQ=MINUTELY");
+        ServiceAt(Nine).Complete(task);
+
+        Assert.Equal(Nine.AddMinutes(1), task.DueDate);
     }
 
     // ---- NextOccurrence ------------------------------------------------------------

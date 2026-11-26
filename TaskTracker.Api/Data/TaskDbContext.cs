@@ -6,6 +6,8 @@ namespace TaskTracker.Api.Data
     public class TaskDbContext(DbContextOptions<TaskDbContext> options) : DbContext(options)
     {
         public DbSet<TaskItem> Tasks => Set<TaskItem>();
+        public DbSet<Group> Groups => Set<Group>();
+        public DbSet<TaskGroup> TaskGroups => Set<TaskGroup>();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -39,10 +41,67 @@ namespace TaskTracker.Api.Data
                     .HasForeignKey(t => t.ParentId)
                     .OnDelete(DeleteBehavior.Restrict);
 
+                // Link to an earlier task (e.g. the Done task this one follows up on). Restrict
+                // for the same reason as above: deleting a task never silently touches others.
+                task.HasOne<TaskItem>()
+                    .WithMany()
+                    .HasForeignKey(t => t.LinkedTaskId)
+                    .OnDelete(DeleteBehavior.Restrict);
+
                 task.HasIndex(t => t.Status);
                 task.HasIndex(t => t.DueDate);
                 task.HasIndex(t => t.ScheduledDate);
                 task.HasIndex(t => t.ParentId);
+                task.HasIndex(t => t.LinkedTaskId);
+            });
+
+            modelBuilder.Entity<Group>(group =>
+            {
+                group.ToTable("Groups");
+
+                group.HasKey(g => g.Id);
+                group.Property(g => g.Id).ValueGeneratedOnAdd();
+
+                group.Property(g => g.Name).HasMaxLength(100).IsRequired();
+                group.Property(g => g.Description).HasMaxLength(500);
+                group.Property(g => g.Color).HasMaxLength(7); // "#rrggbb"
+
+                // Nesting. Restrict for the same reason as tasks: SQL Server forbids cascade
+                // cycles on a self reference, and deleting a group never silently deletes others.
+                group.HasOne<Group>()
+                    .WithMany()
+                    .HasForeignKey(g => g.ParentId)
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                // Sibling names are unique. The default filter on a unique index over a nullable
+                // column leaves NULLs unchecked, which would let two top-level groups share a
+                // name, so the filter is switched off. SQL Server then treats NULL parents as
+                // equal, and its default collation ignores upper/lower case. This index also
+                // serves lookups by ParentId.
+                group.HasIndex(g => new { g.ParentId, g.Name })
+                    .IsUnique()
+                    .HasFilter(null);
+            });
+
+            // Which tasks are directly in which groups. The rows go when the task goes; a group
+            // that still has tasks cannot be deleted.
+            modelBuilder.Entity<TaskGroup>(link =>
+            {
+                link.ToTable("TaskGroups");
+
+                link.HasKey(m => new { m.TaskId, m.GroupId });
+
+                link.HasOne<TaskItem>()
+                    .WithMany(t => t.Memberships)
+                    .HasForeignKey(m => m.TaskId)
+                    .OnDelete(DeleteBehavior.Cascade);
+
+                link.HasOne<Group>()
+                    .WithMany()
+                    .HasForeignKey(m => m.GroupId)
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                link.HasIndex(m => m.GroupId);
             });
         }
     }

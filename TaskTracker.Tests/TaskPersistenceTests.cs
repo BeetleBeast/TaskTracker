@@ -5,13 +5,12 @@ using TaskTracker.Api.Model;
 namespace TaskTracker.Tests;
 
 /// <summary>
-/// Round-trips tasks through a real SQL Server. Needs a local SQL Server (default instance);
+/// Round-trips tasks through a real SQL Server. Needs a local SQL Server (default instance, see TestSqlServer);
 /// uses its own throwaway database, never the app's TaskTracker database.
 /// </summary>
 public class TaskPersistenceTests : IAsyncLifetime
 {
-    private const string ConnectionString =
-        @"Server=.;Database=TaskTracker_Tests;Trusted_Connection=True;TrustServerCertificate=True";
+    private static readonly string ConnectionString = TestSqlServer.ConnectionString("TaskTracker_Tests");
 
     private static TaskDbContext NewContext() =>
         new(new DbContextOptionsBuilder<TaskDbContext>().UseSqlServer(ConnectionString).Options);
@@ -133,5 +132,116 @@ public class TaskPersistenceTests : IAsyncLifetime
         db.Tasks.Add(new TaskItem { Id = 0, Title = "Too important", Priority = 11 });
 
         await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+    }
+
+    // ---- groups --------------------------------------------------------------------
+
+    [Fact]
+    public async Task A_task_keeps_its_group_memberships_across_a_round_trip()
+    {
+        int taskId, firstId, secondId;
+        await using (var db = NewContext())
+        {
+            var first = new Group { Name = "coding" };
+            var second = new Group { Name = "TaskTracker" };
+            db.Groups.AddRange(first, second);
+            await db.SaveChangesAsync();
+            (firstId, secondId) = (first.Id, second.Id);
+
+            var task = new TaskItem { Id = 0, Title = "TaskTracker API", Memberships = [new TaskGroup { GroupId = firstId }, new TaskGroup { GroupId = secondId }] };
+            db.Tasks.Add(task);
+            await db.SaveChangesAsync();
+            taskId = task.Id;
+        }
+
+        await using (var db = NewContext())
+        {
+            var loaded = await db.Tasks.Include(t => t.Memberships).SingleAsync(t => t.Id == taskId);
+
+            Assert.Equal([firstId, secondId], loaded.Memberships.Select(m => m.GroupId).Order());
+            Assert.All(loaded.Memberships, m => Assert.Equal(taskId, m.TaskId));
+        }
+    }
+
+    [Fact]
+    public async Task Sibling_group_names_are_unique_in_the_database_including_top_level_and_ignoring_case()
+    {
+        await using var db = NewContext();
+        var parent = new Group { Name = "coding" };
+        db.Groups.AddRange(parent, new Group { Name = "Home" });
+        await db.SaveChangesAsync();
+
+        // Same name, other parents: fine.
+        db.Groups.AddRange(new Group { Name = "Home", ParentId = parent.Id }, new Group { Name = "Other", ParentId = parent.Id });
+        await db.SaveChangesAsync();
+
+        // A second top-level "home" (a NULL parent) and a second "other" under the same parent are not.
+        await using var topLevel = NewContext();
+        topLevel.Groups.Add(new Group { Name = "HOME" });
+        await Assert.ThrowsAsync<DbUpdateException>(() => topLevel.SaveChangesAsync());
+
+        await using var sibling = NewContext();
+        sibling.Groups.Add(new Group { Name = "other", ParentId = parent.Id });
+        await Assert.ThrowsAsync<DbUpdateException>(() => sibling.SaveChangesAsync());
+    }
+
+    [Fact]
+    public async Task Deleting_a_task_removes_its_memberships_but_a_group_in_use_cannot_be_deleted()
+    {
+        int taskId, groupId;
+        await using (var db = NewContext())
+        {
+            var group = new Group { Name = "coding" };
+            db.Groups.Add(group);
+            await db.SaveChangesAsync();
+            groupId = group.Id;
+
+            var task = new TaskItem { Id = 0, Title = "member", Memberships = [new TaskGroup { GroupId = groupId }] };
+            db.Tasks.Add(task);
+            await db.SaveChangesAsync();
+            taskId = task.Id;
+        }
+
+        // Fresh contexts, like real requests: the database constraints (not EF's change tracking) decide.
+        await using (var db = NewContext())
+        {
+            db.Groups.Remove(await db.Groups.SingleAsync(g => g.Id == groupId));
+            await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+        }
+
+        await using (var db = NewContext())
+        {
+            db.Tasks.Remove(await db.Tasks.SingleAsync(t => t.Id == taskId));
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = NewContext())
+        {
+            Assert.False(await db.TaskGroups.AnyAsync(m => m.GroupId == groupId));
+            db.Groups.Remove(await db.Groups.SingleAsync(g => g.Id == groupId));
+            await db.SaveChangesAsync();
+        }
+    }
+
+    [Fact]
+    public async Task A_group_with_subgroups_cannot_be_deleted()
+    {
+        int parentId;
+        await using (var db = NewContext())
+        {
+            var parent = new Group { Name = "coding" };
+            db.Groups.Add(parent);
+            await db.SaveChangesAsync();
+            parentId = parent.Id;
+
+            db.Groups.Add(new Group { Name = "TaskTracker", ParentId = parentId });
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = NewContext())
+        {
+            db.Groups.Remove(await db.Groups.SingleAsync(g => g.Id == parentId));
+            await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+        }
     }
 }

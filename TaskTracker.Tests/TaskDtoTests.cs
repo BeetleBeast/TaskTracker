@@ -85,10 +85,17 @@ public class TaskDtoTests
     [Theory]
     [InlineData("not a rule")]
     [InlineData("BYDAY=MO")]
-    [InlineData("FREQ=HOURLY")]
+    [InlineData("FREQ=SECONDLY")]
     [InlineData("FREQ=WEEKLY;COUNT=0")]
     public void Unusable_recurrence_rule_is_rejected(string rule) =>
         AssertInvalid(Create(r => { r.Recurrence = rule; r.DueDate = new DateTime(2026, 11, 30); }), nameof(TaskInput.Recurrence));
+
+    [Theory]
+    [InlineData("FREQ=MINUTELY")]
+    [InlineData("FREQ=MINUTELY;INTERVAL=30")]
+    [InlineData("FREQ=HOURLY;INTERVAL=4")]
+    public void Sub_daily_recurrence_down_to_every_minute_is_fine(string rule) =>
+        Assert.Empty(Validate(Create(r => { r.Recurrence = rule; r.DueDate = new DateTime(2026, 11, 30, 9, 0, 0); })));
 
     [Fact]
     public void Blank_recurrence_counts_as_none() =>
@@ -291,5 +298,145 @@ public class TaskDtoTests
         Assert.Contains("\"repeatFrom\":\"Schedule\"", json);
         Assert.DoesNotContain("history", json, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("\"createdAt\"", json);
+    }
+
+    // ---- groups --------------------------------------------------------------------
+
+    [Fact]
+    public void More_than_20_distinct_groups_is_rejected_but_duplicates_do_not_count()
+    {
+        AssertInvalid(Create(r => r.GroupIds = Enumerable.Range(1, 21).ToList()), nameof(TaskInput.GroupIds));
+        Assert.Empty(Validate(Create(r => r.GroupIds = Enumerable.Range(1, 20).Concat(Enumerable.Range(1, 20)).ToList())));
+    }
+
+    [Fact]
+    public void Create_request_without_groupIds_deserializes_and_validates()
+    {
+        var request = JsonSerializer.Deserialize<CreateTaskRequest>("""{ "title": "Minimal" }""", Json)!;
+
+        Assert.Null(request.GroupIds);
+        Assert.Empty(Validate(request));
+        Assert.Empty(request.ToEntity(Now).Memberships);
+    }
+
+    [Fact]
+    public void ToEntity_turns_groupIds_into_sorted_memberships_without_duplicates()
+    {
+        var task = Create(r => r.GroupIds = [9, 3, 9, 5]).ToEntity(Now);
+
+        Assert.Equal([3, 5, 9], task.Memberships.Select(m => m.GroupId));
+        Assert.Equal([3, 5, 9], task.ToResponse().GroupIds);
+    }
+
+    [Fact]
+    public void ApplyTo_replaces_memberships_keeping_the_ones_that_stay_and_clears_when_left_out()
+    {
+        var kept = new TaskGroup { TaskId = 42, GroupId = 2 };
+        var task = new TaskItem
+        {
+            Id = 42,
+            Title = "Old",
+            Memberships = [new TaskGroup { TaskId = 42, GroupId = 1 }, kept],
+        };
+
+        Update(r => r.GroupIds = [2, 7]).ApplyTo(task, Now);
+
+        Assert.Equal([2, 7], task.Memberships.Select(m => m.GroupId).Order());
+        Assert.Same(kept, task.Memberships.Single(m => m.GroupId == 2));
+
+        Update().ApplyTo(task, Now);
+
+        Assert.Empty(task.Memberships);
+    }
+
+    [Fact]
+    public void SetGroups_does_not_touch_the_task_otherwise()
+    {
+        var task = new TaskItem { Id = 1, Title = "T", Status = StatusType.Done, History = new HistoryModel { CreatedAt = Now, UpdatedAt = Now } };
+
+        task.SetGroups([4, 4, 2]);
+
+        Assert.Equal([2, 4], task.Memberships.Select(m => m.GroupId));
+        Assert.Equal(StatusType.Done, task.Status);
+        Assert.Equal(Now, task.History.UpdatedAt);
+    }
+
+    [Fact]
+    public void Response_serializes_group_ids_as_a_list()
+    {
+        var task = new TaskItem { Id = 1, Title = "T", Memberships = [new TaskGroup { GroupId = 8 }, new TaskGroup { GroupId = 3 }] };
+
+        Assert.Contains("\"groupIds\":[3,8]", JsonSerializer.Serialize(task.ToResponse(), Json));
+    }
+
+    [Fact]
+    public void Set_groups_request_needs_a_list_and_allows_at_most_20_groups()
+    {
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<SetTaskGroupsRequest>("{}", Json));
+
+        var empty = JsonSerializer.Deserialize<SetTaskGroupsRequest>("""{ "groupIds": [] }""", Json)!;
+        Assert.Empty(Validate(empty));
+
+        AssertInvalid(new SetTaskGroupsRequest { GroupIds = Enumerable.Range(1, 21).ToList() }, nameof(SetTaskGroupsRequest.GroupIds));
+    }
+
+    [Fact]
+    public void A_minimal_group_request_is_valid() =>
+        Assert.Empty(Validate(new GroupRequest { Name = "coding" }));
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void Blank_group_name_is_rejected(string name) =>
+        AssertInvalid(new GroupRequest { Name = name }, nameof(GroupRequest.Name));
+
+    [Fact]
+    public void Group_name_and_description_have_length_limits()
+    {
+        AssertInvalid(new GroupRequest { Name = new string('x', 101) }, nameof(GroupRequest.Name));
+        Assert.Empty(Validate(new GroupRequest { Name = new string('x', 100), Description = new string('y', 500) }));
+        AssertInvalid(new GroupRequest { Name = "x", Description = new string('y', 501) }, nameof(GroupRequest.Description));
+    }
+
+    [Theory]
+    [InlineData("#3366cc", true)]
+    [InlineData("#3366CC", true)]
+    [InlineData("3366cc", false)]
+    [InlineData("#36c", false)]
+    [InlineData("#33666cc", false)]
+    [InlineData("#gggggg", false)]
+    [InlineData("blue", false)]
+    public void Group_colour_must_be_rrggbb(string color, bool valid) =>
+        Assert.Equal(valid, Validate(new GroupRequest { Name = "x", Color = color }).Count == 0);
+
+    [Fact]
+    public void Group_mapping_trims_lower_cases_the_colour_and_turns_blanks_into_null()
+    {
+        var group = new GroupRequest { Name = "  coding ", Description = "  ", Color = " #3366CC ", Archived = true, ParentId = 4 }.ToEntity();
+
+        Assert.Equal("coding", group.Name);
+        Assert.Null(group.Description);
+        Assert.Equal("#3366cc", group.Color);
+        Assert.True(group.Archived);
+        Assert.Equal(4, group.ParentId);
+
+        var response = group.ToResponse(3);
+        Assert.Equal(3, response.TaskCount);
+        Assert.Contains("\"taskCount\":3", JsonSerializer.Serialize(response, Json));
+    }
+
+    [Fact]
+    public void Group_ApplyTo_replaces_every_editable_field_and_leaves_the_id()
+    {
+        var group = new Group { Id = 8, Name = "old", Description = "d", Color = "#000000", Archived = true, ParentId = 1 };
+
+        new GroupRequest { Name = "new" }.ApplyTo(group);
+
+        Assert.Equal(8, group.Id);
+        Assert.Equal("new", group.Name);
+        Assert.Null(group.Description);
+        Assert.Null(group.Color);
+        Assert.False(group.Archived);
+        Assert.Null(group.ParentId);
     }
 }

@@ -19,21 +19,25 @@ public class TasksController(ITaskRepository tasks, TaskService service, TimePro
 
     private DateTime Now => time.GetLocalNow().DateTime;
 
-    // GET /api/tasks?status=ToDo&status=InProgress&tag=home&parentId=3&topLevel=true
-    //                &dueFrom=2026-11-01&dueTo=2026-11-30&search=plants&limit=50&offset=0
+    // GET /api/tasks?status=ToDo&status=InProgress&tag=home&tag=urgent&parentId=3&topLevel=true
+    //                &groupId=2&groupId=5&linkedTaskId=1&dueFrom=2026-11-01&dueTo=2026-11-30&search=plants&limit=50&offset=0
     // All filters are optional and combine with AND. Soonest due first, tasks without a due date last.
     [HttpGet]
     [EndpointSummary("List tasks")]
-    [ProducesResponseType<List<TaskResponse>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<TaskListResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
-    [EndpointDescription("Returns tasks soonest due first, with undated tasks last. Every filter is optional; filters you fill in are combined (a task must match all of them). Leave a field empty to ignore it.")]
-    public async Task<ActionResult<List<TaskResponse>>> GetAll(
+    [EndpointDescription("Returns one page of tasks, soonest due first, with undated tasks last, plus the total number of matching tasks so a client can work out how many pages exist. Every filter is optional; filters you fill in are combined (a task must match all of them). Leave a field empty to ignore it.")]
+    public async Task<ActionResult<TaskListResponse>> GetAll(
         [FromQuery, Description("Only tasks with one of these statuses. Add the parameter once per status to allow several, e.g. status=ToDo&status=InProgress.")]
         StatusType[]? status,
-        [FromQuery, Description("Only tasks that have this tag. Ignores upper/lower case, e.g. home.")]
-        string? tag,
+        [FromQuery, Description("Only tasks that have this tag. Ignores upper/lower case, e.g. home. Add the parameter once per tag to require several: tag=home&tag=urgent returns tasks that have both.")]
+        string[]? tag,
+        [FromQuery, Description("Only tasks in this group or in any group nested inside it, e.g. groupId=1 also returns tasks that are only in a subgroup of group 1. Add the parameter once per group to require several: groupId=1&groupId=2 returns tasks that match both.")]
+        int[]? groupId,
         [FromQuery, Description("Only the direct subtasks of the task with this id.")]
         int? parentId,
+        [FromQuery, Description("Only tasks that link back to the task with this id, e.g. the follow-ups of a task.")]
+        int? linkedTaskId,
         [FromQuery, Description("true = only top-level tasks (tasks that are not subtasks). false or empty = no restriction.")]
         bool? topLevel,
         [FromQuery, Description("Only tasks due on or after this date, written yyyy-MM-dd, e.g. 2026-11-01. Tasks with no due date are excluded.")]
@@ -48,10 +52,10 @@ public class TasksController(ITaskRepository tasks, TaskService service, TimePro
         int offset = 0,
         CancellationToken ct = default)
     {
-        var filter = new TaskFilter(status, tag, parentId, topLevel == true, dueFrom, dueTo, search, limit, offset);
-        var found = await tasks.ListAsync(filter, ct);
+        var filter = new TaskFilter(status, tag, groupId, parentId, linkedTaskId, topLevel == true, dueFrom, dueTo, search, limit, offset);
+        var page = await tasks.ListAsync(filter, ct);
 
-        return found.Select(t => t.ToResponse()).ToList();
+        return new TaskListResponse(page.Items.Select(t => t.ToResponse()).ToList(), page.Total);
     }
 
     // GET /api/tasks/5
@@ -69,13 +73,13 @@ public class TasksController(ITaskRepository tasks, TaskService service, TimePro
     // POST /api/tasks
     [HttpPost]
     [EndpointSummary("Create a task")]
-    [EndpointDescription("Creates a task and returns it, with its new id, in the response body and its URL in the Location header. Only title is required. status can be ToDo (the default) or Backlog. To make a repeating task, fill in recurrence together with dueDate or scheduledDate. To make a subtask, set parentId.")]
+    [EndpointDescription("Creates a task and returns it, with its new id, in the response body and its URL in the Location header. Only title is required. status can be ToDo (the default) or Backlog. To make a repeating task, fill in recurrence together with dueDate or scheduledDate. To make a subtask, set parentId. To follow up on an earlier task (e.g. one marked Done that didn't actually solve the problem), set linkedTaskId to its id. To file it under projects or areas, set groupIds to the ids of existing groups.")]
     [ProducesResponseType<TaskResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<TaskResponse>> Create(CreateTaskRequest request, CancellationToken ct)
     {
-        if (request.ParentId is { } parentId && await CheckParentAsync(null, parentId, ct) is { } problem)
-            return ParentProblem(problem);
+        if (!await ReferencesAreValidAsync(null, request, request.Status, ct))
+            return ValidationProblem(ModelState);
 
         var task = request.ToEntity(Now);
         tasks.Add(task);
@@ -87,17 +91,24 @@ public class TasksController(ITaskRepository tasks, TaskService service, TimePro
     // PUT /api/tasks/5 - replaces every editable field; to complete a task use /complete instead.
     [HttpPut("{id:int}")]
     [EndpointSummary("Update a task")]
-    [EndpointDescription("Replaces every editable field with what you send, so include all the fields you want to keep: anything left out is cleared. Status is required. You can't set Done here; use the complete endpoint. Id, completion count and the created/completed times can't be changed.")]
+    [EndpointDescription("Replaces every editable field with what you send, so include all the fields you want to keep: anything left out is cleared. Status is required. You can't set Done here; use the complete endpoint. Id, completion count and the created/completed times can't be changed. A task that is already Done is final: it can't be edited or reopened (409). Create a new task with linkedTaskId pointing at it instead. (Which groups it is in is the exception: change that with PUT /api/tasks/{id}/groups.) Like the other fields, groupIds replaces the task's groups, so leaving it out takes the task out of all of them.")]
     [ProducesResponseType<TaskResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<TaskResponse>> Update(int id, UpdateTaskRequest request, CancellationToken ct)
     {
-        var task = await tasks.GetForUpdateAsync(id, ct);
+        var task = await tasks.GetForUpdateAsync(id, withGroups: true, ct: ct);
         if (task is null) return NotFound();
 
-        if (request.ParentId is { } parentId && await CheckParentAsync(id, parentId, ct) is { } problem)
-            return ParentProblem(problem);
+        if (task.Status == StatusType.Done)
+            return Problem(
+                title: "Task is Done",
+                detail: "A Done task can't be edited or reopened. To follow up on it, create a new task with linkedTaskId set to this task's id.",
+                statusCode: StatusCodes.Status409Conflict);
+
+        if (!await ReferencesAreValidAsync(id, request, request.Status, ct))
+            return ValidationProblem(ModelState);
 
         request.ApplyTo(task, Now);
         await tasks.SaveChangesAsync(ct);
@@ -105,16 +116,16 @@ public class TasksController(ITaskRepository tasks, TaskService service, TimePro
         return task.ToResponse();
     }
 
-    // DELETE /api/tasks/5 - refuses while the task still has subtasks.
+    // DELETE /api/tasks/5 - refuses while the task still has subtasks or other tasks link to it.
     [HttpDelete("{id:int}")]
     [EndpointSummary("Delete a task")]
-    [EndpointDescription("Permanently deletes the task. Refused with 409 while it still has subtasks: delete or move them first.")]
+    [EndpointDescription("Permanently deletes the task. Refused with 409 while it still has subtasks or while other tasks link to it: delete or move them first.")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Delete(int id, CancellationToken ct)
     {
-        var task = await tasks.GetForUpdateAsync(id, ct);
+        var task = await tasks.GetForUpdateAsync(id, ct: ct);
         if (task is null) return NotFound();
 
         if (await tasks.HasSubtasksAsync(id, ct))
@@ -123,10 +134,37 @@ public class TasksController(ITaskRepository tasks, TaskService service, TimePro
                 detail: "Delete or move its subtasks first.",
                 statusCode: StatusCodes.Status409Conflict);
 
+        if (await tasks.HasLinkedTasksAsync(id, ct))
+            return Problem(
+                title: "Task is linked from other tasks",
+                detail: "Other tasks link back to it. Delete those tasks, or remove their link, first.",
+                statusCode: StatusCodes.Status409Conflict);
+
         tasks.Remove(task);
         await tasks.SaveChangesAsync(ct);
 
         return NoContent();
+    }
+
+    // PUT /api/tasks/5/groups - replaces which groups the task is in; works on Done tasks too.
+    [HttpPut("{id:int}/groups")]
+    [EndpointSummary("Set a task's groups")]
+    [EndpointDescription("Replaces the groups the task is directly in with exactly the ids you send; send an empty list to take it out of all groups. Unlike the normal update this also works on a Done task: which groups a task is filed under is how you organise it, not part of the finished work, so it stays changeable. Nothing else about the task changes, and its updatedAt time is left as it was. Returns the task. Returns 404 for an unknown task and 400 for a group that does not exist.")]
+    [ProducesResponseType<TaskResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<TaskResponse>> SetGroups(int id, SetTaskGroupsRequest request, CancellationToken ct)
+    {
+        var task = await tasks.GetForUpdateAsync(id, withGroups: true, ct: ct);
+        if (task is null) return NotFound();
+
+        if (!await GroupsExistAsync(request.GroupIds, ct))
+            return ValidationProblem(ModelState);
+
+        task.SetGroups(request.GroupIds);
+        await tasks.SaveChangesAsync(ct);
+
+        return task.ToResponse();
     }
 
     // POST /api/tasks/5/complete
@@ -134,14 +172,27 @@ public class TasksController(ITaskRepository tasks, TaskService service, TimePro
     // to ToDo, and its subtasks are reset so the checklist starts over.
     [HttpPost("{id:int}/complete")]
     [EndpointSummary("Complete a task")]
-    [EndpointDescription("A normal task becomes Done. A repeating task moves to its next occurrence (its due and scheduled dates advance) and goes back to ToDo, and its subtasks are reset to ToDo, except Cancelled and Backlog ones. If a repeating task has no occurrences left (COUNT used up or UNTIL passed) it becomes Done instead. Returns the updated task. Returns 409 if the task is already Done or Cancelled.")]
+    [EndpointDescription("A normal task becomes Done. A repeating task moves to its next occurrence (its due and scheduled dates advance) and goes back to ToDo, and its subtasks are reset to ToDo, except Cancelled and Backlog ones. If a repeating task has no occurrences left (COUNT used up or UNTIL passed) it becomes Done instead. Returns the updated task. Returns 409 if the task is already Done or Cancelled, or if it still has open subtasks: every subtask must be Done or Cancelled first.")]
     [ProducesResponseType<TaskResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<TaskResponse>> Complete(int id, CancellationToken ct)
     {
-        var task = await tasks.GetForUpdateAsync(id, ct);
+        var task = await tasks.GetForUpdateAsync(id, withGroups: true, ct: ct);
         if (task is null) return NotFound();
+
+        // A parent can't be finished while its checklist isn't. Cancelled subtasks were dropped on
+        // purpose, so they don't block; Backlog, ToDo and InProgress ones do.
+        if (task.Status is not (StatusType.Done or StatusType.Cancelled))
+        {
+            var open = await tasks.GetOpenSubtaskIdsAsync(id, ct);
+
+            if (open.Count > 0)
+                return Problem(
+                    title: "Task has open subtasks",
+                    detail: $"Complete or cancel its subtasks first: {string.Join(", ", open)}.",
+                    statusCode: StatusCodes.Status409Conflict);
+        }
 
         bool finished;
         try
@@ -166,8 +217,44 @@ public class TasksController(ITaskRepository tasks, TaskService service, TimePro
         return task.ToResponse();
     }
 
+    // Checks the ParentId, LinkedTaskId and GroupIds of a create/update, adding a model error for
+    // each problem. `taskId` is null for a new task. Returns true when all are fine.
+    private async Task<bool> ReferencesAreValidAsync(int? taskId, TaskInput input, StatusType status, CancellationToken ct)
+    {
+        if (input.ParentId is { } parentId && await CheckParentAsync(taskId, parentId, status, ct) is { } parentProblem)
+            ModelState.AddModelError(nameof(TaskInput.ParentId), parentProblem);
+
+        if (input.LinkedTaskId is { } linkedId)
+        {
+            if (linkedId == taskId)
+                ModelState.AddModelError(nameof(TaskInput.LinkedTaskId), "A task cannot be linked to itself.");
+            else if (!await tasks.ExistsAsync(linkedId, ct))
+                ModelState.AddModelError(nameof(TaskInput.LinkedTaskId), $"Task {linkedId} does not exist.");
+        }
+
+        await GroupsExistAsync(input.GroupIds, ct);
+
+        return ModelState.IsValid;
+    }
+
+    // Adds a model error on GroupIds naming the groups that don't exist. Returns true when all do.
+    private async Task<bool> GroupsExistAsync(IReadOnlyCollection<int>? groupIds, CancellationToken ct)
+    {
+        var wanted = (groupIds ?? []).Distinct().ToList();
+        if (wanted.Count == 0) return true;
+
+        var found = await tasks.GetExistingGroupIdsAsync(wanted, ct);
+
+        var missing = wanted.Except(found).Order().ToList();
+        if (missing.Count == 0) return true;
+
+        ModelState.AddModelError(nameof(TaskInput.GroupIds),
+            missing.Count == 1 ? $"Group {missing[0]} does not exist." : $"Groups {string.Join(", ", missing)} do not exist.");
+        return false;
+    }
+
     // Returns a message if `parentId` can't be the parent of `taskId` (null taskId = new task).
-    private async Task<string?> CheckParentAsync(int? taskId, int parentId, CancellationToken ct)
+    private async Task<string?> CheckParentAsync(int? taskId, int parentId, StatusType status, CancellationToken ct)
     {
         // Walk up from the proposed parent. Meeting the task itself on the way means a loop.
         int? current = parentId;
@@ -186,16 +273,14 @@ public class TasksController(ITaskRepository tasks, TaskService service, TimePro
             if (row is null)
                 return depth == 0 ? $"Task {parentId} does not exist." : null;
 
+            // A Done task is final, so it can't take on new open work. (A Cancelled subtask is fine.)
+            if (depth == 0 && row.Status == StatusType.Done && status != StatusType.Cancelled)
+                return $"Task {parentId} is Done, so it can't take new subtasks.";
+
             current = row.ParentId;
         }
 
         return null;
-    }
-
-    private ActionResult ParentProblem(string message)
-    {
-        ModelState.AddModelError(nameof(TaskInput.ParentId), message);
-        return ValidationProblem(ModelState);
     }
 
     // Puts Done and InProgress subtasks (at any depth) back to ToDo. Backlog and Cancelled ones

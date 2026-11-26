@@ -7,6 +7,7 @@ namespace TaskTracker.Api.Dtos
     public class CreateTaskRequest : TaskInput
     {
         [EnumDataType(typeof(StatusType))]
+        [Description("Where the new task starts: ToDo (default) or Backlog. Other statuses are reached later.")]
         public StatusType Status { get; set; } = StatusType.ToDo;
 
         public override IEnumerable<ValidationResult> Validate(ValidationContext validationContext)

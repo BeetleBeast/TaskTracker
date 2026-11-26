@@ -21,6 +21,11 @@ namespace TaskTracker.Api.Model
 
         public int? ParentId { get; set; }
 
+        // An earlier task this one follows up on or relates to (e.g. a task that was marked Done
+        // but didn't actually fix the problem). Done tasks can't be edited, so the link lives on
+        // the newer task and points back.
+        public int? LinkedTaskId { get; set; }
+
         public DateTime? DueDate { get; set; }
         public DateTime? ScheduledDate { get; set; }
 
@@ -28,6 +33,10 @@ namespace TaskTracker.Api.Model
         public RepeatFrom RepeatFrom { get; set; } = RepeatFrom.Schedule;
 
         public int CompletionCount { get; set; }
+
+        // The groups this task is directly in. Being in a subgroup also counts as being in the
+        // groups above it, but that is worked out when listing, not stored here.
+        public List<TaskGroup> Memberships { get; set; } = [];
 
         public HistoryModel History { get; set; } = new HistoryModel();
 

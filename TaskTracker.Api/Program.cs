@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Reflection;
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.OpenApi.Models;
 using TaskTracker.Api.Data;
 using TaskTracker.Api.Repositories;
 using TaskTracker.Api.Service;
@@ -10,20 +11,50 @@ var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
 
+// Enums travel as names ("InProgress"), never as numbers. MVC (the controllers) and the OpenAPI
+// generator read separate JSON settings, so both get the same rule: without the second one the
+// OpenAPI document would describe enums as plain integers with no values.
 builder.Services.AddControllers()
     .AddJsonOptions(options =>
-        // Enums travel as names ("InProgress"), never as numbers.
         options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter(allowIntegerValues: false)));
+builder.Services.ConfigureHttpJsonOptions(options =>
+    options.SerializerOptions.Converters.Add(new JsonStringEnumConverter(allowIntegerValues: false)));
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi(options =>
 {
-    // Show an enum's [Description] on its schema. (Descriptions placed on enum-typed properties
-    // end up on the shared enum schema too, so enums are described once, on the type.)
+    // Enums get their type-wide [Description] and an explicit "string" type (the generator
+    // leaves the type out for enums that travel as names).
+    //
+    // A property of enum type may carry its own [Description] too. The generator would pour that
+    // into the shared enum schema, and OpenAPI 3.0 ignores anything written next to a $ref, so
+    // such a field is wrapped as { allOf: [ enum ], description: field text }. The enum stays
+    // shared (and described once), while the field keeps its own text.
     options.AddSchemaTransformer((schema, context, _) =>
     {
         var type = context.JsonTypeInfo.Type;
-        if (type.IsEnum && type.GetCustomAttribute<DescriptionAttribute>() is { } description)
+        if (!type.IsEnum) return Task.CompletedTask;
+
+        var fieldDescription = context.JsonPropertyInfo is null ? null : schema.Description;
+
+        schema.Type ??= "string";
+        if (type.GetCustomAttribute<DescriptionAttribute>() is { } description)
             schema.Description = description.Description;
+
+        if (fieldDescription is not null)
+        {
+            var enumSchema = new OpenApiSchema
+            {
+                Type = schema.Type,
+                Enum = schema.Enum,
+                Description = schema.Description,
+                Annotations = schema.Annotations, // keeps the generator's marker, so this part becomes the shared $ref
+            };
+            schema.Type = null;
+            schema.Enum = [];
+            schema.Annotations = new Dictionary<string, object>();
+            schema.AllOf = [enumSchema];
+            schema.Description = fieldDescription;
+        }
         return Task.CompletedTask;
     });
 });

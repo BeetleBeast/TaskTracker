@@ -40,8 +40,13 @@ public class TasksApiTests : IClassFixture<ApiFixture>
     private async Task<TaskResponse> Get(int id) =>
         (await _http.GetFromJsonAsync<TaskResponse>($"/api/tasks/{id}", Json))!;
 
-    private async Task<List<TaskResponse>> List(string query) =>
-        (await _http.GetFromJsonAsync<List<TaskResponse>>($"/api/tasks?{query}", Json))!;
+    private async Task<TaskListResponse> ListPage(string query) =>
+        (await _http.GetFromJsonAsync<TaskListResponse>($"/api/tasks?{query}", Json))!;
+
+    private async Task<List<TaskResponse>> List(string query) => (await ListPage(query)).Items.ToList();
+
+    private async Task<HttpResponseMessage> Put(int id, object body) =>
+        await _http.PutAsJsonAsync($"/api/tasks/{id}", body, Json);
 
     private async Task<TaskResponse> Complete(int id)
     {
@@ -49,6 +54,28 @@ public class TasksApiTests : IClassFixture<ApiFixture>
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         return (await response.Content.ReadFromJsonAsync<TaskResponse>(Json))!;
     }
+
+    // Unique per test: the API fixture shares one database, and sibling group names must be unique.
+    private static string NewName() => "g" + Guid.NewGuid().ToString("N")[..12];
+
+    private async Task<GroupResponse> CreateGroup(object body)
+    {
+        var response = await _http.PostAsJsonAsync("/api/groups", body, Json);
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        return (await response.Content.ReadFromJsonAsync<GroupResponse>(Json))!;
+    }
+
+    private async Task<GroupResponse> GetGroup(int id) =>
+        (await _http.GetFromJsonAsync<GroupResponse>($"/api/groups/{id}", Json))!;
+
+    private async Task<List<GroupResponse>> ListGroups(string query) =>
+        (await _http.GetFromJsonAsync<List<GroupResponse>>($"/api/groups{query}", Json))!;
+
+    private async Task<HttpResponseMessage> PutGroup(int id, object body) =>
+        await _http.PutAsJsonAsync($"/api/groups/{id}", body, Json);
+
+    private async Task<HttpResponseMessage> SetGroups(int taskId, int[] groupIds) =>
+        await _http.PutAsJsonAsync($"/api/tasks/{taskId}/groups", new { groupIds }, Json);
 
     // Records compare list fields by reference, so compare what actually goes over the wire.
     private static void AssertSame(TaskResponse expected, TaskResponse actual) =>
@@ -367,21 +394,19 @@ public class TasksApiTests : IClassFixture<ApiFixture>
     {
         var parent = await Create(new { title = "Clean", dueDate = "2026-11-23T00:00:00", recurrence = "FREQ=WEEKLY;BYDAY=MO" });
         var done = await Create(new { title = "Kitchen", parentId = parent.Id });
-        var inProgress = await Create(new { title = "Bathroom", parentId = parent.Id, status = "ToDo" });
+        var alsoDone = await Create(new { title = "Bathroom", parentId = parent.Id, status = "ToDo" });
         var cancelled = await Create(new { title = "Garage", parentId = parent.Id });
         var grandchild = await Create(new { title = "Sink", parentId = done.Id });
 
-        await Complete(done.Id);
         await Complete(grandchild.Id);
-        await _http.PutAsJsonAsync($"/api/tasks/{inProgress.Id}",
-            new { title = "Bathroom", status = "InProgress", parentId = parent.Id }, Json);
-        await _http.PutAsJsonAsync($"/api/tasks/{cancelled.Id}",
-            new { title = "Garage", status = "Cancelled", parentId = parent.Id }, Json);
+        await Complete(done.Id);
+        await Complete(alsoDone.Id);
+        await Put(cancelled.Id, new { title = "Garage", status = "Cancelled", parentId = parent.Id });
 
         await Complete(parent.Id);
 
         Assert.Equal(StatusType.ToDo, (await Get(done.Id)).Status);
-        Assert.Equal(StatusType.ToDo, (await Get(inProgress.Id)).Status);
+        Assert.Equal(StatusType.ToDo, (await Get(alsoDone.Id)).Status);
         Assert.Equal(StatusType.ToDo, (await Get(grandchild.Id)).Status);
         Assert.Equal(StatusType.Cancelled, (await Get(cancelled.Id)).Status);
         Assert.Equal(_api.Clock.Now, (await Get(done.Id)).UpdatedAt);
@@ -413,5 +438,725 @@ public class TasksApiTests : IClassFixture<ApiFixture>
         var second = await Complete(created.Id);
         Assert.Equal(StatusType.Done, second.Status);
         Assert.Equal(2, second.CompletionCount);
+    }
+
+    // ---- list: total count and multiple tags ---------------------------------------
+
+    [Fact]
+    public async Task List_reports_the_total_whatever_the_page_size()
+    {
+        var tag = NewTag();
+        for (var i = 1; i <= 3; i++)
+            await Create(new { title = $"t{i}", tags = new[] { tag }, dueDate = $"2026-12-0{i}T00:00:00" });
+        await Create(new { title = "other", tags = new[] { NewTag() } });
+
+        var first = await ListPage($"tag={tag}&limit=2");
+        var last = await ListPage($"tag={tag}&limit=2&offset=2");
+        var beyond = await ListPage($"tag={tag}&limit=2&offset=10");
+
+        Assert.Equal(2, first.Items.Count);
+        Assert.Equal(3, first.Total);
+        Assert.Single(last.Items);
+        Assert.Equal(3, last.Total);
+        Assert.Empty(beyond.Items);
+        Assert.Equal(3, beyond.Total);
+    }
+
+    [Fact]
+    public async Task List_with_several_tags_requires_all_of_them()
+    {
+        var shared = NewTag();
+        var both = await Create(new { title = "both", tags = new[] { shared, "urgent" } });
+        await Create(new { title = "only shared", tags = new[] { shared } });
+        await Create(new { title = "only urgent", tags = new[] { "urgent", NewTag() } });
+
+        Assert.Equal([both.Id], (await List($"tag={shared}&tag=urgent")).Select(t => t.Id));
+        Assert.Equal([both.Id], (await List($"tag={shared.ToUpperInvariant()}&tag=URGENT")).Select(t => t.Id));
+        Assert.Equal(1, (await ListPage($"tag={shared}&tag=urgent")).Total);
+    }
+
+    // ---- completing a parent -------------------------------------------------------
+
+    [Fact]
+    public async Task A_parent_cannot_be_completed_while_a_subtask_is_open()
+    {
+        var parent = await Create(new { title = "parent" });
+        var todo = await Create(new { title = "todo", parentId = parent.Id });
+        var backlog = await Create(new { title = "backlog", parentId = parent.Id, status = "Backlog" });
+
+        var blocked = await _http.PostAsync($"/api/tasks/{parent.Id}/complete", null);
+
+        Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+        var detail = (await blocked.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("detail").GetString()!;
+        Assert.Contains(todo.Id.ToString(), detail);
+        Assert.Contains(backlog.Id.ToString(), detail);
+        var unchanged = await Get(parent.Id);
+        Assert.Equal(StatusType.ToDo, unchanged.Status);
+        Assert.Equal(0, unchanged.CompletionCount);
+    }
+
+    [Fact]
+    public async Task A_parent_can_be_completed_once_every_subtask_is_done_or_cancelled()
+    {
+        var parent = await Create(new { title = "parent" });
+        var done = await Create(new { title = "done", parentId = parent.Id });
+        var cancelled = await Create(new { title = "cancelled", parentId = parent.Id });
+        await Complete(done.Id);
+        await Put(cancelled.Id, new { title = "cancelled", status = "Cancelled", parentId = parent.Id });
+
+        var finished = await Complete(parent.Id);
+
+        Assert.Equal(StatusType.Done, finished.Status);
+    }
+
+    [Fact]
+    public async Task A_recurring_parent_is_blocked_by_open_subtasks_too()
+    {
+        var parent = await Create(new { title = "Clean", dueDate = "2026-11-23T00:00:00", recurrence = "FREQ=WEEKLY;BYDAY=MO" });
+        await Create(new { title = "Kitchen", parentId = parent.Id });
+
+        var blocked = await _http.PostAsync($"/api/tasks/{parent.Id}/complete", null);
+
+        Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+        Assert.Equal(new DateTime(2026, 11, 23), (await Get(parent.Id)).DueDate);
+    }
+
+    // ---- Done is final, links are how you follow up --------------------------------
+
+    [Fact]
+    public async Task A_done_task_cannot_be_edited_or_reopened()
+    {
+        var task = await Create(new { title = "Fix the leak", priority = 5 });
+        var done = await Complete(task.Id);
+
+        var edit = await Put(task.Id, new { title = "Fix the leak (really)", status = "ToDo" });
+        var reopen = await Put(task.Id, new { title = "Fix the leak", status = "InProgress" });
+
+        Assert.Equal(HttpStatusCode.Conflict, edit.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, reopen.StatusCode);
+        AssertSame(done, await Get(task.Id));
+    }
+
+    [Fact]
+    public async Task A_follow_up_task_can_link_back_to_a_done_task()
+    {
+        var original = await Create(new { title = "Fix the leak" });
+        await Complete(original.Id);
+        var tag = NewTag();
+
+        var followUp = await Create(new { title = "Fix the leak properly", linkedTaskId = original.Id, tags = new[] { tag } });
+
+        Assert.Equal(original.Id, followUp.LinkedTaskId);
+        Assert.Equal(original.Id, (await Get(followUp.Id)).LinkedTaskId);
+        Assert.Equal(StatusType.Done, (await Get(original.Id)).Status); // the original is untouched
+        Assert.Equal([followUp.Id], (await List($"linkedTaskId={original.Id}")).Select(t => t.Id));
+    }
+
+    [Fact]
+    public async Task A_link_can_be_changed_and_removed_on_an_open_task()
+    {
+        var a = await Create(new { title = "a" });
+        var b = await Create(new { title = "b" });
+        var task = await Create(new { title = "task", linkedTaskId = a.Id });
+
+        await Put(task.Id, new { title = "task", status = "ToDo", linkedTaskId = b.Id });
+        Assert.Equal(b.Id, (await Get(task.Id)).LinkedTaskId);
+
+        await Put(task.Id, new { title = "task", status = "ToDo" });
+        Assert.Null((await Get(task.Id)).LinkedTaskId);
+    }
+
+    [Fact]
+    public async Task A_link_must_point_at_an_existing_task_other_than_itself()
+    {
+        var missing = await _http.PostAsJsonAsync("/api/tasks", new { title = "x", linkedTaskId = 987654 }, Json);
+        Assert.Equal(HttpStatusCode.BadRequest, missing.StatusCode);
+        Assert.True(HasErrorOn(await Errors(missing), "LinkedTaskId"));
+
+        var task = await Create(new { title = "x" });
+        var self = await Put(task.Id, new { title = "x", status = "ToDo", linkedTaskId = task.Id });
+        Assert.Equal(HttpStatusCode.BadRequest, self.StatusCode);
+        Assert.True(HasErrorOn(await Errors(self), "LinkedTaskId"));
+    }
+
+    [Fact]
+    public async Task A_task_that_others_link_to_cannot_be_deleted()
+    {
+        var original = await Create(new { title = "original" });
+        var followUp = await Create(new { title = "follow-up", linkedTaskId = original.Id });
+
+        Assert.Equal(HttpStatusCode.Conflict, (await _http.DeleteAsync($"/api/tasks/{original.Id}")).StatusCode);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await _http.DeleteAsync($"/api/tasks/{followUp.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await _http.DeleteAsync($"/api/tasks/{original.Id}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_done_task_cannot_take_new_subtasks()
+    {
+        var parent = await Create(new { title = "parent" });
+        await Complete(parent.Id);
+
+        var response = await _http.PostAsJsonAsync("/api/tasks", new { title = "late addition", parentId = parent.Id }, Json);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.True(HasErrorOn(await Errors(response), "ParentId"));
+    }
+
+    // ---- sub-daily recurrence over HTTP --------------------------------------------
+
+    [Fact]
+    public async Task Every_four_hours_moves_the_due_time_on_completion()
+    {
+        var created = await Create(new { title = "Take medicine", dueDate = "2026-11-24T09:00:00", recurrence = "FREQ=HOURLY;INTERVAL=4" });
+
+        var next = await Complete(created.Id);
+
+        Assert.Equal(new DateTime(2026, 11, 24, 13, 0, 0), next.DueDate);
+        Assert.Equal(StatusType.ToDo, next.Status);
+    }
+
+    [Fact]
+    public async Task Every_second_is_rejected()
+    {
+        var response = await _http.PostAsJsonAsync("/api/tasks", new { title = "x", dueDate = "2026-11-24T09:00:00", recurrence = "FREQ=SECONDLY" }, Json);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.True(HasErrorOn(await Errors(response), "Recurrence"));
+    }
+
+    // ---- groups: CRUD --------------------------------------------------------------
+
+    [Fact]
+    public async Task Create_group_returns_201_with_location_and_defaults()
+    {
+        var name = NewName();
+
+        var response = await _http.PostAsJsonAsync("/api/groups", new { name = $"  {name} ", color = "#3366CC" }, Json);
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var created = (await response.Content.ReadFromJsonAsync<GroupResponse>(Json))!;
+        Assert.Equal($"/api/Groups/{created.Id}", response.Headers.Location!.AbsolutePath, ignoreCase: true);
+        Assert.True(created.Id > 0);
+        Assert.Equal(name, created.Name);
+        Assert.Equal("#3366cc", created.Color);
+        Assert.Null(created.Description);
+        Assert.Null(created.ParentId);
+        Assert.False(created.Archived);
+        Assert.Equal(0, created.TaskCount);
+        Assert.Equal(created, await GetGroup(created.Id));
+    }
+
+    [Fact]
+    public async Task Create_group_with_an_invalid_body_returns_400_listing_every_problem()
+    {
+        var response = await _http.PostAsJsonAsync("/api/groups",
+            new { name = "  ", color = "blue", description = new string('x', 501) }, Json);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var errors = await Errors(response);
+        Assert.True(HasErrorOn(errors, "Name"));
+        Assert.True(HasErrorOn(errors, "Color"));
+        Assert.True(HasErrorOn(errors, "Description"));
+
+        var tooLong = await _http.PostAsJsonAsync("/api/groups", new { name = new string('x', 101) }, Json);
+        Assert.Equal(HttpStatusCode.BadRequest, tooLong.StatusCode);
+    }
+
+    [Fact]
+    public async Task Unknown_group_returns_404()
+    {
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.GetAsync("/api/groups/987654")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await PutGroup(987654, new { name = NewName() })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.DeleteAsync("/api/groups/987654")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Update_group_replaces_every_field_and_clears_what_is_left_out()
+    {
+        var parent = await CreateGroup(new { name = NewName() });
+        var group = await CreateGroup(new { name = NewName(), description = "old", color = "#112233", archived = true, parentId = parent.Id });
+        var newName = NewName();
+
+        var updated = await PutGroup(group.Id, new { name = newName, description = "new" });
+
+        Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
+        var body = (await updated.Content.ReadFromJsonAsync<GroupResponse>(Json))!;
+        Assert.Equal(new GroupResponse(group.Id, newName, "new", null, false, null, 0), body);
+        Assert.Equal(body, await GetGroup(group.Id));
+    }
+
+    [Fact]
+    public async Task List_groups_filters_by_archived_and_counts_only_direct_tasks()
+    {
+        var parent = await CreateGroup(new { name = NewName() });
+        var child = await CreateGroup(new { name = NewName(), parentId = parent.Id });
+        var archived = await CreateGroup(new { name = NewName(), archived = true });
+        await Create(new { title = "in parent", groupIds = new[] { parent.Id } });
+        await Create(new { title = "in child 1", groupIds = new[] { child.Id } });
+        await Create(new { title = "in child 2", groupIds = new[] { child.Id } });
+
+        var all = await ListGroups("");
+        var open = await ListGroups("?archived=false");
+        var onlyArchived = await ListGroups("?archived=true");
+
+        Assert.Equal(1, all.Single(g => g.Id == parent.Id).TaskCount);
+        Assert.Equal(2, all.Single(g => g.Id == child.Id).TaskCount);
+        Assert.Contains(all, g => g.Id == archived.Id);
+        Assert.DoesNotContain(open, g => g.Id == archived.Id);
+        Assert.Contains(open, g => g.Id == parent.Id);
+        Assert.Contains(onlyArchived, g => g.Id == archived.Id);
+        Assert.DoesNotContain(onlyArchived, g => g.Id == parent.Id);
+        Assert.Equal(all.OrderBy(g => g.Name, StringComparer.OrdinalIgnoreCase).Select(g => g.Id), all.Select(g => g.Id));
+    }
+
+    // ---- groups: names -------------------------------------------------------------
+
+    [Fact]
+    public async Task Sibling_group_names_must_be_unique_ignoring_case()
+    {
+        var name = NewName();
+        await CreateGroup(new { name });
+
+        var topLevel = await _http.PostAsJsonAsync("/api/groups", new { name = name.ToUpperInvariant() }, Json);
+
+        Assert.Equal(HttpStatusCode.Conflict, topLevel.StatusCode);
+
+        var parent = await CreateGroup(new { name = NewName() });
+        await CreateGroup(new { name, parentId = parent.Id });
+        var underParent = await _http.PostAsJsonAsync("/api/groups", new { name = $" {name} ", parentId = parent.Id }, Json);
+
+        Assert.Equal(HttpStatusCode.Conflict, underParent.StatusCode);
+    }
+
+    [Fact]
+    public async Task The_same_group_name_is_fine_under_different_parents()
+    {
+        var name = NewName();
+        var first = await CreateGroup(new { name = NewName() });
+        var second = await CreateGroup(new { name = NewName() });
+
+        var top = await CreateGroup(new { name });
+        var underFirst = await CreateGroup(new { name, parentId = first.Id });
+        var underSecond = await CreateGroup(new { name, parentId = second.Id });
+
+        Assert.Equal(3, new[] { top.Id, underFirst.Id, underSecond.Id }.Distinct().Count());
+    }
+
+    [Fact]
+    public async Task Renaming_or_moving_a_group_onto_a_sibling_name_returns_409()
+    {
+        var parent = await CreateGroup(new { name = NewName() });
+        var taken = NewName();
+        await CreateGroup(new { name = taken, parentId = parent.Id });
+        var other = await CreateGroup(new { name = NewName(), parentId = parent.Id });
+        var topLevelTwin = await CreateGroup(new { name = taken });
+
+        var rename = await PutGroup(other.Id, new { name = taken, parentId = parent.Id });
+        var move = await PutGroup(topLevelTwin.Id, new { name = taken, parentId = parent.Id });
+
+        Assert.Equal(HttpStatusCode.Conflict, rename.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, move.StatusCode);
+        Assert.Null((await GetGroup(topLevelTwin.Id)).ParentId);
+    }
+
+    [Fact]
+    public async Task A_group_can_be_saved_again_under_its_own_name_or_with_the_case_changed()
+    {
+        var name = NewName();
+        var group = await CreateGroup(new { name });
+
+        var same = await PutGroup(group.Id, new { name, description = "now with text" });
+        var recased = await PutGroup(group.Id, new { name = name.ToUpperInvariant() });
+
+        Assert.Equal(HttpStatusCode.OK, same.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, recased.StatusCode);
+        Assert.Equal(name.ToUpperInvariant(), (await GetGroup(group.Id)).Name);
+    }
+
+    // ---- groups: parents -----------------------------------------------------------
+
+    [Fact]
+    public async Task A_group_parent_must_exist()
+    {
+        var response = await _http.PostAsJsonAsync("/api/groups", new { name = NewName(), parentId = 987654 }, Json);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.True(HasErrorOn(await Errors(response), "ParentId"));
+    }
+
+    [Fact]
+    public async Task A_group_cannot_be_its_own_parent()
+    {
+        var group = await CreateGroup(new { name = NewName() });
+
+        var response = await PutGroup(group.Id, new { name = group.Name, parentId = group.Id });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.True(HasErrorOn(await Errors(response), "ParentId"));
+        Assert.Null((await GetGroup(group.Id)).ParentId);
+    }
+
+    [Fact]
+    public async Task A_group_cannot_be_moved_under_its_own_subgroup()
+    {
+        var a = await CreateGroup(new { name = NewName() });
+        var b = await CreateGroup(new { name = NewName(), parentId = a.Id });
+        var c = await CreateGroup(new { name = NewName(), parentId = b.Id });
+
+        var loop = await PutGroup(a.Id, new { name = a.Name, parentId = c.Id });
+        var direct = await PutGroup(a.Id, new { name = a.Name, parentId = b.Id });
+
+        Assert.Equal(HttpStatusCode.BadRequest, loop.StatusCode);
+        Assert.True(HasErrorOn(await Errors(loop), "ParentId"));
+        Assert.Equal(HttpStatusCode.BadRequest, direct.StatusCode);
+        Assert.Null((await GetGroup(a.Id)).ParentId);
+    }
+
+    [Fact]
+    public async Task A_group_can_be_moved_to_another_parent_and_back_to_the_top()
+    {
+        var one = await CreateGroup(new { name = NewName() });
+        var two = await CreateGroup(new { name = NewName() });
+        var group = await CreateGroup(new { name = NewName(), parentId = one.Id });
+
+        await PutGroup(group.Id, new { name = group.Name, parentId = two.Id });
+        Assert.Equal(two.Id, (await GetGroup(group.Id)).ParentId);
+
+        await PutGroup(group.Id, new { name = group.Name });
+        Assert.Null((await GetGroup(group.Id)).ParentId);
+    }
+
+    // ---- groups: deleting ----------------------------------------------------------
+
+    [Fact]
+    public async Task A_group_with_subgroups_cannot_be_deleted()
+    {
+        var parent = await CreateGroup(new { name = NewName() });
+        var child = await CreateGroup(new { name = NewName(), parentId = parent.Id });
+
+        Assert.Equal(HttpStatusCode.Conflict, (await _http.DeleteAsync($"/api/groups/{parent.Id}")).StatusCode);
+        Assert.Equal(parent, await GetGroup(parent.Id));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await _http.DeleteAsync($"/api/groups/{child.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await _http.DeleteAsync($"/api/groups/{parent.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.GetAsync($"/api/groups/{parent.Id}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_group_with_tasks_cannot_be_deleted_until_they_are_taken_out()
+    {
+        var group = await CreateGroup(new { name = NewName() });
+        var task = await Create(new { title = "member", groupIds = new[] { group.Id } });
+
+        Assert.Equal(HttpStatusCode.Conflict, (await _http.DeleteAsync($"/api/groups/{group.Id}")).StatusCode);
+        Assert.Equal([group.Id], (await Get(task.Id)).GroupIds);
+
+        await SetGroups(task.Id, Array.Empty<int>());
+
+        Assert.Equal(HttpStatusCode.NoContent, (await _http.DeleteAsync($"/api/groups/{group.Id}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task An_archived_group_keeps_its_tasks()
+    {
+        var group = await CreateGroup(new { name = NewName() });
+        var task = await Create(new { title = "member", groupIds = new[] { group.Id } });
+
+        await PutGroup(group.Id, new { name = group.Name, archived = true });
+
+        var after = await GetGroup(group.Id);
+        Assert.True(after.Archived);
+        Assert.Equal(1, after.TaskCount);
+        Assert.Equal([group.Id], (await Get(task.Id)).GroupIds);
+    }
+
+    // ---- tasks in groups -----------------------------------------------------------
+
+    [Fact]
+    public async Task A_task_can_be_created_in_several_groups_and_lists_them_sorted_without_duplicates()
+    {
+        var first = await CreateGroup(new { name = NewName() });
+        var second = await CreateGroup(new { name = NewName() });
+
+        var created = await Create(new { title = "TaskTracker API", groupIds = new[] { second.Id, first.Id, second.Id } });
+
+        Assert.Equal([first.Id, second.Id], created.GroupIds);
+        Assert.Equal([first.Id, second.Id], (await Get(created.Id)).GroupIds);
+        Assert.Equal(1, (await GetGroup(first.Id)).TaskCount);
+        Assert.Equal(1, (await GetGroup(second.Id)).TaskCount);
+    }
+
+    [Fact]
+    public async Task A_task_without_groupIds_is_in_no_group()
+    {
+        var created = await Create(new { title = "loose" });
+
+        Assert.Empty(created.GroupIds);
+        Assert.Empty((await Get(created.Id)).GroupIds);
+    }
+
+    [Fact]
+    public async Task Creating_or_updating_a_task_with_an_unknown_group_returns_400_and_changes_nothing()
+    {
+        var group = await CreateGroup(new { name = NewName() });
+        var task = await Create(new { title = "member", groupIds = new[] { group.Id } });
+
+        var create = await _http.PostAsJsonAsync("/api/tasks", new { title = "x", groupIds = new[] { group.Id, 987654 } }, Json);
+        var update = await Put(task.Id, new { title = "member", status = "ToDo", groupIds = new[] { 987654 } });
+
+        Assert.Equal(HttpStatusCode.BadRequest, create.StatusCode);
+        Assert.True(HasErrorOn(await Errors(create), "GroupIds"));
+        Assert.Equal(HttpStatusCode.BadRequest, update.StatusCode);
+        Assert.True(HasErrorOn(await Errors(update), "GroupIds"));
+        Assert.Equal([group.Id], (await Get(task.Id)).GroupIds);
+    }
+
+    [Fact]
+    public async Task A_task_cannot_be_in_more_than_20_groups()
+    {
+        var ids = Enumerable.Range(1, 21).ToArray();
+
+        var response = await _http.PostAsJsonAsync("/api/tasks", new { title = "x", groupIds = ids }, Json);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.True(HasErrorOn(await Errors(response), "GroupIds"));
+    }
+
+    [Fact]
+    public async Task Update_replaces_the_groups_and_leaving_groupIds_out_clears_them()
+    {
+        var a = await CreateGroup(new { name = NewName() });
+        var b = await CreateGroup(new { name = NewName() });
+        var c = await CreateGroup(new { name = NewName() });
+        var task = await Create(new { title = "member", groupIds = new[] { a.Id, b.Id } });
+
+        var replaced = await Put(task.Id, new { title = "member", status = "ToDo", groupIds = new[] { b.Id, c.Id, c.Id } });
+        Assert.Equal(HttpStatusCode.OK, replaced.StatusCode);
+        Assert.Equal([b.Id, c.Id], (await replaced.Content.ReadFromJsonAsync<TaskResponse>(Json))!.GroupIds);
+        Assert.Equal([b.Id, c.Id], (await Get(task.Id)).GroupIds);
+        Assert.Equal(0, (await GetGroup(a.Id)).TaskCount);
+
+        var cleared = await Put(task.Id, new { title = "member", status = "InProgress" });
+        Assert.Equal(HttpStatusCode.OK, cleared.StatusCode);
+        Assert.Empty((await cleared.Content.ReadFromJsonAsync<TaskResponse>(Json))!.GroupIds);
+        Assert.Empty((await Get(task.Id)).GroupIds);
+    }
+
+    [Fact]
+    public async Task Saving_a_task_with_the_same_groups_again_works()
+    {
+        var group = await CreateGroup(new { name = NewName() });
+        var task = await Create(new { title = "member", groupIds = new[] { group.Id } });
+
+        var again = await Put(task.Id, new { title = "member", status = "ToDo", groupIds = new[] { group.Id } });
+
+        Assert.Equal(HttpStatusCode.OK, again.StatusCode);
+        Assert.Equal([group.Id], (await Get(task.Id)).GroupIds);
+    }
+
+    [Fact]
+    public async Task Subtasks_do_not_inherit_their_parents_groups()
+    {
+        var group = await CreateGroup(new { name = NewName() });
+        var parent = await Create(new { title = "parent", groupIds = new[] { group.Id } });
+        var child = await Create(new { title = "child", parentId = parent.Id });
+
+        Assert.Empty(child.GroupIds);
+        Assert.Equal([parent.Id], (await List($"groupId={group.Id}")).Select(t => t.Id));
+    }
+
+    [Fact]
+    public async Task Groups_are_kept_when_a_task_is_completed()
+    {
+        var group = await CreateGroup(new { name = NewName() });
+        var once = await Create(new { title = "once", groupIds = new[] { group.Id } });
+        var weekly = await Create(new { title = "weekly", dueDate = "2026-11-23T00:00:00", recurrence = "FREQ=WEEKLY;BYDAY=MO", groupIds = new[] { group.Id } });
+
+        Assert.Equal([group.Id], (await Complete(once.Id)).GroupIds);
+        Assert.Equal([group.Id], (await Complete(weekly.Id)).GroupIds);
+        Assert.Equal([group.Id], (await Get(weekly.Id)).GroupIds);
+    }
+
+    [Fact]
+    public async Task Deleting_a_task_removes_its_group_memberships()
+    {
+        var group = await CreateGroup(new { name = NewName() });
+        var task = await Create(new { title = "member", groupIds = new[] { group.Id } });
+        Assert.Equal(1, (await GetGroup(group.Id)).TaskCount);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await _http.DeleteAsync($"/api/tasks/{task.Id}")).StatusCode);
+
+        Assert.Equal(0, (await GetGroup(group.Id)).TaskCount);
+        Assert.Equal(HttpStatusCode.NoContent, (await _http.DeleteAsync($"/api/groups/{group.Id}")).StatusCode);
+    }
+
+    // ---- filtering the task list by group ------------------------------------------
+
+    [Fact]
+    public async Task Filtering_by_a_group_includes_tasks_in_its_subgroups_at_any_depth()
+    {
+        var tag = NewTag();
+        var coding = await CreateGroup(new { name = NewName() });
+        var tracker = await CreateGroup(new { name = NewName(), parentId = coding.Id });
+        var api = await CreateGroup(new { name = NewName(), parentId = tracker.Id });
+        var home = await CreateGroup(new { name = NewName() });
+        var inCoding = await Create(new { title = "in coding", tags = new[] { tag }, groupIds = new[] { coding.Id } });
+        var inTracker = await Create(new { title = "in tracker", tags = new[] { tag }, groupIds = new[] { tracker.Id } });
+        var inApi = await Create(new { title = "in api", tags = new[] { tag }, groupIds = new[] { api.Id } });
+        await Create(new { title = "in home", tags = new[] { tag }, groupIds = new[] { home.Id } });
+        await Create(new { title = "loose", tags = new[] { tag } });
+
+        Assert.Equal([inCoding.Id, inTracker.Id, inApi.Id], (await List($"tag={tag}&groupId={coding.Id}")).Select(t => t.Id));
+        Assert.Equal([inTracker.Id, inApi.Id], (await List($"tag={tag}&groupId={tracker.Id}")).Select(t => t.Id));
+        Assert.Equal([inApi.Id], (await List($"tag={tag}&groupId={api.Id}")).Select(t => t.Id));
+    }
+
+    [Fact]
+    public async Task A_task_in_a_subgroup_only_lists_that_subgroup_but_matches_the_parent()
+    {
+        var tag = NewTag();
+        var coding = await CreateGroup(new { name = NewName() });
+        var tracker = await CreateGroup(new { name = NewName(), parentId = coding.Id });
+        var task = await Create(new { title = "TaskTracker API", tags = new[] { tag }, groupIds = new[] { tracker.Id } });
+
+        var listed = (await List($"tag={tag}&groupId={coding.Id}")).Single();
+
+        Assert.Equal(task.Id, listed.Id);
+        Assert.Equal([tracker.Id], listed.GroupIds);
+    }
+
+    [Fact]
+    public async Task Several_groupId_filters_must_all_match()
+    {
+        var tag = NewTag();
+        var coding = await CreateGroup(new { name = NewName() });
+        var tracker = await CreateGroup(new { name = NewName(), parentId = coding.Id });
+        var home = await CreateGroup(new { name = NewName() });
+        var both = await Create(new { title = "both", tags = new[] { tag }, groupIds = new[] { tracker.Id, home.Id } });
+        await Create(new { title = "only coding side", tags = new[] { tag }, groupIds = new[] { tracker.Id } });
+        await Create(new { title = "only home", tags = new[] { tag }, groupIds = new[] { home.Id } });
+
+        var result = await List($"tag={tag}&groupId={coding.Id}&groupId={home.Id}");
+        var same = await List($"tag={tag}&groupId={home.Id}&groupId={home.Id}");
+
+        Assert.Equal([both.Id], result.Select(t => t.Id));
+        Assert.Equal(2, same.Count);
+    }
+
+    [Fact]
+    public async Task The_total_respects_the_group_filter()
+    {
+        var tag = NewTag();
+        var coding = await CreateGroup(new { name = NewName() });
+        var tracker = await CreateGroup(new { name = NewName(), parentId = coding.Id });
+        for (var i = 1; i <= 3; i++)
+            await Create(new { title = $"t{i}", tags = new[] { tag }, dueDate = $"2026-12-0{i}T00:00:00", groupIds = new[] { i == 1 ? coding.Id : tracker.Id } });
+        await Create(new { title = "outside", tags = new[] { tag } });
+
+        var page = await ListPage($"tag={tag}&groupId={coding.Id}&limit=2");
+
+        Assert.Equal(2, page.Items.Count);
+        Assert.Equal(3, page.Total);
+        Assert.Equal(4, (await ListPage($"tag={tag}")).Total);
+        Assert.Equal(2, (await ListPage($"tag={tag}&groupId={tracker.Id}")).Total);
+        Assert.Equal(0, (await ListPage($"tag={tag}&groupId=987654")).Total);
+    }
+
+    [Fact]
+    public async Task List_responses_carry_each_tasks_group_ids()
+    {
+        var tag = NewTag();
+        var a = await CreateGroup(new { name = NewName() });
+        var b = await CreateGroup(new { name = NewName() });
+        var task = await Create(new { title = "member", tags = new[] { tag }, groupIds = new[] { b.Id, a.Id } });
+        await Create(new { title = "loose", tags = new[] { tag }, dueDate = "2026-12-01T00:00:00" });
+
+        var result = await List($"tag={tag}");
+
+        Assert.Equal([a.Id, b.Id], result.Single(t => t.Id == task.Id).GroupIds);
+        Assert.Contains(result, t => t.Id != task.Id && t.GroupIds.Count == 0);
+    }
+
+    // ---- changing groups on any task, Done included --------------------------------
+
+    [Fact]
+    public async Task A_done_tasks_groups_can_be_changed_without_touching_anything_else()
+    {
+        var a = await CreateGroup(new { name = NewName() });
+        var b = await CreateGroup(new { name = NewName() });
+        var task = await Create(new { title = "Fix the leak", priority = 5, groupIds = new[] { a.Id } });
+        var done = await Complete(task.Id);
+        _api.Clock.Now = new DateTime(2026, 12, 5, 12, 0, 0);
+
+        var response = await SetGroups(task.Id, new[] { b.Id });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var changed = (await response.Content.ReadFromJsonAsync<TaskResponse>(Json))!;
+        Assert.Equal([b.Id], changed.GroupIds);
+        Assert.Equal(done.UpdatedAt, changed.UpdatedAt);
+        Assert.Equal(StatusType.Done, changed.Status);
+        AssertSame(changed, await Get(task.Id));
+        AssertSame(done with { GroupIds = [b.Id] }, changed);
+        Assert.Equal(0, (await GetGroup(a.Id)).TaskCount);
+        Assert.Equal(1, (await GetGroup(b.Id)).TaskCount);
+    }
+
+    [Fact]
+    public async Task A_normal_update_of_a_done_task_is_still_refused_even_with_groupIds()
+    {
+        var group = await CreateGroup(new { name = NewName() });
+        var task = await Create(new { title = "Fix the leak" });
+        var done = await Complete(task.Id);
+
+        var response = await Put(task.Id, new { title = "Fix the leak", status = "ToDo", groupIds = new[] { group.Id } });
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        AssertSame(done, await Get(task.Id));
+    }
+
+    [Fact]
+    public async Task Setting_groups_replaces_the_membership_and_an_empty_list_clears_it()
+    {
+        var a = await CreateGroup(new { name = NewName() });
+        var b = await CreateGroup(new { name = NewName() });
+        var task = await Create(new { title = "member", groupIds = new[] { a.Id } });
+
+        var replaced = await SetGroups(task.Id, new[] { b.Id, b.Id });
+        Assert.Equal([b.Id], (await replaced.Content.ReadFromJsonAsync<TaskResponse>(Json))!.GroupIds);
+
+        var same = await SetGroups(task.Id, new[] { b.Id });
+        Assert.Equal(HttpStatusCode.OK, same.StatusCode);
+
+        var cleared = await SetGroups(task.Id, Array.Empty<int>());
+        Assert.Empty((await cleared.Content.ReadFromJsonAsync<TaskResponse>(Json))!.GroupIds);
+        Assert.Empty((await Get(task.Id)).GroupIds);
+    }
+
+    [Fact]
+    public async Task Setting_groups_on_an_unknown_task_returns_404_and_with_an_unknown_group_400()
+    {
+        var group = await CreateGroup(new { name = NewName() });
+        var task = await Create(new { title = "member", groupIds = new[] { group.Id } });
+
+        var noTask = await SetGroups(987654, new[] { group.Id });
+        var noGroup = await SetGroups(task.Id, new[] { group.Id, 987654 });
+
+        Assert.Equal(HttpStatusCode.NotFound, noTask.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, noGroup.StatusCode);
+        Assert.True(HasErrorOn(await Errors(noGroup), "GroupIds"));
+        Assert.Equal([group.Id], (await Get(task.Id)).GroupIds);
+    }
+
+    [Fact]
+    public async Task Setting_groups_without_a_groupIds_list_is_rejected_instead_of_clearing()
+    {
+        var group = await CreateGroup(new { name = NewName() });
+        var task = await Create(new { title = "member", groupIds = new[] { group.Id } });
+
+        var response = await _http.PutAsJsonAsync($"/api/tasks/{task.Id}/groups", new { }, Json);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal([group.Id], (await Get(task.Id)).GroupIds);
     }
 }
