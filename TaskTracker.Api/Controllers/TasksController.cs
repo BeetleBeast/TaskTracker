@@ -22,12 +22,13 @@ public class TasksController(ITaskRepository tasks, TaskService service, TimePro
     // GET /api/tasks?status=ToDo&status=InProgress&tag=home&tag=urgent&parentId=3&topLevel=true
     //                &groupId=2&groupId=5&linkedTaskId=1&dueFrom=2026-11-01&dueTo=2026-11-30&search=plants&limit=50&offset=0
     //                &scheduledFrom=2026-11-01&scheduledTo=2026-11-07&minPriority=5&maxPriority=9&overdue=true&searchIn=Title
-    // All filters are optional and combine with AND. Soonest due first, tasks without a due date last.
+    //                &sort=priority&order=desc
+    // All filters are optional and combine with AND. Soonest due first, tasks without a due date last, unless sorted.
     [HttpGet]
     [EndpointSummary("List tasks")]
     [ProducesResponseType<TaskListResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
-    [EndpointDescription("Returns one page of tasks, soonest due first, with undated tasks last, plus the total number of matching tasks so a client can work out how many pages exist. Every filter is optional; filters you fill in are combined (a task must match all of them). Leave a field empty to ignore it. Date filters (dueFrom/dueTo, scheduledFrom/scheduledTo) are whole days, both ends included. overdue=true returns open tasks (not Done or Cancelled) whose due time has already passed. search looks in the title and the description unless searchIn=Title.")]
+    [EndpointDescription("Returns one page of tasks, soonest due first, with undated tasks last, plus the total number of matching tasks so a client can work out how many pages exist. Every filter is optional; filters you fill in are combined (a task must match all of them). Leave a field empty to ignore it. Date filters (dueFrom/dueTo, scheduledFrom/scheduledTo) are whole days, both ends included. overdue=true returns open tasks (not Done or Cancelled) whose due time has already passed. search looks in the title and the description unless searchIn=Title. sort and order change the ordering (the default is dueDate ascending, undated last); an unknown sort or order is a 400.")]
     public async Task<ActionResult<TaskListResponse>> GetAll(
         [FromQuery, Description("Only tasks with one of these statuses. Add the parameter once per status to allow several, e.g. status=ToDo&status=InProgress.")]
         StatusType[]? status,
@@ -59,15 +60,30 @@ public class TasksController(ITaskRepository tasks, TaskService service, TimePro
         string? search,
         [FromQuery, Description("Where search looks: TitleAndDescription (default) or Title. Has no effect without search.")]
         SearchScope searchIn = SearchScope.TitleAndDescription,
+        [FromQuery, Description("What to sort by: DueDate (default), ScheduledDate, Priority, CreatedAt, UpdatedAt or Title (not case sensitive). Tasks without a due date, scheduled date or priority always come last. Ties are ordered by id.")]
+        TaskSort sort = TaskSort.DueDate,
+        [FromQuery, Description("Asc (default) or Desc. With sort left out, order applies to the due date.")]
+        SortOrder order = SortOrder.Asc,
         [FromQuery, Range(1, 500), Description("How many tasks to return at most (1 to 500). Default 100.")]
         int limit = 100,
         [FromQuery, Range(0, int.MaxValue), Description("How many tasks to skip before returning results. Use with limit to page through a long list. Default 0.")]
         int offset = 0,
         CancellationToken ct = default)
     {
+        // Binding rejects names that aren't in the enum, but it accepts any number (sort=99).
+        // (The parameters are not nullable on purpose: a nullable enum parameter loses its
+        // list of values in the OpenAPI document.)
+        if (!Enum.IsDefined(sort))
+            ModelState.AddModelError(nameof(sort), $"'{sort:D}' is not a valid sort. Use one of: {string.Join(", ", Enum.GetNames<TaskSort>())}.");
+        if (!Enum.IsDefined(order))
+            ModelState.AddModelError(nameof(order), $"'{order:D}' is not a valid order. Use one of: {string.Join(", ", Enum.GetNames<SortOrder>())}.");
+        if (!ModelState.IsValid)
+            return ValidationProblem(ModelState);
+
         var filter = new TaskFilter(status, tag, groupId, parentId, linkedTaskId, topLevel == true, dueFrom, dueTo, search, limit, offset,
             ScheduledFrom: scheduledFrom, ScheduledTo: scheduledTo, MinPriority: minPriority, MaxPriority: maxPriority,
-            OverdueAt: overdue == true ? Now : null, SearchIn: searchIn);
+            OverdueAt: overdue == true ? Now : null, SearchIn: searchIn,
+            Sort: sort, Order: order);
         var page = await tasks.ListAsync(filter, ct);
 
         return new TaskListResponse(page.Items.Select(t => t.ToResponse()).ToList(), page.Total);

@@ -20,6 +20,10 @@ Accept: application/json
 GET {{TaskTracker.Api_HostAddress}}/api/tasks?overdue=true
 Accept: application/json
 
+### Most important first (sort: DueDate, ScheduledDate, Priority, CreatedAt, UpdatedAt, Title; order: Asc, Desc)
+GET {{TaskTracker.Api_HostAddress}}/api/tasks?sort=priority&order=desc
+Accept: application/json
+
 ### Follow-ups of task 1
 GET {{TaskTracker.Api_HostAddress}}/api/tasks?linkedTaskId=1
 Accept: application/json

@@ -333,6 +333,167 @@ public class TasksApiTests : IClassFixture<ApiFixture>
         Assert.Equal(HttpStatusCode.BadRequest, (await _http.GetAsync("/api/tasks?search=x&searchIn=Everywhere")).StatusCode);
     }
 
+    // ---- list: sorting -------------------------------------------------------------
+
+    [Fact]
+    public async Task List_without_sort_is_the_same_as_sorting_by_due_date_ascending()
+    {
+        var tag = NewTag();
+        await Create(new { title = "undated b", tags = new[] { tag } });
+        await Create(new { title = "later", tags = new[] { tag }, dueDate = "2026-12-10T00:00:00" });
+        await Create(new { title = "sooner", tags = new[] { tag }, dueDate = "2026-12-01T00:00:00" });
+        await Create(new { title = "undated a", tags = new[] { tag } });
+        await Create(new { title = "same day, created second", tags = new[] { tag }, dueDate = "2026-12-01T00:00:00" });
+
+        var byDefault = (await List($"tag={tag}")).Select(t => t.Id).ToList();
+
+        Assert.Equal(byDefault, (await List($"tag={tag}&sort=dueDate")).Select(t => t.Id));
+        Assert.Equal(byDefault, (await List($"tag={tag}&sort=DueDate&order=asc")).Select(t => t.Id));
+        Assert.Equal(byDefault, (await List($"tag={tag}&order=Asc")).Select(t => t.Id));
+    }
+
+    [Fact]
+    public async Task List_sorts_by_due_date_descending_with_undated_tasks_still_last()
+    {
+        var tag = NewTag();
+        var undated = await Create(new { title = "undated", tags = new[] { tag } });
+        var later = await Create(new { title = "later", tags = new[] { tag }, dueDate = "2026-12-10T00:00:00" });
+        var sooner = await Create(new { title = "sooner", tags = new[] { tag }, dueDate = "2026-12-01T00:00:00" });
+
+        Assert.Equal([later.Id, sooner.Id, undated.Id], (await List($"tag={tag}&sort=dueDate&order=desc")).Select(t => t.Id));
+        Assert.Equal([later.Id, sooner.Id, undated.Id], (await List($"tag={tag}&order=desc")).Select(t => t.Id)); // sort left out = due date
+    }
+
+    [Fact]
+    public async Task List_sorts_by_scheduled_date_with_unscheduled_tasks_last_in_both_directions()
+    {
+        var tag = NewTag();
+        var none = await Create(new { title = "none", tags = new[] { tag }, dueDate = "2026-12-01T00:00:00" });
+        var late = await Create(new { title = "late", tags = new[] { tag }, scheduledDate = "2026-12-09T00:00:00" });
+        var early = await Create(new { title = "early", tags = new[] { tag }, scheduledDate = "2026-12-02T00:00:00" });
+
+        Assert.Equal([early.Id, late.Id, none.Id], (await List($"tag={tag}&sort=scheduledDate")).Select(t => t.Id));
+        Assert.Equal([late.Id, early.Id, none.Id], (await List($"tag={tag}&sort=scheduledDate&order=desc")).Select(t => t.Id));
+    }
+
+    [Fact]
+    public async Task List_sorts_by_priority_with_unprioritised_tasks_last_in_both_directions()
+    {
+        var tag = NewTag();
+        var none = await Create(new { title = "none", tags = new[] { tag } });
+        var p7 = await Create(new { title = "p7", tags = new[] { tag }, priority = 7 });
+        var p2 = await Create(new { title = "p2", tags = new[] { tag }, priority = 2 });
+        var p10 = await Create(new { title = "p10", tags = new[] { tag }, priority = 10 });
+
+        Assert.Equal([p2.Id, p7.Id, p10.Id, none.Id], (await List($"tag={tag}&sort=priority")).Select(t => t.Id));
+        Assert.Equal([p10.Id, p7.Id, p2.Id, none.Id], (await List($"tag={tag}&sort=priority&order=desc")).Select(t => t.Id));
+    }
+
+    [Fact]
+    public async Task List_sorts_by_created_and_updated_time()
+    {
+        var tag = NewTag();
+        _api.Clock.Now = new DateTime(2026, 11, 24, 9, 0, 0);
+        var first = await Create(new { title = "first", tags = new[] { tag } });
+        _api.Clock.Now = new DateTime(2026, 11, 24, 10, 0, 0);
+        var second = await Create(new { title = "second", tags = new[] { tag } });
+        _api.Clock.Now = new DateTime(2026, 11, 24, 11, 0, 0);
+        var third = await Create(new { title = "third", tags = new[] { tag } });
+
+        _api.Clock.Now = new DateTime(2026, 11, 25, 9, 0, 0);
+        await Put(first.Id, new { title = "first", status = "InProgress", tags = new[] { tag } }); // touched last
+
+        Assert.Equal([first.Id, second.Id, third.Id], (await List($"tag={tag}&sort=createdAt")).Select(t => t.Id));
+        Assert.Equal([third.Id, second.Id, first.Id], (await List($"tag={tag}&sort=createdAt&order=desc")).Select(t => t.Id));
+        Assert.Equal([second.Id, third.Id, first.Id], (await List($"tag={tag}&sort=updatedAt")).Select(t => t.Id));
+        Assert.Equal([first.Id, third.Id, second.Id], (await List($"tag={tag}&sort=updatedAt&order=desc")).Select(t => t.Id));
+    }
+
+    [Fact]
+    public async Task List_sorts_by_title_ignoring_case()
+    {
+        var tag = NewTag();
+        var banana = await Create(new { title = "banana", tags = new[] { tag } });
+        var cherry = await Create(new { title = "Cherry", tags = new[] { tag } });
+        var apple = await Create(new { title = "APPLE", tags = new[] { tag } });
+
+        Assert.Equal([apple.Id, banana.Id, cherry.Id], (await List($"tag={tag}&sort=title")).Select(t => t.Id));
+        Assert.Equal([cherry.Id, banana.Id, apple.Id], (await List($"tag={tag}&sort=title&order=desc")).Select(t => t.Id));
+    }
+
+    [Fact]
+    public async Task Ties_are_broken_by_id_in_the_direction_of_the_sort_so_paging_is_stable()
+    {
+        var tag = NewTag();
+        var ids = new List<int>();
+        for (var i = 0; i < 5; i++)
+            ids.Add((await Create(new { title = $"t{i}", tags = new[] { tag }, priority = 4 })).Id); // all tied
+
+        Assert.Equal(ids, (await List($"tag={tag}&sort=priority")).Select(t => t.Id));
+        Assert.Equal(Enumerable.Reverse(ids), (await List($"tag={tag}&sort=priority&order=desc")).Select(t => t.Id));
+
+        // Walking the pages one task at a time visits every task exactly once.
+        var walked = new List<int>();
+        for (var offset = 0; offset < 5; offset++)
+            walked.AddRange((await List($"tag={tag}&sort=priority&order=desc&limit=1&offset={offset}")).Select(t => t.Id));
+        Assert.Equal(Enumerable.Reverse(ids), walked);
+    }
+
+    [Fact]
+    public async Task Sorting_combines_with_filters_and_leaves_the_total_alone()
+    {
+        var tag = NewTag();
+        var a = await Create(new { title = "a", tags = new[] { tag }, priority = 3 });
+        var b = await Create(new { title = "b", tags = new[] { tag }, priority = 9 });
+        await Create(new { title = "c", tags = new[] { tag }, priority = 1 });
+
+        var page = await ListPage($"tag={tag}&minPriority=3&sort=priority&order=desc&limit=1");
+
+        Assert.Equal([b.Id], page.Items.Select(t => t.Id));
+        Assert.Equal(2, page.Total);
+        Assert.Equal([a.Id], (await List($"tag={tag}&minPriority=3&sort=priority&order=desc&limit=1&offset=1")).Select(t => t.Id));
+    }
+
+    [Theory]
+    [InlineData("sort=banana")]
+    [InlineData("sort=")]
+    [InlineData("sort=99")]
+    [InlineData("sort=-1")]
+    [InlineData("order=sideways")]
+    [InlineData("order=2")]
+    [InlineData("sort=title&order=up")]
+    public async Task List_with_an_unknown_sort_or_order_returns_a_validation_problem(string query)
+    {
+        var response = await _http.GetAsync($"/api/tasks?{query}");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(400, problem.GetProperty("status").GetInt32());
+        Assert.True(HasErrorOn(problem.GetProperty("errors"), query.StartsWith("order") || query.Contains("&order") ? "order" : "sort"));
+    }
+
+    [Fact]
+    public async Task OpenApi_lists_the_allowed_sort_and_order_values()
+    {
+        var doc = await _http.GetFromJsonAsync<JsonElement>("/openapi/v1.json");
+        var parameters = doc.GetProperty("paths").GetProperty("/api/Tasks").GetProperty("get").GetProperty("parameters");
+
+        string[] EnumValues(string name)
+        {
+            var schema = parameters.EnumerateArray().Single(p => p.GetProperty("name").GetString() == name).GetProperty("schema");
+            // The shared enum is a $ref into components, possibly wrapped in allOf (see Program.cs).
+            var reference = schema.TryGetProperty("$ref", out var r) ? r
+                : schema.TryGetProperty("allOf", out var all) ? all[0].GetProperty("$ref") : default;
+            if (reference.ValueKind != JsonValueKind.Undefined)
+                schema = doc.GetProperty("components").GetProperty("schemas").GetProperty(reference.GetString()!.Split('/').Last());
+            return schema.GetProperty("enum").EnumerateArray().Select(v => v.GetString()!).ToArray();
+        }
+
+        Assert.Equal(["DueDate", "ScheduledDate", "Priority", "CreatedAt", "UpdatedAt", "Title"], EnumValues("sort"));
+        Assert.Equal(["Asc", "Desc"], EnumValues("order"));
+        Assert.Equal(["TitleAndDescription", "Title"], EnumValues("searchIn"));
+    }
+
     [Fact]
     public async Task List_filters_by_parent_and_top_level()
     {

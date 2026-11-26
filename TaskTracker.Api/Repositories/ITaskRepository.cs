@@ -7,6 +7,9 @@ namespace TaskTracker.Api.Repositories
     /// Every tag and every group given must match; a group matches its own tasks and those of all its subgroups.
     /// Date ranges are whole days, inclusive. <c>OverdueAt</c> is "now": when set, only tasks due before it that are
     /// not Done or Cancelled are returned (the caller supplies it so the repository needs no clock).
+    /// The default sort (DueDate, Asc) is soonest due first with undated tasks last. Whatever the sort, tasks that lack
+    /// the sorted field (no due date, no scheduled date, no priority) come last in either direction, and ties are
+    /// broken by Id in the same direction as the sort, so paging is stable.
     /// </summary>
     public sealed record TaskFilter(
         StatusType[]? Statuses = null,
@@ -25,7 +28,9 @@ namespace TaskTracker.Api.Repositories
         int? MinPriority = null,
         int? MaxPriority = null,
         DateTime? OverdueAt = null,
-        SearchScope SearchIn = SearchScope.TitleAndDescription);
+        SearchScope SearchIn = SearchScope.TitleAndDescription,
+        TaskSort Sort = TaskSort.DueDate,
+        SortOrder Order = SortOrder.Asc);
 
     /// <summary>One page of tasks plus how many tasks match the filter in all.</summary>
     public sealed record TaskPage(List<TaskItem> Items, int Total);
@@ -39,7 +44,7 @@ namespace TaskTracker.Api.Repositories
     /// </summary>
     public interface ITaskRepository
     {
-        /// <summary>Filtered page of tasks, soonest due first, undated last, with their group memberships. Not tracked.</summary>
+        /// <summary>Filtered, sorted page of tasks (soonest due first, undated last, unless the filter says otherwise), with their group memberships. Not tracked.</summary>
         Task<TaskPage> ListAsync(TaskFilter filter, CancellationToken ct = default);
 
         /// <summary>The task with this id and its group memberships, or null. Not tracked: use for read-only work.</summary>

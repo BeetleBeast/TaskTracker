@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using TaskTracker.Api.Data;
 using TaskTracker.Api.Model;
@@ -92,11 +93,7 @@ namespace TaskTracker.Api.Repositories
 
             var total = await query.CountAsync(ct);
 
-            var items = await query
-                .Include(t => t.Memberships)
-                .OrderBy(t => t.DueDate == null)
-                .ThenBy(t => t.DueDate)
-                .ThenBy(t => t.Id)
+            var items = await Sorted(query.Include(t => t.Memberships), filter.Sort, filter.Order == SortOrder.Desc)
                 .Skip(filter.Offset)
                 .Take(filter.Limit)
                 .ToListAsync(ct);
@@ -154,6 +151,37 @@ namespace TaskTracker.Api.Repositories
         public void Remove(TaskItem task) => db.Tasks.Remove(task);
 
         public Task SaveChangesAsync(CancellationToken ct = default) => db.SaveChangesAsync(ct);
+
+        // Orders by the chosen field, then by Id in the same direction so rows with equal values
+        // (or none at all) never swap places between pages. A task without the field (null due
+        // date, scheduled date or priority) goes last whichever way you sort: a missing date is
+        // not "earliest", and "latest due first" should not start with the undated tasks.
+        private static IOrderedQueryable<TaskItem> Sorted(IQueryable<TaskItem> query, TaskSort sort, bool desc)
+        {
+            var ordered = sort switch
+            {
+                TaskSort.DueDate => OrderNullsLast(query, t => t.DueDate, desc),
+                TaskSort.ScheduledDate => OrderNullsLast(query, t => t.ScheduledDate, desc),
+                TaskSort.Priority => OrderNullsLast(query, t => t.Priority, desc),
+                TaskSort.CreatedAt => desc ? query.OrderByDescending(t => t.History.CreatedAt) : query.OrderBy(t => t.History.CreatedAt),
+                TaskSort.UpdatedAt => desc ? query.OrderByDescending(t => t.History.UpdatedAt) : query.OrderBy(t => t.History.UpdatedAt),
+                TaskSort.Title => desc ? query.OrderByDescending(t => t.Title) : query.OrderBy(t => t.Title),
+                _ => throw new ArgumentOutOfRangeException(nameof(sort), sort, "Unknown sort."),
+            };
+
+            return desc ? ordered.ThenByDescending(t => t.Id) : ordered.ThenBy(t => t.Id);
+        }
+
+        private static IOrderedQueryable<TaskItem> OrderNullsLast<TKey>(
+            IQueryable<TaskItem> query, Expression<Func<TaskItem, TKey?>> key, bool desc) where TKey : struct
+        {
+            // "key IS NULL" as its own first sort key puts the nulls after every real value.
+            var isNull = Expression.Lambda<Func<TaskItem, bool>>(
+                Expression.Equal(key.Body, Expression.Constant(null, typeof(TKey?))), key.Parameters);
+
+            var first = query.OrderBy(isNull);
+            return desc ? first.ThenByDescending(key) : first.ThenBy(key);
+        }
 
         // The group itself plus every group below it, at any depth. Tracks what it has seen, so
         // even loops in bad data end.
