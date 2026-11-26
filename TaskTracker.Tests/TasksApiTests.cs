@@ -939,6 +939,7 @@ public class TasksApiTests : IClassFixture<ApiFixture>
         Assert.Null(created.ParentId);
         Assert.False(created.Archived);
         Assert.Equal(0, created.TaskCount);
+        Assert.Equal(0, created.TotalTaskCount);
         Assert.Equal(created, await GetGroup(created.Id));
     }
 
@@ -977,7 +978,7 @@ public class TasksApiTests : IClassFixture<ApiFixture>
 
         Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
         var body = (await updated.Content.ReadFromJsonAsync<GroupResponse>(Json))!;
-        Assert.Equal(new GroupResponse(group.Id, newName, "new", null, false, null, 0), body);
+        Assert.Equal(new GroupResponse(group.Id, newName, "new", null, false, null, 0, 0), body);
         Assert.Equal(body, await GetGroup(group.Id));
     }
 
@@ -1004,6 +1005,137 @@ public class TasksApiTests : IClassFixture<ApiFixture>
         Assert.DoesNotContain(onlyArchived, g => g.Id == parent.Id);
         Assert.Equal(all.OrderBy(g => g.Name, StringComparer.OrdinalIgnoreCase).Select(g => g.Id), all.Select(g => g.Id));
     }
+
+    // ---- groups: totalTaskCount ----------------------------------------------------
+
+    [Fact]
+    public async Task A_group_total_counts_tasks_in_it_and_in_every_subgroup()
+    {
+        var coding = await CreateGroup(new { name = NewName() });
+        var tracker = await CreateGroup(new { name = NewName(), parentId = coding.Id });
+        var api = await CreateGroup(new { name = NewName(), parentId = tracker.Id });
+        var home = await CreateGroup(new { name = NewName() });
+        await Create(new { title = "in coding", groupIds = new[] { coding.Id } });
+        await Create(new { title = "in tracker 1", groupIds = new[] { tracker.Id } });
+        await Create(new { title = "in tracker 2", groupIds = new[] { tracker.Id } });
+        await Create(new { title = "in api", groupIds = new[] { api.Id } });
+        await Create(new { title = "in home", groupIds = new[] { home.Id } });
+        await Create(new { title = "loose" });
+
+        var all = await ListGroups("");
+
+        Assert.Equal((1, 4), Counts(all, coding));
+        Assert.Equal((2, 3), Counts(all, tracker));
+        Assert.Equal((1, 1), Counts(all, api));
+        Assert.Equal((1, 1), Counts(all, home));
+        Assert.Equal(Counts(all, coding), Counts(await GetGroup(coding.Id)));
+        Assert.Equal(Counts(all, tracker), Counts(await GetGroup(tracker.Id)));
+    }
+
+    [Fact]
+    public async Task A_task_in_several_subgroups_is_counted_once_in_the_total_of_their_parent()
+    {
+        var coding = await CreateGroup(new { name = NewName() });
+        var a = await CreateGroup(new { name = NewName(), parentId = coding.Id });
+        var b = await CreateGroup(new { name = NewName(), parentId = coding.Id });
+        await Create(new { title = "in both subgroups and the parent", groupIds = new[] { coding.Id, a.Id, b.Id } });
+        await Create(new { title = "only a", groupIds = new[] { a.Id } });
+
+        var all = await ListGroups("");
+
+        Assert.Equal((1, 2), Counts(all, coding));   // not 4: two tasks
+        Assert.Equal((2, 2), Counts(all, a));
+        Assert.Equal((1, 1), Counts(all, b));
+    }
+
+    [Fact]
+    public async Task A_group_total_agrees_with_the_task_list_filtered_by_that_group()
+    {
+        var tag = NewTag();
+        var coding = await CreateGroup(new { name = NewName() });
+        var tracker = await CreateGroup(new { name = NewName(), parentId = coding.Id });
+        var home = await CreateGroup(new { name = NewName(), parentId = coding.Id });
+        await Create(new { title = "1", tags = new[] { tag }, groupIds = new[] { tracker.Id, home.Id } });
+        await Create(new { title = "2", tags = new[] { tag }, groupIds = new[] { coding.Id, tracker.Id } });
+        await Create(new { title = "3", tags = new[] { tag }, groupIds = new[] { home.Id } });
+
+        foreach (var group in new[] { coding, tracker, home })
+            Assert.Equal((await ListPage($"groupId={group.Id}")).Total, (await GetGroup(group.Id)).TotalTaskCount);
+    }
+
+    [Fact]
+    public async Task A_group_total_includes_done_tasks_and_archived_subgroups_and_follows_moves_and_deletes()
+    {
+        var parent = await CreateGroup(new { name = NewName() });
+        var archived = await CreateGroup(new { name = NewName(), parentId = parent.Id, archived = true });
+        var task = await Create(new { title = "in archived", groupIds = new[] { archived.Id } });
+        var done = await Create(new { title = "done", groupIds = new[] { parent.Id } });
+        await Complete(done.Id);
+
+        // Hiding the archived subgroup from the list does not take its tasks out of the parent's total.
+        var visible = await ListGroups("?archived=false");
+        Assert.Equal((1, 2), Counts(visible, parent));
+        Assert.DoesNotContain(visible, g => g.Id == archived.Id);
+
+        // Moving the subgroup to the top level takes its tasks out of the old parent's total.
+        await PutGroup(archived.Id, new { name = archived.Name, archived = true });
+        Assert.Equal((1, 1), Counts(await GetGroup(parent.Id)));
+
+        // A task leaving its group, and a deleted task, leave the totals.
+        await SetGroups(done.Id, Array.Empty<int>());
+        Assert.Equal((0, 0), Counts(await GetGroup(parent.Id)));
+        await SetGroups(task.Id, new[] { parent.Id });
+        Assert.Equal((1, 1), Counts(await GetGroup(parent.Id)));
+        Assert.Equal(HttpStatusCode.NoContent, (await _http.DeleteAsync($"/api/tasks/{task.Id}")).StatusCode);
+        Assert.Equal((0, 0), Counts(await GetGroup(parent.Id)));
+    }
+
+    [Fact]
+    public async Task A_group_update_returns_the_new_totals()
+    {
+        var a = await CreateGroup(new { name = NewName() });
+        var b = await CreateGroup(new { name = NewName() });
+        await Create(new { title = "in b", groupIds = new[] { b.Id } });
+
+        var response = await PutGroup(b.Id, new { name = b.Name, parentId = a.Id });
+        var moved = (await response.Content.ReadFromJsonAsync<GroupResponse>(Json))!;
+
+        Assert.Equal((1, 1), Counts(moved));
+        Assert.Equal((0, 1), Counts(await GetGroup(a.Id)));
+    }
+
+    [Fact]
+    public async Task Listing_groups_does_not_query_once_per_group()
+    {
+        async Task<int> CommandsForList()
+        {
+            var before = _api.Commands.Count;
+            await ListGroups("");
+            return _api.Commands.Count - before;
+        }
+
+        var root = await CreateGroup(new { name = NewName() });
+        await Create(new { title = "t", groupIds = new[] { root.Id } });
+        var withFewGroups = await CommandsForList();
+
+        // Many more groups, nested and with tasks: the number of commands must not grow.
+        var parent = root;
+        for (var i = 0; i < 25; i++)
+        {
+            parent = await CreateGroup(new { name = NewName(), parentId = i % 3 == 0 ? root.Id : parent.Id });
+            await Create(new { title = $"t{i}", groupIds = new[] { parent.Id } });
+        }
+        var withManyGroups = await CommandsForList();
+
+        Assert.True(withFewGroups >= 2, "The command counter is not seeing the app's queries.");
+        Assert.Equal(withFewGroups, withManyGroups);
+        Assert.True(withManyGroups <= 3, $"GET /api/groups sent {withManyGroups} SQL commands.");
+    }
+
+    private static (int Direct, int Total) Counts(GroupResponse group) => (group.TaskCount, group.TotalTaskCount);
+
+    private static (int Direct, int Total) Counts(IEnumerable<GroupResponse> groups, GroupResponse group) =>
+        Counts(groups.Single(g => g.Id == group.Id));
 
     // ---- groups: names -------------------------------------------------------------
 

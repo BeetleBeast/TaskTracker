@@ -98,10 +98,11 @@ A group is a project or a general direction: `TaskTracker`, `coding`, `home`. A 
 | `archived` | `false` by default. Hides a group you are done with without deleting it; its tasks stay in it |
 | `parentId` | Nests the group inside another. Must exist, cannot be the group itself or one of its own subgroups |
 | `taskCount` | Maintained by the server: tasks directly in this group (not those only in a subgroup) |
+| `totalTaskCount` | Maintained by the server: tasks in this group or in any group below it, at any depth, each task counted once even if it is in several of them. Archived subgroups count, and so do `Done` tasks. It equals `total` from `GET /api/tasks?groupId=<this group>` with no other filter. |
 
 | | |
 |---|---|
-| `GET /api/groups` | Every group as a flat list ordered by name (build the tree from `parentId`). `archived=false` hides archived groups, `archived=true` shows only them. |
+| `GET /api/groups` | Every group as a flat list ordered by name (build the tree from `parentId`). `archived=false` hides archived groups, `archived=true` shows only them. Both counts are worked out for the whole list in two queries, not one per group. |
 | `GET /api/groups/{id}` | One group, or 404 |
 | `POST /api/groups` | Create (201 with a `Location` header) |
 | `PUT /api/groups/{id}` | Replace every editable field. Anything left out is cleared (`archived` goes back to `false`). |
