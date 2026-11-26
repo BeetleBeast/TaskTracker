@@ -12,7 +12,7 @@ namespace TaskTracker.Api.Controllers;
 // [Route("api/[controller]")] maps this class to /api/tasks (class name minus "Controller").
 [ApiController]
 [Route("api/[controller]")]
-public class TasksController(ITaskRepository tasks, TaskService service, TimeProvider time) : ControllerBase
+public partial class TasksController(ITaskRepository tasks, TaskService service, TimeProvider time) : ControllerBase
 {
     // Guards the parent-loop check against bad data; real trees are nowhere near this deep.
     private const int MaxNesting = 1000;
