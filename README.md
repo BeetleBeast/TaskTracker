@@ -60,11 +60,55 @@ Enums are sent and returned by name (`"InProgress"`), never as numbers. Dates ar
 | `GET /api/tasks/{id}` | One task, or 404 |
 | `POST /api/tasks` | Create (201 with a `Location` header). New tasks start as `ToDo` or `Backlog`. |
 | `PUT /api/tasks/{id}` | Replace every editable field. Anything left out is cleared. Cannot set `Done`, and a task that is already `Done` cannot be updated (409). |
+| `PATCH /api/tasks/{id}` | Change only the fields you send (a JSON merge patch, see "Changing part of a task"). Same rules as `PUT`. |
+| `POST /api/tasks/{id}/start` | `Backlog` or `ToDo` → `InProgress` (see "Status moves") |
+| `POST /api/tasks/{id}/cancel` | `Backlog`, `ToDo` or `InProgress` → `Cancelled` |
+| `POST /api/tasks/{id}/reopen` | `Cancelled` or `Backlog` → `ToDo` |
 | `DELETE /api/tasks/{id}` | 204, or 409 while the task has subtasks or other tasks link to it. Its group memberships go with it. |
 | `PUT /api/tasks/{id}/groups` | Replace which groups the task is in, **Done tasks included**. Body `{ "groupIds": [1, 2] }`; an empty list clears them. Nothing else changes, not even `updatedAt`. 404 for an unknown task, 400 for an unknown group. |
 | `POST /api/tasks/{id}/complete` | Complete the task (see below), or 409 if it is already `Done` or `Cancelled`, or still has open subtasks |
 
 Invalid requests get a 400 listing each problem by field. A `parentId` must point at an existing task that is not `Done`, and cannot create a loop. A `linkedTaskId` must point at an existing task other than the task itself. Every id in `groupIds` must be an existing group.
+
+## Changing part of a task
+
+`PUT` replaces the whole task, so moving a task along with it means sending every field again. `PATCH /api/tasks/{id}` changes only what you send. The body is a [JSON merge patch](https://www.rfc-editor.org/rfc/rfc7396) (`Content-Type: application/merge-patch+json`; plain `application/json` works too):
+
+| In the body | What happens |
+|---|---|
+| field left out | keeps its current value |
+| field sent as `null` | is cleared (`repeatFrom` goes back to `Schedule`) |
+| field sent with a value | replaces the current value |
+
+```http
+PATCH /api/tasks/5
+Content-Type: application/merge-patch+json
+
+{ "status": "InProgress", "priority": null, "tags": ["urgent"] }
+```
+
+That moves task 5 to `InProgress`, clears its priority, makes `urgent` its only tag, and leaves every other field alone.
+
+- `tags` and `groupIds` are replaced as whole lists, never merged item by item. Send the full new list, or `null` or `[]` to clear it.
+- `title` and `status` cannot be cleared: sending them as `null` is a 400.
+- Fields the server maintains (`id`, `completionCount`, the timestamps) are ignored, as with `PUT`.
+- **The result must be a valid task.** The patch is laid over the task's current state, and the outcome goes through exactly the same checks as a `PUT`: no `Done` (use `complete`), `scheduledDate` not after `dueDate`, a recurring task needs a date, and `parentId`, `linkedTaskId` and `groupIds` must point at things that exist. A problem can come from a field you did not send: patching only `dueDate` to a day before the task's `scheduledDate` is a 400 on `ScheduledDate`. Nothing is saved unless the whole result is valid.
+- A `Done` task cannot be patched at all (409), not even with an empty body. Use `PUT /api/tasks/{id}/groups` to change its groups.
+- Every successful patch sets `updatedAt`, even one that changes nothing, as `PUT` does.
+
+## Status moves
+
+The everyday status changes also have their own endpoints, with no body. Each does exactly what `PATCH` with `{ "status": ... }` would do (the same checks, nothing else changes but `updatedAt`), but only from the statuses where the move makes sense:
+
+| | From | To | Already there | Otherwise |
+|---|---|---|---|---|
+| `POST /api/tasks/{id}/start` | `Backlog`, `ToDo` | `InProgress` | returned unchanged | 409 (a `Cancelled` task must be reopened first) |
+| `POST /api/tasks/{id}/cancel` | `Backlog`, `ToDo`, `InProgress` | `Cancelled` | returned unchanged | 409 |
+| `POST /api/tasks/{id}/reopen` | `Cancelled`, `Backlog` | `ToDo` | returned unchanged | 409 (an `InProgress` task is not closed) |
+
+"Already there" returns 200 without touching `updatedAt`, so a retry is harmless. A `Done` task is 409 on all three (see "Done is final"), and so is reopening a `Cancelled` subtask whose parent is `Done`, because a `Done` task cannot take on open work. Cancelling a parent leaves its subtasks as they are. There is no endpoint for `Done`: that is `complete`.
+
+`PATCH` stays the way to make any other move, e.g. `Cancelled` straight to `InProgress`.
 
 ## Subtasks and finishing a parent
 
@@ -72,7 +116,7 @@ A parent cannot be completed until every subtask is `Done` or `Cancelled`; other
 
 ## Done is final
 
-A `Done` task cannot be edited or reopened, so the record of what was finished stays true. If it turns out the work was not really finished, create a new task and point `linkedTaskId` at the original:
+A `Done` task cannot be edited or reopened (`PUT`, `PATCH`, `start`, `cancel` and `reopen` all return 409), so the record of what was finished stays true. If it turns out the work was not really finished, create a new task and point `linkedTaskId` at the original:
 
 1. Task 1 "Fix the leak" is completed.
 2. The leak is still there. Create task 2 with `"linkedTaskId": 1`.

@@ -111,6 +111,25 @@ Content-Type: application/json
   "dueDate": "2026-12-01T00:00:00"
 }
 
+### Change only some fields (JSON merge patch: left out = kept, null = cleared; same rules as PUT)
+PATCH {{TaskTracker.Api_HostAddress}}/api/tasks/1
+Content-Type: application/merge-patch+json
+
+{
+  "status": "InProgress",
+  "priority": null,
+  "tags": ["health", "urgent"]
+}
+
+### Start a task (Backlog/ToDo -> InProgress; 409 for Cancelled or Done)
+POST {{TaskTracker.Api_HostAddress}}/api/tasks/1/start
+
+### Cancel a task (Backlog/ToDo/InProgress -> Cancelled; 409 for Done)
+POST {{TaskTracker.Api_HostAddress}}/api/tasks/1/cancel
+
+### Reopen a task (Cancelled/Backlog -> ToDo; 409 for InProgress or Done)
+POST {{TaskTracker.Api_HostAddress}}/api/tasks/1/reopen
+
 ### Complete a task (Done, or next occurrence if it recurs; 409 while it has open subtasks)
 POST {{TaskTracker.Api_HostAddress}}/api/tasks/1/complete
 
