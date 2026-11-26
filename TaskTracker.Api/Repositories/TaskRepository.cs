@@ -1,0 +1,148 @@
+using Microsoft.EntityFrameworkCore;
+using TaskTracker.Api.Data;
+using TaskTracker.Api.Model;
+
+namespace TaskTracker.Api.Repositories
+{
+    public class TaskRepository(TaskDbContext db) : ITaskRepository
+    {
+        private record GroupLink(int Id, int? ParentId);
+
+        public async Task<TaskPage> ListAsync(TaskFilter filter, CancellationToken ct = default)
+        {
+            IQueryable<TaskItem> query = db.Tasks.AsNoTracking();
+
+            if (filter.Statuses is { Length: > 0 } statuses)
+                query = query.Where(t => statuses.Contains(t.Status));
+
+            // Every tag given must be on the task.
+            var wantedTags = (filter.Tags ?? []).Select(t => t.Trim()).Where(t => t.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase);
+            foreach (var wanted in wantedTags)
+                query = query.Where(t => t.Tags.Contains(wanted));
+
+            // Every group given must match, and a group matches its own tasks and those of all its
+            // subgroups. The id/parent pairs are small, so the descendants are worked out in memory.
+            var wantedGroups = (filter.GroupIds ?? []).Distinct().ToList();
+            if (wantedGroups.Count > 0)
+            {
+                var pairs = await db.Groups.AsNoTracking()
+                    .Select(g => new GroupLink(g.Id, g.ParentId))
+                    .ToListAsync(ct);
+
+                foreach (var wanted in wantedGroups)
+                {
+                    var ids = WithDescendants(wanted, pairs).ToArray();
+                    query = query.Where(t => t.Memberships.Any(m => ids.Contains(m.GroupId)));
+                }
+            }
+
+            if (filter.ParentId is { } parent)
+                query = query.Where(t => t.ParentId == parent);
+
+            if (filter.LinkedTaskId is { } linked)
+                query = query.Where(t => t.LinkedTaskId == linked);
+
+            if (filter.TopLevelOnly)
+                query = query.Where(t => t.ParentId == null);
+
+            // Dates are whole days, so DueTo includes everything due that day.
+            if (filter.DueFrom is { } from)
+            {
+                var start = from.ToDateTime(TimeOnly.MinValue);
+                query = query.Where(t => t.DueDate >= start);
+            }
+
+            if (filter.DueTo is { } to)
+            {
+                var end = to.AddDays(1).ToDateTime(TimeOnly.MinValue);
+                query = query.Where(t => t.DueDate < end);
+            }
+
+            if (!string.IsNullOrWhiteSpace(filter.Search))
+            {
+                var text = filter.Search.Trim();
+                query = query.Where(t => t.Title.Contains(text));
+            }
+
+            var total = await query.CountAsync(ct);
+
+            var items = await query
+                .Include(t => t.Memberships)
+                .OrderBy(t => t.DueDate == null)
+                .ThenBy(t => t.DueDate)
+                .ThenBy(t => t.Id)
+                .Skip(filter.Offset)
+                .Take(filter.Limit)
+                .ToListAsync(ct);
+
+            return new TaskPage(items, total);
+        }
+
+        public Task<TaskItem?> GetAsync(int id, CancellationToken ct = default) =>
+            db.Tasks.AsNoTracking().Include(t => t.Memberships).FirstOrDefaultAsync(t => t.Id == id, ct);
+
+        public Task<TaskItem?> GetForUpdateAsync(int id, bool withGroups = false, CancellationToken ct = default)
+        {
+            IQueryable<TaskItem> query = db.Tasks;
+            if (withGroups)
+                query = query.Include(t => t.Memberships);
+
+            return query.FirstOrDefaultAsync(t => t.Id == id, ct);
+        }
+
+        public Task<List<TaskItem>> GetChildrenForUpdateAsync(IReadOnlyCollection<int> parentIds, CancellationToken ct = default) =>
+            db.Tasks
+                .Where(t => t.ParentId != null && parentIds.Contains(t.ParentId.Value))
+                .ToListAsync(ct);
+
+        public Task<ParentLink?> GetParentLinkAsync(int id, CancellationToken ct = default) =>
+            db.Tasks.AsNoTracking()
+                .Where(t => t.Id == id)
+                .Select(t => new ParentLink(t.ParentId, t.Status))
+                .FirstOrDefaultAsync(ct);
+
+        public Task<bool> ExistsAsync(int id, CancellationToken ct = default) =>
+            db.Tasks.AnyAsync(t => t.Id == id, ct);
+
+        public Task<bool> HasSubtasksAsync(int id, CancellationToken ct = default) =>
+            db.Tasks.AnyAsync(t => t.ParentId == id, ct);
+
+        public Task<bool> HasLinkedTasksAsync(int id, CancellationToken ct = default) =>
+            db.Tasks.AnyAsync(t => t.LinkedTaskId == id, ct);
+
+        public Task<List<int>> GetOpenSubtaskIdsAsync(int id, CancellationToken ct = default) =>
+            db.Tasks.AsNoTracking()
+                .Where(t => t.ParentId == id && t.Status != StatusType.Done && t.Status != StatusType.Cancelled)
+                .OrderBy(t => t.Id)
+                .Select(t => t.Id)
+                .ToListAsync(ct);
+
+        public Task<List<int>> GetExistingGroupIdsAsync(IReadOnlyCollection<int> groupIds, CancellationToken ct = default) =>
+            db.Groups.AsNoTracking()
+                .Where(g => groupIds.Contains(g.Id))
+                .Select(g => g.Id)
+                .ToListAsync(ct);
+
+        public void Add(TaskItem task) => db.Tasks.Add(task);
+
+        public void Remove(TaskItem task) => db.Tasks.Remove(task);
+
+        public Task SaveChangesAsync(CancellationToken ct = default) => db.SaveChangesAsync(ct);
+
+        // The group itself plus every group below it, at any depth. Tracks what it has seen, so
+        // even loops in bad data end.
+        private static HashSet<int> WithDescendants(int groupId, IReadOnlyList<GroupLink> pairs)
+        {
+            var childrenOf = pairs.Where(p => p.ParentId != null).ToLookup(p => p.ParentId!.Value, p => p.Id);
+
+            var result = new HashSet<int> { groupId };
+            var pending = new Queue<int>([groupId]);
+            while (pending.Count > 0)
+                foreach (var child in childrenOf[pending.Dequeue()])
+                    if (result.Add(child))
+                        pending.Enqueue(child);
+
+            return result;
+        }
+    }
+}

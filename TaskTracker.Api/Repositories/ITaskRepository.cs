@@ -1,0 +1,71 @@
+using TaskTracker.Api.Model;
+
+namespace TaskTracker.Api.Repositories
+{
+    /// <summary>
+    /// Optional filters for listing tasks. Filters that are set combine with AND.
+    /// Every tag and every group given must match; a group matches its own tasks and those of all its subgroups.
+    /// </summary>
+    public sealed record TaskFilter(
+        StatusType[]? Statuses = null,
+        string[]? Tags = null,
+        int[]? GroupIds = null,
+        int? ParentId = null,
+        int? LinkedTaskId = null,
+        bool TopLevelOnly = false,
+        DateOnly? DueFrom = null,
+        DateOnly? DueTo = null,
+        string? Search = null,
+        int Limit = 100,
+        int Offset = 0);
+
+    /// <summary>One page of tasks plus how many tasks match the filter in all.</summary>
+    public sealed record TaskPage(List<TaskItem> Items, int Total);
+
+    /// <summary>Just enough of a task to walk up the parent chain without loading it all.</summary>
+    public sealed record ParentLink(int? ParentId, StatusType Status);
+
+    /// <summary>
+    /// Storage for <see cref="TaskItem"/>s. Add and Remove only stage a change; nothing is
+    /// written until <see cref="SaveChangesAsync"/>, so several changes can be saved together.
+    /// </summary>
+    public interface ITaskRepository
+    {
+        /// <summary>Filtered page of tasks, soonest due first, undated last, with their group memberships. Not tracked.</summary>
+        Task<TaskPage> ListAsync(TaskFilter filter, CancellationToken ct = default);
+
+        /// <summary>The task with this id and its group memberships, or null. Not tracked: use for read-only work.</summary>
+        Task<TaskItem?> GetAsync(int id, CancellationToken ct = default);
+
+        /// <summary>
+        /// The task with this id, or null. Tracked, so changes are saved by <see cref="SaveChangesAsync"/>.
+        /// Pass <paramref name="withGroups"/> when the task's group memberships will be read or changed.
+        /// </summary>
+        Task<TaskItem?> GetForUpdateAsync(int id, bool withGroups = false, CancellationToken ct = default);
+
+        /// <summary>Tracked direct children of any of the given tasks.</summary>
+        Task<List<TaskItem>> GetChildrenForUpdateAsync(IReadOnlyCollection<int> parentIds, CancellationToken ct = default);
+
+        /// <summary>The parent and status of a task, or null when the task does not exist.</summary>
+        Task<ParentLink?> GetParentLinkAsync(int id, CancellationToken ct = default);
+
+        Task<bool> ExistsAsync(int id, CancellationToken ct = default);
+
+        Task<bool> HasSubtasksAsync(int id, CancellationToken ct = default);
+
+        /// <summary>Whether any other task has this task as its linked task.</summary>
+        Task<bool> HasLinkedTasksAsync(int id, CancellationToken ct = default);
+
+        /// <summary>Ids of the direct subtasks that are neither Done nor Cancelled, lowest first.</summary>
+        Task<List<int>> GetOpenSubtaskIdsAsync(int id, CancellationToken ct = default);
+
+        /// <summary>Which of the given group ids exist.</summary>
+        Task<List<int>> GetExistingGroupIdsAsync(IReadOnlyCollection<int> groupIds, CancellationToken ct = default);
+
+        void Add(TaskItem task);
+
+        void Remove(TaskItem task);
+
+        Task SaveChangesAsync(CancellationToken ct = default);
+    }
+}

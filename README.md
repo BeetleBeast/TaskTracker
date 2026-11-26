@@ -6,7 +6,7 @@ Built with ASP.NET Core (.NET 9), EF Core and SQL Server (SQL Express).
 
 ## Running it
 
-You need the .NET 9 SDK and SQL Server Express (instance `.\SQLEXPRESS`).
+You need the .NET 9 SDK and a local SQL Server (the default instance, `.`).
 
 ```powershell
 dotnet tool restore                                   # installs dotnet-ef
@@ -29,7 +29,7 @@ After changing the model, add a migration with
 dotnet test
 ```
 
-The unit tests need nothing else. The persistence and API tests talk to SQL Express, each creating and dropping its own throwaway database (`TaskTracker_Tests`, `TaskTracker_ApiTests_<guid>`). Your `TaskTracker` database is never touched.
+The unit tests need nothing else. The persistence and API tests talk to your local SQL Server (set `TASKTRACKER_SQL_SERVER` to use an instance other than the default `.`), each creating and dropping its own throwaway database (`TaskTracker_Tests`, `TaskTracker_ApiTests_<guid>`). Your `TaskTracker` database is never touched.
 
 ## The task
 

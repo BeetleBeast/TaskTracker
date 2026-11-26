@@ -1,10 +1,9 @@
 using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
-using TaskTracker.Api.Data;
 using TaskTracker.Api.Dtos;
 using TaskTracker.Api.Model;
+using TaskTracker.Api.Repositories;
 using TaskTracker.Api.Service;
 
 namespace TaskTracker.Api.Controllers;
@@ -13,7 +12,7 @@ namespace TaskTracker.Api.Controllers;
 // [Route("api/[controller]")] maps this class to /api/tasks (class name minus "Controller").
 [ApiController]
 [Route("api/[controller]")]
-public class TasksController(TaskDbContext db, TaskService service, TimeProvider time) : ControllerBase
+public class TasksController(ITaskRepository tasks, TaskService service, TimeProvider time) : ControllerBase
 {
     // Guards the parent-loop check against bad data; real trees are nowhere near this deep.
     private const int MaxNesting = 1000;
@@ -53,72 +52,10 @@ public class TasksController(TaskDbContext db, TaskService service, TimeProvider
         int offset = 0,
         CancellationToken ct = default)
     {
-        IQueryable<TaskItem> query = db.Tasks.AsNoTracking();
+        var filter = new TaskFilter(status, tag, groupId, parentId, linkedTaskId, topLevel == true, dueFrom, dueTo, search, limit, offset);
+        var page = await tasks.ListAsync(filter, ct);
 
-        if (status is { Length: > 0 })
-            query = query.Where(t => status.Contains(t.Status));
-
-        // Every tag given must be on the task.
-        var wantedTags = (tag ?? []).Select(t => t.Trim()).Where(t => t.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase);
-        foreach (var wanted in wantedTags)
-            query = query.Where(t => t.Tags.Contains(wanted));
-
-        // Every group given must match, and a group matches its own tasks and those of all its
-        // subgroups. The id/parent pairs are small, so the descendants are worked out in memory.
-        var wantedGroups = (groupId ?? []).Distinct().ToList();
-        if (wantedGroups.Count > 0)
-        {
-            var pairs = await db.Groups.AsNoTracking()
-                .Select(g => new GroupLink(g.Id, g.ParentId))
-                .ToListAsync(ct);
-
-            foreach (var wanted in wantedGroups)
-            {
-                var ids = WithDescendants(wanted, pairs).ToArray();
-                query = query.Where(t => t.Memberships.Any(m => ids.Contains(m.GroupId)));
-            }
-        }
-
-        if (parentId is { } parent)
-            query = query.Where(t => t.ParentId == parent);
-
-        if (linkedTaskId is { } linked)
-            query = query.Where(t => t.LinkedTaskId == linked);
-
-        if (topLevel == true)
-            query = query.Where(t => t.ParentId == null);
-
-        // Dates are whole days, so dueTo includes everything due that day.
-        if (dueFrom is { } from)
-        {
-            var start = from.ToDateTime(TimeOnly.MinValue);
-            query = query.Where(t => t.DueDate >= start);
-        }
-
-        if (dueTo is { } to)
-        {
-            var end = to.AddDays(1).ToDateTime(TimeOnly.MinValue);
-            query = query.Where(t => t.DueDate < end);
-        }
-
-        if (!string.IsNullOrWhiteSpace(search))
-        {
-            var text = search.Trim();
-            query = query.Where(t => t.Title.Contains(text));
-        }
-
-        var total = await query.CountAsync(ct);
-
-        var tasks = await query
-            .Include(t => t.Memberships)
-            .OrderBy(t => t.DueDate == null)
-            .ThenBy(t => t.DueDate)
-            .ThenBy(t => t.Id)
-            .Skip(offset)
-            .Take(limit)
-            .ToListAsync(ct);
-
-        return new TaskListResponse(tasks.Select(t => t.ToResponse()).ToList(), total);
+        return new TaskListResponse(page.Items.Select(t => t.ToResponse()).ToList(), page.Total);
     }
 
     // GET /api/tasks/5
@@ -129,7 +66,7 @@ public class TasksController(TaskDbContext db, TaskService service, TimeProvider
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<TaskResponse>> GetById(int id, CancellationToken ct)
     {
-        var task = await db.Tasks.AsNoTracking().Include(t => t.Memberships).FirstOrDefaultAsync(t => t.Id == id, ct);
+        var task = await tasks.GetAsync(id, ct);
         return task is null ? NotFound() : task.ToResponse();
     }
 
@@ -145,8 +82,8 @@ public class TasksController(TaskDbContext db, TaskService service, TimeProvider
             return ValidationProblem(ModelState);
 
         var task = request.ToEntity(Now);
-        db.Tasks.Add(task);
-        await db.SaveChangesAsync(ct);
+        tasks.Add(task);
+        await tasks.SaveChangesAsync(ct);
 
         return CreatedAtAction(nameof(GetById), new { id = task.Id }, task.ToResponse());
     }
@@ -161,7 +98,7 @@ public class TasksController(TaskDbContext db, TaskService service, TimeProvider
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<TaskResponse>> Update(int id, UpdateTaskRequest request, CancellationToken ct)
     {
-        var task = await db.Tasks.Include(t => t.Memberships).FirstOrDefaultAsync(t => t.Id == id, ct);
+        var task = await tasks.GetForUpdateAsync(id, withGroups: true, ct: ct);
         if (task is null) return NotFound();
 
         if (task.Status == StatusType.Done)
@@ -174,7 +111,7 @@ public class TasksController(TaskDbContext db, TaskService service, TimeProvider
             return ValidationProblem(ModelState);
 
         request.ApplyTo(task, Now);
-        await db.SaveChangesAsync(ct);
+        await tasks.SaveChangesAsync(ct);
 
         return task.ToResponse();
     }
@@ -188,23 +125,23 @@ public class TasksController(TaskDbContext db, TaskService service, TimeProvider
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Delete(int id, CancellationToken ct)
     {
-        var task = await db.Tasks.FirstOrDefaultAsync(t => t.Id == id, ct);
+        var task = await tasks.GetForUpdateAsync(id, ct: ct);
         if (task is null) return NotFound();
 
-        if (await db.Tasks.AnyAsync(t => t.ParentId == id, ct))
+        if (await tasks.HasSubtasksAsync(id, ct))
             return Problem(
                 title: "Task has subtasks",
                 detail: "Delete or move its subtasks first.",
                 statusCode: StatusCodes.Status409Conflict);
 
-        if (await db.Tasks.AnyAsync(t => t.LinkedTaskId == id, ct))
+        if (await tasks.HasLinkedTasksAsync(id, ct))
             return Problem(
                 title: "Task is linked from other tasks",
                 detail: "Other tasks link back to it. Delete those tasks, or remove their link, first.",
                 statusCode: StatusCodes.Status409Conflict);
 
-        db.Tasks.Remove(task);
-        await db.SaveChangesAsync(ct);
+        tasks.Remove(task);
+        await tasks.SaveChangesAsync(ct);
 
         return NoContent();
     }
@@ -218,14 +155,14 @@ public class TasksController(TaskDbContext db, TaskService service, TimeProvider
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<TaskResponse>> SetGroups(int id, SetTaskGroupsRequest request, CancellationToken ct)
     {
-        var task = await db.Tasks.Include(t => t.Memberships).FirstOrDefaultAsync(t => t.Id == id, ct);
+        var task = await tasks.GetForUpdateAsync(id, withGroups: true, ct: ct);
         if (task is null) return NotFound();
 
         if (!await GroupsExistAsync(request.GroupIds, ct))
             return ValidationProblem(ModelState);
 
         task.SetGroups(request.GroupIds);
-        await db.SaveChangesAsync(ct);
+        await tasks.SaveChangesAsync(ct);
 
         return task.ToResponse();
     }
@@ -241,18 +178,14 @@ public class TasksController(TaskDbContext db, TaskService service, TimeProvider
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<TaskResponse>> Complete(int id, CancellationToken ct)
     {
-        var task = await db.Tasks.Include(t => t.Memberships).FirstOrDefaultAsync(t => t.Id == id, ct);
+        var task = await tasks.GetForUpdateAsync(id, withGroups: true, ct: ct);
         if (task is null) return NotFound();
 
         // A parent can't be finished while its checklist isn't. Cancelled subtasks were dropped on
         // purpose, so they don't block; Backlog, ToDo and InProgress ones do.
         if (task.Status is not (StatusType.Done or StatusType.Cancelled))
         {
-            var open = await db.Tasks.AsNoTracking()
-                .Where(t => t.ParentId == id && t.Status != StatusType.Done && t.Status != StatusType.Cancelled)
-                .OrderBy(t => t.Id)
-                .Select(t => t.Id)
-                .ToListAsync(ct);
+            var open = await tasks.GetOpenSubtaskIdsAsync(id, ct);
 
             if (open.Count > 0)
                 return Problem(
@@ -279,7 +212,7 @@ public class TasksController(TaskDbContext db, TaskService service, TimeProvider
             await ResetSubtasksAsync(task.Id, Now, ct);
 
         // One save, so the task and its subtasks change together or not at all.
-        await db.SaveChangesAsync(ct);
+        await tasks.SaveChangesAsync(ct);
 
         return task.ToResponse();
     }
@@ -295,7 +228,7 @@ public class TasksController(TaskDbContext db, TaskService service, TimeProvider
         {
             if (linkedId == taskId)
                 ModelState.AddModelError(nameof(TaskInput.LinkedTaskId), "A task cannot be linked to itself.");
-            else if (!await db.Tasks.AnyAsync(t => t.Id == linkedId, ct))
+            else if (!await tasks.ExistsAsync(linkedId, ct))
                 ModelState.AddModelError(nameof(TaskInput.LinkedTaskId), $"Task {linkedId} does not exist.");
         }
 
@@ -310,10 +243,7 @@ public class TasksController(TaskDbContext db, TaskService service, TimeProvider
         var wanted = (groupIds ?? []).Distinct().ToList();
         if (wanted.Count == 0) return true;
 
-        var found = await db.Groups.AsNoTracking()
-            .Where(g => wanted.Contains(g.Id))
-            .Select(g => g.Id)
-            .ToListAsync(ct);
+        var found = await tasks.GetExistingGroupIdsAsync(wanted, ct);
 
         var missing = wanted.Except(found).Order().ToList();
         if (missing.Count == 0) return true;
@@ -321,24 +251,6 @@ public class TasksController(TaskDbContext db, TaskService service, TimeProvider
         ModelState.AddModelError(nameof(TaskInput.GroupIds),
             missing.Count == 1 ? $"Group {missing[0]} does not exist." : $"Groups {string.Join(", ", missing)} do not exist.");
         return false;
-    }
-
-    private record GroupLink(int Id, int? ParentId);
-
-    // The group itself plus every group below it, at any depth. Tracks what it has seen, so
-    // even loops in bad data end.
-    private static HashSet<int> WithDescendants(int groupId, IReadOnlyList<GroupLink> pairs)
-    {
-        var childrenOf = pairs.Where(p => p.ParentId != null).ToLookup(p => p.ParentId!.Value, p => p.Id);
-
-        var result = new HashSet<int> { groupId };
-        var pending = new Queue<int>([groupId]);
-        while (pending.Count > 0)
-            foreach (var child in childrenOf[pending.Dequeue()])
-                if (result.Add(child))
-                    pending.Enqueue(child);
-
-        return result;
     }
 
     // Returns a message if `parentId` can't be the parent of `taskId` (null taskId = new task).
@@ -356,10 +268,7 @@ public class TasksController(TaskDbContext db, TaskService service, TimeProvider
             if (depth > MaxNesting)
                 return "Subtasks are nested too deeply.";
 
-            var row = await db.Tasks.AsNoTracking()
-                .Where(t => t.Id == id)
-                .Select(t => new { t.ParentId, t.Status })
-                .FirstOrDefaultAsync(ct);
+            var row = await tasks.GetParentLinkAsync(id, ct);
 
             if (row is null)
                 return depth == 0 ? $"Task {parentId} does not exist." : null;
@@ -384,9 +293,7 @@ public class TasksController(TaskDbContext db, TaskService service, TimeProvider
         while (level.Count > 0)
         {
             var parents = level;
-            var children = await db.Tasks
-                .Where(t => t.ParentId != null && parents.Contains(t.ParentId.Value))
-                .ToListAsync(ct);
+            var children = await tasks.GetChildrenForUpdateAsync(parents, ct);
 
             level = [];
             foreach (var child in children)
