@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.OpenApi.Models;
 using TaskTracker.Api.Data;
+using TaskTracker.Api.Hardening;
 using TaskTracker.Api.Repositories;
 using TaskTracker.Api.Service;
 
@@ -66,6 +67,9 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<ITaskRepository, TaskRepository>();
 builder.Services.AddScoped<TaskService>();
 
+// Auth, CORS, rate limiting, recurrence limits and timezone: see Hardening/ and README "Deployment / security".
+builder.Services.AddApiHardening();
+
 var app = builder.Build();
 
 // Configure the HTTP request pipeline.
@@ -87,6 +91,8 @@ if (app.Environment.IsDevelopment())
         options.RoutePrefix = "swagger";
     });
 }
+
+app.UseApiHardening();
 
 app.UseAuthorization();
 
