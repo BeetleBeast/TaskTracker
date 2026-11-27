@@ -32,10 +32,13 @@ namespace TaskTracker.Api.Dtos
         private List<int>? _groupIds;
         private int? _parentId;
         private int? _linkedTaskId;
+        private int? _milestoneId;
         private DateTime? _dueDate;
         private DateTime? _scheduledDate;
         private string? _recurrence;
         private RepeatFrom? _repeatFrom;
+        private string? _waitingOn;
+        private DateTime? _followUpDate;
 
         [StringLength(200)]
         [Description("New title, up to 200 characters. Can't be null or blank.")]
@@ -68,6 +71,9 @@ namespace TaskTracker.Api.Dtos
         [Description("Id of the earlier task this one links back to. null removes the link.")]
         public int? LinkedTaskId { get => _linkedTaskId; set => Set(ref _linkedTaskId, value); }
 
+        [Description("Id of the milestone to aim the task at. null takes it off its milestone.")]
+        public int? MilestoneId { get => _milestoneId; set => Set(ref _milestoneId, value); }
+
         [Description("New due date, without a timezone offset, e.g. 2026-12-01T17:00:00. null clears it.")]
         public DateTime? DueDate { get => _dueDate; set => Set(ref _dueDate, value); }
 
@@ -81,6 +87,12 @@ namespace TaskTracker.Api.Dtos
         [EnumDataType(typeof(RepeatFrom))]
         [Description("Schedule or Completion. null puts it back to the default, Schedule.")]
         public RepeatFrom? RepeatFrom { get => _repeatFrom; set => Set(ref _repeatFrom, value); }
+
+        [Description("Who or what the task is waiting on, up to 200 characters (after trimming). Only for a task that is, or with this patch becomes, Waiting (400 otherwise). null clears it. Left out, it is kept while the task stays Waiting and cleared when it leaves.")]
+        public string? WaitingOn { get => _waitingOn; set => Set(ref _waitingOn, value); }
+
+        [Description("When to chase the wait up, in the same format as dueDate. Only for a task that is, or with this patch becomes, Waiting (400 otherwise). null clears it. Left out, it is kept while the task stays Waiting and cleared when it leaves.")]
+        public DateTime? FollowUpDate { get => _followUpDate; set => Set(ref _followUpDate, value); }
 
         /// <summary>Whether the field (a property name, e.g. nameof(Title)) was in the patch, as a value or as null.</summary>
         public bool IsSet(string property) => _set.Contains(property);

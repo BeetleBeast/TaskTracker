@@ -45,6 +45,9 @@ namespace TaskTracker.Api.Dtos
         [Description("Id of an earlier task this one follows up on or relates to, e.g. a new task for more work found after something was marked Done. The link lives on the new task and points back, so the earlier task is left as it is. Optional; cannot be the task itself.")]
         public int? LinkedTaskId { get; set; }
 
+        [Description("Id of an existing milestone (a release, an event day, a deadline) this task is aimed at. Optional. A Reached milestone is allowed, for history and imports.")]
+        public int? MilestoneId { get; set; }
+
         [Description("When it must be done, e.g. 2026-12-01T00:00:00 (use 00:00:00 if only the day matters). Send no timezone offset: the value is a wall-clock time, not a moment. Optional.")]
         public DateTime? DueDate { get; set; }
         [Description("When you plan to work on it, in the same format as dueDate. Must not be after dueDate. Optional.")]
@@ -57,6 +60,13 @@ namespace TaskTracker.Api.Dtos
         [EnumDataType(typeof(RepeatFrom))]
         [Description("For a repeating task: Schedule counts the next date from the calendar (every Monday stays on Mondays), Completion counts it from the moment you complete the task. Ignored for one-off tasks. Default Schedule.")]
         public RepeatFrom RepeatFrom { get; set; } = RepeatFrom.Schedule;
+
+        // The 200 limit is checked in Validate after trimming, so surrounding spaces don't count against it.
+        [Description("Only for a Waiting task: who or what it is waiting on, e.g. a client's reply or a delivery. Up to 200 characters; leading and trailing spaces are removed, and blank text counts as none. Setting it on a task that isn't (or isn't becoming) Waiting is a 400. Cleared when the task leaves Waiting. Optional.")]
+        public string? WaitingOn { get; set; }
+
+        [Description("Only for a Waiting task: when to chase it up, in the same format as dueDate (no timezone offset). Setting it on a task that isn't (or isn't becoming) Waiting is a 400. Cleared when the task leaves Waiting. Optional.")]
+        public DateTime? FollowUpDate { get; set; }
 
         public virtual IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
         {
@@ -86,6 +96,28 @@ namespace TaskTracker.Api.Dtos
 
             if (GroupIds is { } groupIds && groupIds.Distinct().Count() > MaxGroups)
                 yield return new ValidationResult($"A task can be in at most {MaxGroups} groups.", [nameof(GroupIds)]);
+
+            if (WaitingOn is { } waitingOn && waitingOn.Trim().Length > TaskItem.MaxWaitingOnLength)
+                yield return new ValidationResult(
+                    $"The WaitingOn field can be at most {TaskItem.MaxWaitingOnLength} characters (after trimming spaces).", [nameof(WaitingOn)]);
+        }
+
+        /// <summary>
+        /// WaitingOn and FollowUpDate describe a wait, so a task that ends up with any other
+        /// <paramref name="status"/> can't have them. Called by the subclasses, which know the status;
+        /// <paramref name="howToWait"/> ends the message with what to do instead.
+        /// </summary>
+        protected IEnumerable<ValidationResult> ValidateWait(StatusType status, string howToWait)
+        {
+            if (status == StatusType.Waiting) yield break;
+
+            if (!string.IsNullOrWhiteSpace(WaitingOn))
+                yield return new ValidationResult(
+                    $"WaitingOn can only be set on a Waiting task, and this one would be {status}. {howToWait}", [nameof(WaitingOn)]);
+
+            if (FollowUpDate is not null)
+                yield return new ValidationResult(
+                    $"FollowUpDate can only be set on a Waiting task, and this one would be {status}. {howToWait}", [nameof(FollowUpDate)]);
         }
     }
 }

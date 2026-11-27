@@ -41,9 +41,9 @@ namespace TaskTracker.Api.Service
         }
 
         /// <summary>
-        /// Marks the task complete. A task without a recurrence rule (or whose rule is
+        /// Marks the task complete, from any open status. A task without a recurrence rule (or whose rule is
         /// exhausted) becomes Done. Otherwise its dates move to the next occurrence and it
-        /// goes back to ToDo. Throws, leaving the task untouched, if it can't be completed.
+        /// goes back to ToDo. Either way a Waiting task's wait is cleared. Throws, leaving the task untouched, if it can't be completed.
         /// </summary>
         public bool Complete(TaskItem task, CancellationToken cancellationToken = default) =>
             Advance(task, skipped: false, cancellationToken);
@@ -86,6 +86,9 @@ namespace TaskTracker.Api.Service
                 task.History.CompletedAt = now;
             }
             task.History.UpdatedAt = now;
+
+            // Whichever way it goes (Done, or ToDo for the next occurrence), a wait is over.
+            task.ClearWait();
 
             if (next is null)
             {

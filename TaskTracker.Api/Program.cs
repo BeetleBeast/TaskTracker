@@ -77,10 +77,12 @@ builder.Services.AddDbContext<TaskDbContext>(options =>
 builder.Services.AddScoped<ITaskRepository, TaskRepository>();
 builder.Services.AddScoped<IGroupRepository, GroupRepository>();
 builder.Services.AddScoped<INoteRepository, NoteRepository>();
+builder.Services.AddScoped<IMilestoneRepository, MilestoneRepository>();
 builder.Services.AddScoped<TaskService>();
 builder.Services.AddScoped<TaskWorkflow>();
 builder.Services.AddScoped<GroupWorkflow>();
 builder.Services.AddScoped<NoteWorkflow>();
+builder.Services.AddScoped<MilestoneWorkflow>();
 
 // Error responses (RFC 7807) and health checks; see Infrastructure/.
 builder.Services.AddApiErrorHandling();

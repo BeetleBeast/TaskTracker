@@ -195,6 +195,18 @@ public class GroupWorkflowTests
     }
 
     [Fact]
+    public async Task A_group_with_milestones_cannot_be_deleted()
+    {
+        var group = repo.Seed("TaskTracker");
+        repo.MilestoneCounts[group.Id] = 1;
+
+        var result = await workflow.DeleteAsync(group.Id);
+
+        Assert.Equal("Group has milestones", result.Problem?.Title);
+        Assert.Contains(group, repo.All);
+    }
+
+    [Fact]
     public async Task An_empty_group_is_deleted()
     {
         var group = repo.Seed("old");

@@ -47,18 +47,53 @@ GO
 CREATE UNIQUE INDEX [IX_Groups_ParentId_Name] ON [dbo].[Groups] ([ParentId], [Name]);
 GO
 
+-- Milestones: targets that tasks are aimed at (a release, an event day, a design delivery, a deadline).
+-- A milestone belongs to a group (the project) or to none. Created before Tasks, which point at it.
+CREATE TABLE [dbo].[Milestones] (
+    [Id]          INT            IDENTITY(1, 1) NOT NULL,
+    [Name]        NVARCHAR(100)  NOT NULL,
+    [Kind]        NVARCHAR(50)   NULL,          -- free text: release, event, delivery, deadline, anything
+    [Description] NVARCHAR(500)  NULL,
+    [TargetDate]  DATETIME2      NULL,          -- wall-clock time, no offset
+    [Status]      NVARCHAR(20)   NOT NULL,      -- Planned, Active, Reached
+    [ReachedAt]   DATETIME2      NULL,          -- set by the server when it is reached
+    [GroupId]     INT            NULL,
+    [RowVersion]  ROWVERSION     NOT NULL,      -- changes on every write; the API's ETag
+
+    CONSTRAINT [PK_Milestones] PRIMARY KEY ([Id]),
+
+    -- No cascade: deleting a group never silently deletes its milestones.
+    CONSTRAINT [FK_Milestones_Groups_GroupId] FOREIGN KEY ([GroupId])
+        REFERENCES [dbo].[Groups] ([Id]) ON DELETE NO ACTION
+);
+GO
+
+-- Names are unique within a group, no group included (SQL Server treats NULL groups as equal in a
+-- unique index, and its default collation ignores upper/lower case). Also serves lookups by GroupId.
+CREATE UNIQUE INDEX [IX_Milestones_GroupId_Name] ON [dbo].[Milestones] ([GroupId], [Name]);
+GO
+
+-- At most one Active milestone per group, no group included. A filtered index needs QUOTED_IDENTIFIER ON,
+-- which sqlcmd leaves off unless it is started with -I.
+SET QUOTED_IDENTIFIER ON;
+CREATE UNIQUE INDEX [IX_Milestones_GroupId_Active] ON [dbo].[Milestones] ([GroupId]) WHERE [Status] = N'Active';
+GO
+
 -- Tasks: anything someone intends to get done. They nest (ParentId) and can follow up on an earlier task (LinkedTaskId).
 CREATE TABLE [dbo].[Tasks] (
     [Id]                  INT            IDENTITY(1, 1) NOT NULL,
     [Title]               NVARCHAR(200)  NOT NULL,
     [Description]         NVARCHAR(4000) NULL,
-    [Status]              NVARCHAR(20)   NOT NULL,   -- Backlog, ToDo, InProgress, Done, Cancelled
+    [Status]              NVARCHAR(20)   NOT NULL,   -- Backlog, ToDo, InProgress, Waiting, InReview, Done, Cancelled
+    [WaitingOn]           NVARCHAR(200)  NULL,       -- only while Waiting: who or what it waits on
+    [FollowUpDate]        DATETIME2      NULL,       -- only while Waiting: when to chase it up
     [Priority]            INT            NULL,       -- 1 to 10
     [Tags]                NVARCHAR(MAX)  NOT NULL,   -- JSON array of strings
     [Links]               NVARCHAR(MAX)  NOT NULL,   -- JSON array of objects with url, label, thumbnailUrl
     [ParentId]            INT            NULL,
     [LinkedTaskId]        INT            NULL,
-    [DueDate]             DATETIME2      NULL,
+    [MilestoneId]         INT            NULL,       -- the milestone the task is aimed at
+    [DueDate]            DATETIME2      NULL,
     [ScheduledDate]       DATETIME2      NULL,
     [Recurrence]          NVARCHAR(500)  NULL,       -- iCalendar RRULE
     [RepeatFrom]          NVARCHAR(20)   NOT NULL,   -- Schedule, Completion
@@ -76,7 +111,11 @@ CREATE TABLE [dbo].[Tasks] (
     CONSTRAINT [FK_Tasks_Tasks_ParentId] FOREIGN KEY ([ParentId])
         REFERENCES [dbo].[Tasks] ([Id]) ON DELETE NO ACTION,
     CONSTRAINT [FK_Tasks_Tasks_LinkedTaskId] FOREIGN KEY ([LinkedTaskId])
-        REFERENCES [dbo].[Tasks] ([Id]) ON DELETE NO ACTION
+        REFERENCES [dbo].[Tasks] ([Id]) ON DELETE NO ACTION,
+
+    -- No cascade: a milestone that tasks still point at cannot be deleted.
+    CONSTRAINT [FK_Tasks_Milestones_MilestoneId] FOREIGN KEY ([MilestoneId])
+        REFERENCES [dbo].[Milestones] ([Id]) ON DELETE NO ACTION
 );
 GO
 
@@ -85,6 +124,7 @@ CREATE INDEX [IX_Tasks_DueDate]       ON [dbo].[Tasks] ([DueDate]);
 CREATE INDEX [IX_Tasks_ScheduledDate] ON [dbo].[Tasks] ([ScheduledDate]);
 CREATE INDEX [IX_Tasks_ParentId]      ON [dbo].[Tasks] ([ParentId]);
 CREATE INDEX [IX_Tasks_LinkedTaskId]  ON [dbo].[Tasks] ([LinkedTaskId]);
+CREATE INDEX [IX_Tasks_MilestoneId]   ON [dbo].[Tasks] ([MilestoneId]);
 GO
 
 -- Which tasks are directly in which groups.

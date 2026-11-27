@@ -41,6 +41,15 @@ public sealed class FakeGroupRepository : IGroupRepository
     public Task<GroupTaskCount> CountTasksAsync(int id, CancellationToken ct = default) =>
         Task.FromResult(new GroupTaskCount(TaskCounts.GetValueOrDefault(id), TaskCounts.GetValueOrDefault(id)));
 
+    /// <summary>How many milestones each group has; groups not listed have none.</summary>
+    public Dictionary<int, int> MilestoneCounts { get; } = [];
+
+    public Task<Dictionary<int, GroupMilestones>> GetMilestonesAsync(IReadOnlyCollection<int> groupIds, CancellationToken ct = default) =>
+        Task.FromResult(new Dictionary<int, GroupMilestones>());
+
+    public Task<bool> HasMilestonesAsync(int id, CancellationToken ct = default) =>
+        Task.FromResult(MilestoneCounts.GetValueOrDefault(id) > 0);
+
     public Task<bool> ExistsAsync(int id, CancellationToken ct = default) =>
         Task.FromResult(stored.ContainsKey(id));
 

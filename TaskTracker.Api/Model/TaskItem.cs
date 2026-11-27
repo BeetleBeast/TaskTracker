@@ -14,6 +14,13 @@ namespace TaskTracker.Api.Model
 
         public StatusType Status { get; set; } = StatusType.ToDo;
 
+        public const int MaxWaitingOnLength = 200;
+
+        // Only while the task is Waiting: who or what it is waiting on, and when to chase it up
+        // (a wall-clock time, like DueDate). They describe that wait, so leaving Waiting clears them.
+        public string? WaitingOn { get; set; }
+        public DateTime? FollowUpDate { get; set; }
+
         [Range(1, 10)]
         public int? Priority { get; set; }
 
@@ -28,6 +35,9 @@ namespace TaskTracker.Api.Model
         // and led to more work). The link lives on the newer task and points back, so the earlier
         // task is never touched.
         public int? LinkedTaskId { get; set; }
+
+        // The milestone (a release, an event day, a deadline) this task is aimed at.
+        public int? MilestoneId { get; set; }
 
         public DateTime? DueDate { get; set; }
         public DateTime? ScheduledDate { get; set; }
@@ -47,6 +57,13 @@ namespace TaskTracker.Api.Model
         // SQL Server rowversion: the database changes it on every write to the row. Used as the
         // concurrency token (a save based on an old value fails) and sent to clients as the ETag.
         public byte[] RowVersion { get; set; } = [];
+
+        /// <summary>Forgets the wait (WaitingOn and FollowUpDate), for a task that is leaving Waiting.</summary>
+        public void ClearWait()
+        {
+            WaitingOn = null;
+            FollowUpDate = null;
+        }
 
     }
 }

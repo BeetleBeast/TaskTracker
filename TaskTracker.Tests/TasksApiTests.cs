@@ -983,7 +983,7 @@ public class TasksApiTests : IClassFixture<ApiFixture>
 
         Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
         var body = (await updated.Content.ReadFromJsonAsync<GroupResponse>(Json))!;
-        AssertSameGroup(new GroupResponse(group.Id, newName, "new", null, false, null, body.Links, 0, 0, body.Version), body);
+        AssertSameGroup(new GroupResponse(group.Id, newName, "new", null, false, null, body.Links, 0, 0, null, null, body.Version), body);
         AssertSameGroup(body, await GetGroup(group.Id));
     }
 
@@ -1134,7 +1134,7 @@ public class TasksApiTests : IClassFixture<ApiFixture>
 
         Assert.True(withFewGroups >= 2, "The command counter is not seeing the app's queries.");
         Assert.Equal(withFewGroups, withManyGroups);
-        Assert.True(withManyGroups <= 3, $"GET /api/groups sent {withManyGroups} SQL commands.");
+        Assert.True(withManyGroups <= 4, $"GET /api/groups sent {withManyGroups} SQL commands.");
     }
 
     private static (int Direct, int Total) Counts(GroupResponse group) => (group.TaskCount, group.TotalTaskCount);

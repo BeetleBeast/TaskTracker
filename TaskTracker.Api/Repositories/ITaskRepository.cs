@@ -5,7 +5,7 @@ namespace TaskTracker.Api.Repositories
     /// <summary>
     /// Optional filters for listing tasks. Filters that are set combine with AND.
     /// Every tag and every group given must match; a group matches its own tasks, those of all its subgroups, and the subtasks (at any depth) of all of those.
-    /// Date ranges are whole days, inclusive. <c>OverdueAt</c> is "now": when set, only tasks due before it that are
+    /// Date ranges (due, scheduled, follow-up) are whole days, inclusive. <c>OverdueAt</c> is "now": when set, only tasks due before it that are
     /// not Done or Cancelled are returned (the caller supplies it so the repository needs no clock).
     /// The default sort (DueDate, Asc) is soonest due first with undated tasks last. Whatever the sort, tasks that lack
     /// the sorted field (no due date, no scheduled date, no priority) come last in either direction, and ties are
@@ -30,7 +30,10 @@ namespace TaskTracker.Api.Repositories
         DateTime? OverdueAt = null,
         SearchScope SearchIn = SearchScope.TitleAndDescription,
         TaskSort Sort = TaskSort.DueDate,
-        SortOrder Order = SortOrder.Asc);
+        SortOrder Order = SortOrder.Asc,
+        DateOnly? FollowUpFrom = null,
+        DateOnly? FollowUpTo = null,
+        int? MilestoneId = null);
 
     /// <summary>One page of tasks plus how many tasks match the filter in all.</summary>
     public sealed record TaskPage(List<TaskItem> Items, int Total);
@@ -82,8 +85,11 @@ namespace TaskTracker.Api.Repositories
         /// <summary>Whether any other task has this task as its linked task.</summary>
         Task<bool> HasLinkedTasksAsync(int id, CancellationToken ct = default);
 
-        /// <summary>Ids of the direct subtasks that are neither Done nor Cancelled, lowest first.</summary>
+        /// <summary>Ids of the direct subtasks that are still open (neither Done nor Cancelled), lowest first.</summary>
         Task<List<int>> GetOpenSubtaskIdsAsync(int id, CancellationToken ct = default);
+
+        /// <summary>Whether a milestone with this id exists.</summary>
+        Task<bool> MilestoneExistsAsync(int id, CancellationToken ct = default);
 
         /// <summary>Which of the given group ids exist.</summary>
         Task<List<int>> GetExistingGroupIdsAsync(IReadOnlyCollection<int> groupIds, CancellationToken ct = default);

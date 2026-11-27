@@ -17,6 +17,10 @@ namespace TaskTracker.Api.Dtos
 
             if (Status is not (StatusType.Backlog or StatusType.ToDo))
                 yield return new ValidationResult("A new task must start as Backlog or ToDo.", [nameof(Status)]);
+
+            // A new task is never Waiting, so it can't have a wait yet.
+            foreach (var result in ValidateWait(Status, "Create the task first, then use POST /api/tasks/{id}/wait."))
+                yield return result;
         }
     }
 }

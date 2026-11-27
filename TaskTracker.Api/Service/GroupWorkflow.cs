@@ -6,7 +6,7 @@ namespace TaskTracker.Api.Service;
 
 /// <summary>
 /// The rules for changing groups: where a group may be nested, that sibling names are unique,
-/// and when a group may be deleted. Each operation either saves its changes or saves nothing
+/// and when a group may be deleted (not while it has subgroups, tasks or milestones). Each operation either saves its changes or saves nothing
 /// and returns the <see cref="ServiceProblem"/> that stopped it.
 /// </summary>
 public class GroupWorkflow(IGroupRepository groups)
@@ -58,7 +58,8 @@ public class GroupWorkflow(IGroupRepository groups)
                 recheck: () => CheckRequestAsync(id, request, ct)) is { } failed)
             return failed;
 
-        return new GroupWithCount(group, await groups.CountTasksAsync(id, ct));
+        var milestones = await groups.GetMilestonesAsync([id], ct);
+        return new GroupWithCount(group, await groups.CountTasksAsync(id, ct)) { Milestones = milestones.GetValueOrDefault(id) };
     }
 
     /// <summary>Deletes the group. Refused while it still has subgroups or tasks directly in it.</summary>
@@ -97,6 +98,11 @@ public class GroupWorkflow(IGroupRepository groups)
             return ServiceProblem.Conflict(
                 "Group has tasks",
                 "Take its tasks out of the group first, or archive the group instead.");
+
+        if (await groups.HasMilestonesAsync(id, ct))
+            return ServiceProblem.Conflict(
+                "Group has milestones",
+                "Delete its milestones, or move them to another group, first, or archive the group instead.");
 
         return null;
     }

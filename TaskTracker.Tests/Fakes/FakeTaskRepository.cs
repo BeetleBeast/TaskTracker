@@ -21,6 +21,9 @@ public sealed class FakeTaskRepository : ITaskRepository
     /// <summary>Ids of the groups that exist, for <see cref="GetExistingGroupIdsAsync"/>.</summary>
     public HashSet<int> GroupIds { get; } = [];
 
+    /// <summary>Ids of the milestones that exist, for <see cref="MilestoneExistsAsync"/>.</summary>
+    public HashSet<int> MilestoneIds { get; } = [];
+
     public int Saves { get; private set; }
 
     public IReadOnlyCollection<TaskItem> All => stored.Values;
@@ -73,6 +76,9 @@ public sealed class FakeTaskRepository : ITaskRepository
             .Select(t => t.Id)
             .Order()
             .ToList());
+
+    public Task<bool> MilestoneExistsAsync(int id, CancellationToken ct = default) =>
+        Task.FromResult(MilestoneIds.Contains(id));
 
     public Task<List<int>> GetExistingGroupIdsAsync(IReadOnlyCollection<int> groupIds, CancellationToken ct = default) =>
         Task.FromResult(groupIds.Where(GroupIds.Contains).ToList());

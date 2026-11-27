@@ -107,10 +107,31 @@ public class TaskWorkflow(ITaskRepository tasks, TaskService service, TimeProvid
     /// nothing to correct. <paramref name="done"/> is the past participle for the message
     /// ("started"); <paramref name="allowed"/> says which statuses may make the move. A Done task
     /// is locked unless <paramref name="from"/> lists Done (only reopen does); moving it leaves its
-    /// CompletedAt, CompletionCount and completion log as they are.
+    /// CompletedAt, CompletionCount and completion log as they are. Leaving Waiting clears the wait
+    /// (WaitingOn and FollowUpDate).
     /// </summary>
-    public async Task<ServiceResult<TaskItem>> MoveAsync(
-        int id, StatusType to, StatusType[] from, string done, string allowed, string? ifMatch = null, CancellationToken ct = default)
+    public Task<ServiceResult<TaskItem>> MoveAsync(
+        int id, StatusType to, StatusType[] from, string done, string allowed, string? ifMatch = null, CancellationToken ct = default) =>
+        MoveCoreAsync(id, new StatusMove(to, from, done, allowed), wait: null, ifMatch, ct);
+
+    /// <summary>One of the moves in <see cref="StatusMoves"/>, as <see cref="MoveAsync(int, StatusType, StatusType[], string, string, string?, CancellationToken)"/>.</summary>
+    public Task<ServiceResult<TaskItem>> MoveAsync(int id, StatusMove move, string? ifMatch = null, CancellationToken ct = default) =>
+        MoveCoreAsync(id, move, wait: null, ifMatch, ct);
+
+    /// <summary>
+    /// Sets the task to Waiting (from the statuses <see cref="StatusMoves.Wait"/> lists), with the
+    /// wait fields from <paramref name="request"/> laid over the current ones (left out keeps, null
+    /// clears). On a task that is already Waiting it changes just those fields; when they come out
+    /// the same as they are (no body, {}, or the same values again) it is the usual no-op "already
+    /// there", so a retry is harmless. A WaitingOn longer than the limit (after trimming) is a
+    /// validation problem.
+    /// </summary>
+    public Task<ServiceResult<TaskItem>> WaitAsync(
+        int id, WaitRequest? request, string? ifMatch = null, CancellationToken ct = default) =>
+        MoveCoreAsync(id, StatusMoves.Wait, request ?? new WaitRequest(), ifMatch, ct);
+
+    private async Task<ServiceResult<TaskItem>> MoveCoreAsync(
+        int id, StatusMove move, WaitRequest? wait, string? ifMatch, CancellationToken ct)
     {
         var task = await tasks.GetForUpdateAsync(id, withGroups: true, ct: ct);
         if (task is null) return ServiceProblem.NotFound();
@@ -119,21 +140,28 @@ public class TaskWorkflow(ITaskRepository tasks, TaskService service, TimeProvid
             return ServiceProblem.PreconditionFailed(What);
 
         // A Done task is locked: only a move that lists Done (reopen) may start from it.
-        if (task.Status == StatusType.Done && !from.Contains(StatusType.Done))
+        if (task.Status == StatusType.Done && !move.From.Contains(StatusType.Done))
             return DoneIsLocked();
 
-        if (task.Status == to)
+        // A move from a status it isn't allowed from is a conflict, whatever the body says.
+        if (task.Status != move.To && !move.From.Contains(task.Status))
+            return ServiceProblem.Conflict($"Task cannot be {move.Done}", $"Task {id} is {task.Status}. {move.Allowed}");
+
+        // Unlike the other moves, wait has a body that can be wrong: that is the caller's to fix (400).
+        if (wait?.WaitingOn is { } waitingOn && waitingOn.Trim().Length > TaskItem.MaxWaitingOnLength)
+            return ServiceProblem.Validation(nameof(WaitRequest.WaitingOn),
+                $"The WaitingOn field can be at most {TaskItem.MaxWaitingOnLength} characters (after trimming spaces).");
+
+        var merged = task.ToMoveRequest(move.To);
+        wait?.ApplyTo(merged);
+
+        // Already there, and (for wait) with the same wait: nothing to do.
+        if (task.Status == move.To && merged.WaitingOn == task.WaitingOn && merged.FollowUpDate == task.FollowUpDate)
             return task;
-
-        if (!from.Contains(task.Status))
-            return ServiceProblem.Conflict($"Task cannot be {done}", $"Task {id} is {task.Status}. {allowed}");
-
-        var merged = task.ToUpdateRequest();
-        merged.Status = to;
 
         async Task<ServiceProblem?> CheckAsync() =>
             await CheckMergedUpdateAsync(id, merged, ct) is { } invalid
-                ? ServiceProblem.Conflict($"Task cannot be {done}", string.Join(" ", invalid.Errors.Values.SelectMany(m => m)))
+                ? ServiceProblem.Conflict($"Task cannot be {move.Done}", string.Join(" ", invalid.Errors.Values.SelectMany(m => m)))
                 : null;
 
         if (await CheckAsync() is { } cannotMove)
@@ -230,6 +258,30 @@ public class TaskWorkflow(ITaskRepository tasks, TaskService service, TimeProvid
         return task;
     }
 
+    /// <summary>Sets the milestone the task is aimed at. Works on Done tasks too, and leaves UpdatedAt alone.</summary>
+    public async Task<ServiceResult<TaskItem>> SetMilestoneAsync(
+        int id, SetTaskMilestoneRequest request, string? ifMatch = null, CancellationToken ct = default)
+    {
+        var task = await tasks.GetForUpdateAsync(id, withGroups: true, ct: ct);
+        if (task is null) return ServiceProblem.NotFound();
+
+        if (!ETags.IfMatchAllows(ifMatch, task.RowVersion))
+            return ServiceProblem.PreconditionFailed(What);
+
+        if (await CheckMilestoneAsync(request.MilestoneId, ct) is { } problem)
+            return problem;
+
+        task.MilestoneId = request.MilestoneId;
+        tasks.MarkChanged(task);
+
+        // A milestone deleted since the check above: the same validation problem it gives now.
+        if (await SaveGuard.SaveAsync(() => tasks.SaveChangesAsync(ct), ifMatch, What,
+                recheck: () => CheckMilestoneAsync(request.MilestoneId, ct)) is { } failed)
+            return failed;
+
+        return task;
+    }
+
     /// <summary>
     /// A normal task becomes Done. A recurring task moves to its next occurrence and goes back
     /// to ToDo, and its subtasks are reset so the checklist starts over. Either way one entry,
@@ -269,10 +321,10 @@ public class TaskWorkflow(ITaskRepository tasks, TaskService service, TimeProvid
                 $"Task {id} does not repeat, so there is no occurrence to skip. Complete or cancel it instead.");
 
         // A parent can't be finished while its checklist isn't. Cancelled subtasks were dropped on
-        // purpose, so they don't block; Backlog, ToDo and InProgress ones do. (Done and Cancelled
-        // tasks are refused by the service below.)
+        // purpose, so they don't block; open ones (Backlog, ToDo, InProgress, Waiting, InReview) do.
+        // (Done and Cancelled tasks are refused by the service below.)
         IReadOnlyCollection<int> open = [];
-        if (task.Status is not (StatusType.Done or StatusType.Cancelled))
+        if (StatusMoves.IsOpen(task.Status))
         {
             open = await tasks.GetOpenSubtaskIdsAsync(id, ct);
 
@@ -343,7 +395,7 @@ public class TaskWorkflow(ITaskRepository tasks, TaskService service, TimeProvid
 
     private static ServiceProblem DoneIsLocked() => ServiceProblem.Conflict(
         "Task is Done",
-        "A Done task is locked: it can't be edited, started or cancelled. Reopen it first (POST /api/tasks/{id}/reopen), " +
+        "A Done task is locked: it can't be edited, started, set to Waiting, sent for review or cancelled. Reopen it first (POST /api/tasks/{id}/reopen), " +
         "or follow up on it with a new task whose linkedTaskId is this task's id.");
 
     // Runs the checks a PUT body gets on a request built by the server: the attributes and
@@ -373,7 +425,22 @@ public class TaskWorkflow(ITaskRepository tasks, TaskService service, TimeProvid
         return errors.IsEmpty ? null : errors.ToProblem();
     }
 
-    // Checks the ParentId, LinkedTaskId and GroupIds of a create/update, collecting every
+    // Checks just the milestone of a request (SetMilestone). Returns null when it is empty or exists.
+    private async Task<ServiceProblem?> CheckMilestoneAsync(int? milestoneId, CancellationToken ct)
+    {
+        var errors = new ValidationErrors();
+        await CheckMilestoneExistsAsync(milestoneId, errors, ct);
+        return errors.IsEmpty ? null : errors.ToProblem();
+    }
+
+    // Adds an error on MilestoneId when it names a milestone that doesn't exist. A Reached one is fine.
+    private async Task CheckMilestoneExistsAsync(int? milestoneId, ValidationErrors errors, CancellationToken ct)
+    {
+        if (milestoneId is { } id && !await tasks.MilestoneExistsAsync(id, ct))
+            errors.Add(nameof(TaskInput.MilestoneId), $"Milestone {id} does not exist.");
+    }
+
+    // Checks the ParentId, LinkedTaskId, MilestoneId and GroupIds of a create/update, collecting every
     // problem. `taskId` is null for a new task. Returns null when all are fine.
     private async Task<ServiceProblem?> CheckReferencesAsync(int? taskId, TaskInput input, StatusType status, CancellationToken ct)
     {
@@ -389,6 +456,8 @@ public class TaskWorkflow(ITaskRepository tasks, TaskService service, TimeProvid
             else if (!await tasks.ExistsAsync(linkedId, ct))
                 errors.Add(nameof(TaskInput.LinkedTaskId), $"Task {linkedId} does not exist.");
         }
+
+        await CheckMilestoneExistsAsync(input.MilestoneId, errors, ct);
 
         await CheckGroupsExistAsync(input.GroupIds, errors, ct);
 
@@ -440,7 +509,8 @@ public class TaskWorkflow(ITaskRepository tasks, TaskService service, TimeProvid
         return null;
     }
 
-    // Puts Done and InProgress subtasks (at any depth) back to ToDo. Backlog and Cancelled ones
+    // Puts Done, InProgress, Waiting and InReview subtasks (at any depth) back to ToDo, dropping the
+    // wait of a Waiting one: it was about the occurrence that is over. Backlog and Cancelled ones
     // stay as they are: a cancelled step shouldn't come back every week.
     private async Task ResetSubtasksAsync(int rootId, DateTime now, CancellationToken ct)
     {
@@ -458,9 +528,10 @@ public class TaskWorkflow(ITaskRepository tasks, TaskService service, TimeProvid
                 if (!seen.Add(child.Id)) continue;
                 level.Add(child.Id);
 
-                if (child.Status is StatusType.Done or StatusType.InProgress)
+                if (child.Status is StatusType.Done or StatusType.InProgress or StatusType.Waiting or StatusType.InReview)
                 {
                     child.Status = StatusType.ToDo;
+                    child.ClearWait();
                     child.History.UpdatedAt = now;
                 }
             }

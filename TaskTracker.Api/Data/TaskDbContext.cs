@@ -12,6 +12,7 @@ namespace TaskTracker.Api.Data
         public DbSet<TaskGroup> TaskGroups => Set<TaskGroup>();
         public DbSet<TaskNote> Notes => Set<TaskNote>();
         public DbSet<TaskCompletion> Completions => Set<TaskCompletion>();
+        public DbSet<Milestone> Milestones => Set<Milestone>();
 
         // Links are stored in the row as a JSON array of { url, label, thumbnailUrl }. The
         // comparer looks at the serialized form so EF notices an edited list.
@@ -41,6 +42,9 @@ namespace TaskTracker.Api.Data
 
                 // Enums as text so the table is readable and survives reordering the enum.
                 task.Property(t => t.Status).HasConversion<string>().HasMaxLength(20);
+
+                // Only set while the task is Waiting (the workflow clears them when it leaves).
+                task.Property(t => t.WaitingOn).HasMaxLength(TaskItem.MaxWaitingOnLength);
                 task.Property(t => t.RepeatFrom).HasConversion<string>().HasMaxLength(20);
 
                 // Stored in the row as a JSON array (EF Core primitive collection).
@@ -82,11 +86,18 @@ namespace TaskTracker.Api.Data
                 //     win, and an UpdatedAt index would be rewritten on every edit.
                 //   - Sorting by due date puts undated tasks last (a CASE sort key), which no index can serve.
                 // Revisit if lists of tens of thousands of tasks become normal.
+                // The milestone the task is aimed at. Restrict: a milestone that tasks still point at cannot be deleted.
+                task.HasOne<Milestone>()
+                    .WithMany()
+                    .HasForeignKey(t => t.MilestoneId)
+                    .OnDelete(DeleteBehavior.Restrict);
+
                 task.HasIndex(t => t.Status);
                 task.HasIndex(t => t.DueDate);
                 task.HasIndex(t => t.ScheduledDate);
                 task.HasIndex(t => t.ParentId);
                 task.HasIndex(t => t.LinkedTaskId);
+                task.HasIndex(t => t.MilestoneId);
             });
 
             modelBuilder.Entity<Group>(group =>
@@ -118,6 +129,41 @@ namespace TaskTracker.Api.Data
                 group.HasIndex(g => new { g.ParentId, g.Name })
                     .IsUnique()
                     .HasFilter(null);
+            });
+
+            // Milestones: targets that tasks are aimed at, in a group (project) or in none.
+            modelBuilder.Entity<Milestone>(milestone =>
+            {
+                milestone.ToTable("Milestones");
+
+                milestone.HasKey(m => m.Id);
+                milestone.Property(m => m.Id).ValueGeneratedOnAdd();
+
+                milestone.Property(m => m.Name).HasMaxLength(Milestone.MaxNameLength).IsRequired();
+                milestone.Property(m => m.Kind).HasMaxLength(Milestone.MaxKindLength);
+                milestone.Property(m => m.Description).HasMaxLength(Milestone.MaxDescriptionLength);
+                milestone.Property(m => m.Status).HasConversion<string>().HasMaxLength(20);
+
+                milestone.Property(m => m.RowVersion).IsRowVersion();
+
+                // No cascade: deleting a group never silently deletes its milestones.
+                milestone.HasOne<Group>()
+                    .WithMany()
+                    .HasForeignKey(m => m.GroupId)
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                // Names are unique within a group, ignoring case, null group included (the filter is
+                // switched off for the same reason as on the group names). Also serves lookups by GroupId.
+                milestone.HasIndex(m => new { m.GroupId, m.Name })
+                    .IsUnique()
+                    .HasFilter(null);
+
+                // At most one Active milestone per group, null group included (SQL Server treats NULLs
+                // as equal in a unique index). The workflow checks it first for a clear answer; this
+                // index is what holds when two requests race.
+                milestone.HasIndex(m => m.GroupId, "IX_Milestones_GroupId_Active")
+                    .IsUnique()
+                    .HasFilter("[Status] = N'Active'");
             });
 
             // Which tasks are directly in which groups. The rows go when the task goes; a group

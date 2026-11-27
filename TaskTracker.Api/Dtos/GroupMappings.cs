@@ -27,7 +27,9 @@ namespace TaskTracker.Api.Dtos
             group.Links = request.Links.ToLinks();
         }
 
-        public static GroupResponse ToResponse(this Group group, GroupTaskCount counts) => new(
+        public static GroupResponse ToResponse(this GroupWithCount row) => row.Group.ToResponse(row.Counts, row.Milestones);
+
+        public static GroupResponse ToResponse(this Group group, GroupTaskCount counts, GroupMilestones milestones = default) => new(
             group.Id,
             group.Name,
             group.Description,
@@ -37,6 +39,8 @@ namespace TaskTracker.Api.Dtos
             group.Links.ToDtos(),
             counts.Direct,
             counts.Total,
+            milestones.ActiveId,
+            milestones.LastReachedId,
             ETags.Version(group.RowVersion));
     }
 }

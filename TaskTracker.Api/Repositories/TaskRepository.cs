@@ -24,6 +24,9 @@ namespace TaskTracker.Api.Repositories
             if (filter.LinkedTaskId is { } linked)
                 query = query.Where(t => t.LinkedTaskId == linked);
 
+            if (filter.MilestoneId is { } milestone)
+                query = query.Where(t => t.MilestoneId == milestone);
+
             if (filter.TopLevelOnly)
                 query = query.Where(t => t.ParentId == null);
 
@@ -53,6 +56,19 @@ namespace TaskTracker.Api.Repositories
                 query = query.Where(t => t.ScheduledDate < end);
             }
 
+            // And for the follow-up date. Only Waiting tasks have one, so this lists the waits to chase up.
+            if (filter.FollowUpFrom is { } followUpFrom)
+            {
+                var start = followUpFrom.ToDateTime(TimeOnly.MinValue);
+                query = query.Where(t => t.FollowUpDate >= start);
+            }
+
+            if (filter.FollowUpTo is { } followUpTo)
+            {
+                var end = followUpTo.AddDays(1).ToDateTime(TimeOnly.MinValue);
+                query = query.Where(t => t.FollowUpDate < end);
+            }
+
             // A task without a priority never matches a priority bound.
             if (filter.MinPriority is { } minPriority)
                 query = query.Where(t => t.Priority >= minPriority);
@@ -60,7 +76,8 @@ namespace TaskTracker.Api.Repositories
             if (filter.MaxPriority is { } maxPriority)
                 query = query.Where(t => t.Priority <= maxPriority);
 
-            // Overdue: the due moment has passed (compared exactly, not by whole days) and the task is still open.
+            // Overdue: the due moment has passed (compared exactly, not by whole days) and the task is still
+            // open (any status but Done and Cancelled, so Waiting and InReview tasks can be overdue too).
             if (filter.OverdueAt is { } now)
                 query = query.Where(t => t.DueDate < now && t.Status != StatusType.Done && t.Status != StatusType.Cancelled);
 
@@ -179,6 +196,9 @@ namespace TaskTracker.Api.Repositories
                 .OrderBy(t => t.Id)
                 .Select(t => t.Id)
                 .ToListAsync(ct);
+
+        public Task<bool> MilestoneExistsAsync(int id, CancellationToken ct = default) =>
+            db.Milestones.AnyAsync(m => m.Id == id, ct);
 
         public Task<List<int>> GetExistingGroupIdsAsync(IReadOnlyCollection<int> groupIds, CancellationToken ct = default) =>
             db.Groups.AsNoTracking()

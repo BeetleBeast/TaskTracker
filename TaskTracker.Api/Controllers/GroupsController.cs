@@ -16,7 +16,7 @@ public class GroupsController(IGroupRepository groups, GroupWorkflow workflow) :
     // GET /api/groups?archived=false
     [HttpGet]
     [EndpointSummary("List groups")]
-    [EndpointDescription("Returns every group, ordered by name, each with taskCount (the tasks directly in it) and totalTaskCount (the tasks in it or in any group nested inside it, subtasks of those tasks included, each task counted once). The list is flat: use parentId to build the tree. Archived groups are included unless you filter: archived=false hides them, archived=true returns only them.")]
+    [EndpointDescription("Returns every group, ordered by name, each with taskCount (the tasks directly in it) and totalTaskCount (the tasks in it or in any group nested inside it, subtasks of those tasks included, each task counted once) and the ids of its activeMilestoneId (the Active milestone) and lastReachedMilestoneId (the one reached last), either null when there is none. The list is flat: use parentId to build the tree. Archived groups are included unless you filter: archived=false hides them, archived=true returns only them.")]
     [ProducesResponseType<List<GroupResponse>>(StatusCodes.Status200OK)]
     public async Task<ActionResult<List<GroupResponse>>> GetAll(
         [FromQuery, Description("false = only groups that are not archived. true = only archived groups. Empty = both.")]
@@ -25,7 +25,7 @@ public class GroupsController(IGroupRepository groups, GroupWorkflow workflow) :
     {
         var rows = await groups.ListAsync(archived, ct);
 
-        return rows.Select(r => r.Group.ToResponse(r.Counts)).ToList();
+        return rows.Select(r => r.ToResponse()).ToList();
     }
 
     // GET /api/groups/5
@@ -40,7 +40,8 @@ public class GroupsController(IGroupRepository groups, GroupWorkflow workflow) :
         if (group is null) return NotFound();
 
         SetETag(group.RowVersion);
-        return group.ToResponse(await groups.CountTasksAsync(id, ct));
+        var milestones = await groups.GetMilestonesAsync([id], ct);
+        return group.ToResponse(await groups.CountTasksAsync(id, ct), milestones.GetValueOrDefault(id));
     }
 
     // POST /api/groups
@@ -55,9 +56,9 @@ public class GroupsController(IGroupRepository groups, GroupWorkflow workflow) :
         var result = await workflow.CreateAsync(request, ct);
         if (result.Problem is { } problem) return this.ToActionResult(problem);
 
-        var (group, counts) = result.Value!;
-        SetETag(group.RowVersion);
-        return CreatedAtAction(nameof(GetById), new { id = group.Id }, group.ToResponse(counts));
+        var row = result.Value!;
+        SetETag(row.Group.RowVersion);
+        return CreatedAtAction(nameof(GetById), new { id = row.Group.Id }, row.ToResponse());
     }
 
     // PUT /api/groups/5 - replaces every editable field.
@@ -78,15 +79,15 @@ public class GroupsController(IGroupRepository groups, GroupWorkflow workflow) :
         var result = await workflow.UpdateAsync(id, request, ifMatch, ct);
         if (result.Problem is { } problem) return this.ToActionResult(problem);
 
-        var (group, counts) = result.Value!;
-        SetETag(group.RowVersion);
-        return group.ToResponse(counts);
+        var row = result.Value!;
+        SetETag(row.Group.RowVersion);
+        return row.ToResponse();
     }
 
     // DELETE /api/groups/5 - refuses while the group still has subgroups or tasks.
     [HttpDelete("{id:int}")]
     [EndpointSummary("Delete a group")]
-    [EndpointDescription("Permanently deletes the group. Refused with 409 while it still has subgroups or tasks directly in it: move or delete those first. To hide a group you are done with but want to keep, update it with archived=true instead. Send If-Match with the ETag you read to delete only if nobody has changed the group since (412 otherwise).")]
+    [EndpointDescription("Permanently deletes the group. Refused with 409 while it still has subgroups, milestones or tasks directly in it: move or delete those first. To hide a group you are done with but want to keep, update it with archived=true instead. Send If-Match with the ETag you read to delete only if nobody has changed the group since (412 otherwise).")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]

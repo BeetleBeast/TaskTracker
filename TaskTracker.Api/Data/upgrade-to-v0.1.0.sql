@@ -68,3 +68,58 @@ BEGIN
     CREATE INDEX [IX_TaskCompletions_TaskId_CompletedAt] ON [dbo].[TaskCompletions] ([TaskId], [CompletedAt]);
 END
 GO
+
+-- Milestones: targets that tasks are aimed at (same definition as in schema.sql). The table starts empty.
+IF OBJECT_ID(N'dbo.Milestones', N'U') IS NULL
+BEGIN
+    CREATE TABLE [dbo].[Milestones] (
+        [Id]          INT            IDENTITY(1, 1) NOT NULL,
+        [Name]        NVARCHAR(100)  NOT NULL,
+        [Kind]        NVARCHAR(50)   NULL,          -- free text: release, event, delivery, deadline, anything
+        [Description] NVARCHAR(500)  NULL,
+        [TargetDate]  DATETIME2      NULL,          -- wall-clock time, no offset
+        [Status]      NVARCHAR(20)   NOT NULL,      -- Planned, Active, Reached
+        [ReachedAt]   DATETIME2      NULL,          -- set by the server when it is reached
+        [GroupId]     INT            NULL,
+        [RowVersion]  ROWVERSION     NOT NULL,      -- changes on every write; the API's ETag
+
+        CONSTRAINT [PK_Milestones] PRIMARY KEY ([Id]),
+        CONSTRAINT [FK_Milestones_Groups_GroupId] FOREIGN KEY ([GroupId])
+            REFERENCES [dbo].[Groups] ([Id]) ON DELETE NO ACTION
+    );
+
+    CREATE UNIQUE INDEX [IX_Milestones_GroupId_Name] ON [dbo].[Milestones] ([GroupId], [Name]);
+END
+GO
+
+-- At most one Active milestone per group. A filtered index needs QUOTED_IDENTIFIER ON, which sqlcmd
+-- leaves off unless it is started with -I.
+SET QUOTED_IDENTIFIER ON;
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_Milestones_GroupId_Active' AND object_id = OBJECT_ID(N'dbo.Milestones'))
+    CREATE UNIQUE INDEX [IX_Milestones_GroupId_Active] ON [dbo].[Milestones] ([GroupId]) WHERE [Status] = N'Active';
+GO
+
+-- The milestone a task is aimed at: empty for the rows that are already there.
+IF COL_LENGTH(N'dbo.Tasks', N'MilestoneId') IS NULL
+    ALTER TABLE [dbo].[Tasks] ADD [MilestoneId] INT NULL;
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = N'FK_Tasks_Milestones_MilestoneId' AND parent_object_id = OBJECT_ID(N'dbo.Tasks'))
+    ALTER TABLE [dbo].[Tasks] ADD CONSTRAINT [FK_Tasks_Milestones_MilestoneId] FOREIGN KEY ([MilestoneId])
+        REFERENCES [dbo].[Milestones] ([Id]) ON DELETE NO ACTION;
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_Tasks_MilestoneId' AND object_id = OBJECT_ID(N'dbo.Tasks'))
+    CREATE INDEX [IX_Tasks_MilestoneId] ON [dbo].[Tasks] ([MilestoneId]);
+GO
+
+-- The Waiting status: who or what a Waiting task waits on, and when to chase it up. Both are empty
+-- for the rows that are already there, since none of them is Waiting yet. (Status is text, so the
+-- new Waiting and InReview values need no change to that column.)
+IF COL_LENGTH(N'dbo.Tasks', N'WaitingOn') IS NULL
+    ALTER TABLE [dbo].[Tasks] ADD [WaitingOn] NVARCHAR(200) NULL;
+GO
+
+IF COL_LENGTH(N'dbo.Tasks', N'FollowUpDate') IS NULL
+    ALTER TABLE [dbo].[Tasks] ADD [FollowUpDate] DATETIME2 NULL;
+GO

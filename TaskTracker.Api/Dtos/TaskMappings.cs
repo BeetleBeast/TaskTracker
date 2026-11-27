@@ -42,12 +42,15 @@ namespace TaskTracker.Api.Dtos
             task.Title,
             task.Description,
             task.Status,
+            task.WaitingOn,
+            task.FollowUpDate,
             task.Priority,
             task.Tags,
             task.Links.ToDtos(),
             task.Memberships.Select(m => m.GroupId).Order().ToList(),
             task.ParentId,
             task.LinkedTaskId,
+            task.MilestoneId,
             task.DueDate,
             task.ScheduledDate,
             task.Recurrence,
@@ -69,11 +72,19 @@ namespace TaskTracker.Api.Dtos
             task.SetGroups(input.GroupIds ?? []);
             task.ParentId = input.ParentId;
             task.LinkedTaskId = input.LinkedTaskId;
+            task.MilestoneId = input.MilestoneId;
             task.DueDate = AsFloating(input.DueDate);
             task.ScheduledDate = AsFloating(input.ScheduledDate);
             task.Recurrence = string.IsNullOrWhiteSpace(input.Recurrence) ? null : input.Recurrence.Trim();
             task.RepeatFrom = input.RepeatFrom;
+            // Validation has made sure these are empty unless the task is (becoming) Waiting.
+            task.WaitingOn = CleanWaitingOn(input.WaitingOn);
+            task.FollowUpDate = AsFloating(input.FollowUpDate);
         }
+
+        /// <summary>Trims the text and turns blank into null, as stored.</summary>
+        public static string? CleanWaitingOn(string? waitingOn) =>
+            string.IsNullOrWhiteSpace(waitingOn) ? null : waitingOn.Trim();
 
         /// <summary>
         /// Makes the task's memberships exactly these groups: drops the others and adds the
@@ -99,7 +110,7 @@ namespace TaskTracker.Api.Dtos
 
         // Task dates are "wall clock" values, not instants: "Friday 17:00" means 17:00 wherever
         // you are. Drop any UTC/local marker so nothing converts them later.
-        private static DateTime? AsFloating(DateTime? value) =>
+        public static DateTime? AsFloating(DateTime? value) =>
             value is { } v ? DateTime.SpecifyKind(v, DateTimeKind.Unspecified) : null;
     }
 }

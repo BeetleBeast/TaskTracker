@@ -20,6 +20,14 @@ Accept: application/json
 GET {{TaskTracker.Api_HostAddress}}/api/tasks?overdue=true
 Accept: application/json
 
+### What I'm waiting on, and which waits are due a nudge by the end of the week (followUpFrom/followUpTo are whole days)
+GET {{TaskTracker.Api_HostAddress}}/api/tasks?status=Waiting&followUpTo=2026-11-29
+Accept: application/json
+
+### What others are checking for me
+GET {{TaskTracker.Api_HostAddress}}/api/tasks?status=InReview
+Accept: application/json
+
 ### Most important first (sort: DueDate, ScheduledDate, Priority, CreatedAt, UpdatedAt, Title; order: Asc, Desc)
 GET {{TaskTracker.Api_HostAddress}}/api/tasks?sort=priority&order=desc
 Accept: application/json
@@ -122,6 +130,18 @@ Content-Type: application/json
   ]
 }
 
+### Aim a task at a milestone (use a real milestone id). Works on Done tasks too; null takes it off its milestone
+PUT {{TaskTracker.Api_HostAddress}}/api/tasks/1/milestone
+Content-Type: application/json
+
+{
+  "milestoneId": 1
+}
+
+### Tasks aimed at milestone 1
+GET {{TaskTracker.Api_HostAddress}}/api/tasks?milestoneId=1
+Accept: application/json
+
 ### Get one task
 GET {{TaskTracker.Api_HostAddress}}/api/tasks/1
 Accept: application/json
@@ -148,16 +168,46 @@ Content-Type: application/merge-patch+json
   "tags": ["health", "urgent"]
 }
 
-### Start a task (Backlog/ToDo -> InProgress; 409 for Cancelled, or for Done until it is reopened)
+### Move to Waiting and say on whom in one patch (waitingOn and followUpDate need a Waiting task: 400 otherwise)
+PATCH {{TaskTracker.Api_HostAddress}}/api/tasks/1
+Content-Type: application/merge-patch+json
+
+{
+  "status": "Waiting",
+  "waitingOn": "The delivery of the new pump",
+  "followUpDate": "2026-12-02T09:00:00"
+}
+
+### Start a task (Backlog/ToDo/Waiting/InReview -> InProgress; 409 for Cancelled, or for Done until it is reopened)
 POST {{TaskTracker.Api_HostAddress}}/api/tasks/1/start
 
-### Cancel a task (Backlog/ToDo/InProgress -> Cancelled; 409 for Done until it is reopened)
+### Set a task to Waiting: blocked by someone else (Backlog/ToDo/InProgress/InReview -> Waiting). The body is optional
+POST {{TaskTracker.Api_HostAddress}}/api/tasks/1/wait
+Content-Type: application/json
+
+{
+  "waitingOn": "Sam's reply about the quote",
+  "followUpDate": "2026-12-01T09:00:00"
+}
+
+### Change the wait of a Waiting task (left out = kept, null = cleared; the same values again change nothing)
+POST {{TaskTracker.Api_HostAddress}}/api/tasks/1/wait
+Content-Type: application/json
+
+{
+  "followUpDate": "2026-12-03T09:00:00"
+}
+
+### Send a task for review: done by me, checked by someone else (ToDo/InProgress/Waiting -> InReview; start it again if changes are asked for)
+POST {{TaskTracker.Api_HostAddress}}/api/tasks/1/review
+
+### Cancel a task (any open status -> Cancelled; 409 for Done until it is reopened)
 POST {{TaskTracker.Api_HostAddress}}/api/tasks/1/cancel
 
-### Reopen a task (Cancelled/Backlog/Done -> ToDo; a Done task keeps completedAt, completionCount and its completion log; 409 for InProgress, or for a subtask of a Done parent)
+### Reopen a task (Cancelled/Backlog/Done -> ToDo; a Done task keeps completedAt, completionCount and its completion log; 409 for InProgress, Waiting or InReview, or for a subtask of a Done parent)
 POST {{TaskTracker.Api_HostAddress}}/api/tasks/1/reopen
 
-### Complete a task (Done, or next occurrence if it recurs; 409 while it has open subtasks). No body needed
+### Complete a task from any open status (Done, or next occurrence if it recurs; 409 while it has open subtasks). No body needed
 POST {{TaskTracker.Api_HostAddress}}/api/tasks/1/complete
 
 ### Complete with a note for the completion log (optional, up to 4000 characters)
@@ -191,7 +241,7 @@ If-Match: "00000000000007D1"
   "status": "InProgress"
 }
 
-### Patch or move only if nobody changed the task since you read it (PATCH, start, cancel and reopen take If-Match too)
+### Patch or move only if nobody changed the task since you read it (PATCH, start, wait, review, cancel and reopen take If-Match too)
 PATCH {{TaskTracker.Api_HostAddress}}/api/tasks/1
 Content-Type: application/merge-patch+json
 If-Match: "00000000000007D1"
@@ -265,5 +315,58 @@ Content-Type: application/json
   "archived": true
 }
 
-### Delete a group (409 while it has subgroups or tasks; archive it instead)
+### Delete a group (409 while it has subgroups, milestones or tasks; archive it instead)
 DELETE {{TaskTracker.Api_HostAddress}}/api/groups/1
+
+### ---- Milestones (targets that tasks are aimed at: a release, an event day, a deadline) ----
+
+### List milestones by target date (undated last). groupId and status (repeatable) filter
+GET {{TaskTracker.Api_HostAddress}}/api/milestones?groupId=1&status=Planned&status=Active
+Accept: application/json
+
+### Create a milestone in a project (a group; use a real group id). Names are unique within the group
+POST {{TaskTracker.Api_HostAddress}}/api/milestones
+Content-Type: application/json
+
+{
+  "name": "v0.29.1",
+  "kind": "release",
+  "description": "Bug fixes only",
+  "targetDate": "2026-12-01T00:00:00",
+  "status": "Active",
+  "groupId": 1
+}
+
+### Get one milestone (with an ETag header)
+GET {{TaskTracker.Api_HostAddress}}/api/milestones/1
+Accept: application/json
+
+### Update a milestone (PUT replaces every editable field; Planned or Active only, Reached is set by reach)
+PUT {{TaskTracker.Api_HostAddress}}/api/milestones/1
+Content-Type: application/json
+
+{
+  "name": "v0.29.1",
+  "kind": "release",
+  "targetDate": "2026-12-08T00:00:00",
+  "status": "Active",
+  "groupId": 1
+}
+
+### Reach a milestone: its open tasks move to the next milestone of the group (or to moveOpenTasksTo) and get a note. 409 with open tasks and no next milestone
+POST {{TaskTracker.Api_HostAddress}}/api/milestones/1/reach
+Content-Type: application/json
+
+{
+  "moveOpenTasksTo": 2
+}
+
+### Reach a milestone, moving open tasks to the next one (no body needed)
+POST {{TaskTracker.Api_HostAddress}}/api/milestones/1/reach
+
+### Reach only if nobody changed the milestone since you read it (412 otherwise; update and delete take If-Match too)
+POST {{TaskTracker.Api_HostAddress}}/api/milestones/1/reach
+If-Match: "00000000000007D1"
+
+### Delete a milestone (409 while any task points at it)
+DELETE {{TaskTracker.Api_HostAddress}}/api/milestones/1
