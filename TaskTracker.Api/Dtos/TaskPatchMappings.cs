@@ -24,6 +24,7 @@ namespace TaskTracker.Api.Dtos
                 Description = task.Description,
                 Priority = task.Priority,
                 Tags = [.. task.Tags],
+                Links = task.Links.ToDtos(),
                 GroupIds = [.. task.Memberships.Select(m => m.GroupId).Order()],
                 ParentId = task.ParentId,
                 LinkedTaskId = task.LinkedTaskId,
@@ -48,6 +49,7 @@ namespace TaskTracker.Api.Dtos
             if (patch.IsSet(nameof(TaskPatchRequest.Description))) target.Description = patch.Description;
             if (patch.IsSet(nameof(TaskPatchRequest.Priority))) target.Priority = patch.Priority;
             if (patch.IsSet(nameof(TaskPatchRequest.Tags))) target.Tags = patch.Tags;
+            if (patch.IsSet(nameof(TaskPatchRequest.Links))) target.Links = patch.Links;
             if (patch.IsSet(nameof(TaskPatchRequest.GroupIds))) target.GroupIds = patch.GroupIds;
             if (patch.IsSet(nameof(TaskPatchRequest.ParentId))) target.ParentId = patch.ParentId;
             if (patch.IsSet(nameof(TaskPatchRequest.LinkedTaskId))) target.LinkedTaskId = patch.LinkedTaskId;

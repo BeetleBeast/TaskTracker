@@ -4,7 +4,7 @@ namespace TaskTracker.Api.Repositories
 {
     /// <summary>
     /// Optional filters for listing tasks. Filters that are set combine with AND.
-    /// Every tag and every group given must match; a group matches its own tasks and those of all its subgroups.
+    /// Every tag and every group given must match; a group matches its own tasks, those of all its subgroups, and the subtasks (at any depth) of all of those.
     /// Date ranges are whole days, inclusive. <c>OverdueAt</c> is "now": when set, only tasks due before it that are
     /// not Done or Cancelled are returned (the caller supplies it so the repository needs no clock).
     /// The default sort (DueDate, Asc) is soonest due first with undated tasks last. Whatever the sort, tasks that lack
@@ -53,7 +53,7 @@ namespace TaskTracker.Api.Repositories
         /// <summary>
         /// Every tag in use, lower-cased (tags are matched ignoring case), with the number of tasks that have it,
         /// most used first, then alphabetical. Only tasks with one of <paramref name="statuses"/> (any when empty) and
-        /// in all of <paramref name="groupIds"/> (subgroups included, like the task list) are counted.
+        /// in all of <paramref name="groupIds"/> (subgroups and subtasks included, like the task list) are counted.
         /// </summary>
         Task<List<TagCount>> ListTagCountsAsync(StatusType[]? statuses, int[]? groupIds, CancellationToken ct = default);
 

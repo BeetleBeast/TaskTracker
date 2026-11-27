@@ -7,7 +7,7 @@ namespace TaskTracker.Api.Dtos
     /// The fields a client may set on a group. Create and update (PUT) share them, so leaving
     /// a field out clears it (archived goes back to false).
     /// </summary>
-    public class GroupRequest
+    public class GroupRequest : IValidatableObject
     {
         [Required, StringLength(100)]
         [Description("The group's name. Required, up to 100 characters. Must be unique among the groups under the same parent (ignoring upper/lower case).")]
@@ -26,5 +26,11 @@ namespace TaskTracker.Api.Dtos
 
         [Description("Id of an existing group to nest this one inside. Leave out for a top-level group. It cannot be the group itself or one of its own subgroups.")]
         public int? ParentId { get; set; }
+
+        [Description("Web links, up to 20 of { url, label?, thumbnailUrl? }; url and thumbnailUrl must be absolute http/https URLs up to 2000 characters, label up to 200. Replaced as a whole list, so leaving it out clears them. Optional.")]
+        public List<LinkDto>? Links { get; set; }
+
+        public IEnumerable<ValidationResult> Validate(ValidationContext validationContext) =>
+            LinkMappings.Validate(Links, nameof(Links));
     }
 }

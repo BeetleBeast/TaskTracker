@@ -208,6 +208,25 @@ public class TaskWorkflow(ITaskRepository tasks, TaskService service, TimeProvid
         return task;
     }
 
+    /// <summary>Replaces the task's links. Works on Done tasks too, and leaves UpdatedAt alone.</summary>
+    public async Task<ServiceResult<TaskItem>> SetLinksAsync(
+        int id, SetTaskLinksRequest request, string? ifMatch = null, CancellationToken ct = default)
+    {
+        var task = await tasks.GetForUpdateAsync(id, withGroups: true, ct: ct);
+        if (task is null) return ServiceProblem.NotFound();
+
+        if (!ETags.IfMatchAllows(ifMatch, task.RowVersion))
+            return ServiceProblem.PreconditionFailed(What);
+
+        task.Links = request.Links.ToLinks();
+        tasks.MarkChanged(task);
+
+        if (await SaveGuard.SaveAsync(() => tasks.SaveChangesAsync(ct), ifMatch, What) is { } failed)
+            return failed;
+
+        return task;
+    }
+
     /// <summary>
     /// A normal task becomes Done. A recurring task moves to its next occurrence and goes back
     /// to ToDo, and its subtasks are reset so the checklist starts over.

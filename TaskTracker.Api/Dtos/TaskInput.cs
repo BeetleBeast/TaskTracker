@@ -33,7 +33,10 @@ namespace TaskTracker.Api.Dtos
         [Description("Free-form labels such as home or errand. Up to 20 tags of at most 50 characters; duplicates (ignoring case) are merged. Optional.")]
         public List<string>? Tags { get; set; }
 
-        [Description("Ids of existing groups this task belongs to, e.g. a project and a general direction at once. Up to 20; duplicates are merged. Optional. A task in a subgroup also counts as being in the groups above it, so list only the most specific one. Subtasks do not inherit their parent's groups.")]
+        [Description("Web links, e.g. a ticket or a document: up to 20 of { url, label?, thumbnailUrl? }. url (and thumbnailUrl) must be absolute http/https URLs up to 2000 characters, label up to 200. Replaced as a whole list. Optional.")]
+        public List<LinkDto>? Links { get; set; }
+
+        [Description("Ids of existing groups this task belongs to, e.g. a project and a general direction at once. Up to 20; duplicates are merged. Optional. A task in a subgroup also counts as being in the groups above it, and a subtask counts as being in every group its parent is in (and the groups above those), so list only the most specific one.")]
         public List<int>? GroupIds { get; set; }
 
         [Description("Id of an existing task to make this one a subtask of. Leave out for a top-level task. It cannot be the task itself or one of its own subtasks.")]
@@ -77,6 +80,9 @@ namespace TaskTracker.Api.Dtos
                 if (tags.Any(t => string.IsNullOrWhiteSpace(t) || t.Trim().Length > MaxTagLength))
                     yield return new ValidationResult($"Tags must be non-empty and at most {MaxTagLength} characters.", [nameof(Tags)]);
             }
+
+            foreach (var result in LinkMappings.Validate(Links, nameof(Links)))
+                yield return result;
 
             if (GroupIds is { } groupIds && groupIds.Distinct().Count() > MaxGroups)
                 yield return new ValidationResult($"A task can be in at most {MaxGroups} groups.", [nameof(GroupIds)]);

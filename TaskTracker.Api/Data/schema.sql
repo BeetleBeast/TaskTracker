@@ -31,6 +31,7 @@ CREATE TABLE [dbo].[Groups] (
     [Color]       NVARCHAR(7)    NULL,          -- "#rrggbb"
     [Archived]    BIT            NOT NULL,
     [ParentId]    INT            NULL,
+    [Links]       NVARCHAR(MAX)  NOT NULL,      -- JSON array of objects with url, label, thumbnailUrl
     [RowVersion]  ROWVERSION     NOT NULL,      -- changes on every write; the API's ETag
 
     CONSTRAINT [PK_Groups] PRIMARY KEY ([Id]),
@@ -54,6 +55,7 @@ CREATE TABLE [dbo].[Tasks] (
     [Status]              NVARCHAR(20)   NOT NULL,   -- Backlog, ToDo, InProgress, Done, Cancelled
     [Priority]            INT            NULL,       -- 1 to 10
     [Tags]                NVARCHAR(MAX)  NOT NULL,   -- JSON array of strings
+    [Links]               NVARCHAR(MAX)  NOT NULL,   -- JSON array of objects with url, label, thumbnailUrl
     [ParentId]            INT            NULL,
     [LinkedTaskId]        INT            NULL,
     [DueDate]             DATETIME2      NULL,
@@ -100,4 +102,23 @@ CREATE TABLE [dbo].[TaskGroups] (
 GO
 
 CREATE INDEX [IX_TaskGroups_GroupId] ON [dbo].[TaskGroups] ([GroupId]);
+GO
+
+-- Notes on a task: append-only (added and read, never edited or deleted on their own).
+-- They live apart from the task row, so adding one doesn't move the task's RowVersion.
+-- The rows go when the task goes.
+CREATE TABLE [dbo].[TaskNotes] (
+    [Id]        INT            IDENTITY(1, 1) NOT NULL,
+    [TaskId]    INT            NOT NULL,
+    [Body]      NVARCHAR(4000) NOT NULL,
+    [Kind]      NVARCHAR(20)   NULL,       -- Feedback, Decision, Log
+    [CreatedAt] DATETIME2      NOT NULL,
+
+    CONSTRAINT [PK_TaskNotes] PRIMARY KEY ([Id]),
+    CONSTRAINT [FK_TaskNotes_Tasks_TaskId] FOREIGN KEY ([TaskId])
+        REFERENCES [dbo].[Tasks] ([Id]) ON DELETE CASCADE
+);
+GO
+
+CREATE INDEX [IX_TaskNotes_TaskId_CreatedAt] ON [dbo].[TaskNotes] ([TaskId], [CreatedAt]);
 GO

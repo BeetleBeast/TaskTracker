@@ -19,6 +19,9 @@ namespace TaskTracker.Api.Model
 
         public int? ParentId { get; set; }
 
+        // Web links, kept in order. Stored as a JSON array in the row.
+        public List<Link> Links { get; set; } = [];
+
         // SQL Server rowversion, changed by the database on every write to the row. Concurrency
         // token and ETag, like TaskItem.RowVersion.
         public byte[] RowVersion { get; set; } = [];

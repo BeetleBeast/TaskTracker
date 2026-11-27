@@ -26,7 +26,7 @@ namespace TaskTracker.Api.Repositories
         /// <summary>The group with this id, or null. Tracked, so changes are saved by <see cref="SaveChangesAsync"/>.</summary>
         Task<Group?> GetForUpdateAsync(int id, CancellationToken ct = default);
 
-        /// <summary>How many tasks are directly in the group, and in it or any group below it (each task once).</summary>
+        /// <summary>How many tasks are directly in the group, and in it or any group below it, subtasks included (each task once).</summary>
         Task<GroupTaskCount> CountTasksAsync(int id, CancellationToken ct = default);
 
         Task<bool> ExistsAsync(int id, CancellationToken ct = default);

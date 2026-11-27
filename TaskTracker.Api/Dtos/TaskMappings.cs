@@ -44,6 +44,7 @@ namespace TaskTracker.Api.Dtos
             task.Status,
             task.Priority,
             task.Tags,
+            task.Links.ToDtos(),
             task.Memberships.Select(m => m.GroupId).Order().ToList(),
             task.ParentId,
             task.LinkedTaskId,
@@ -64,6 +65,7 @@ namespace TaskTracker.Api.Dtos
             task.Description = string.IsNullOrWhiteSpace(input.Description) ? null : input.Description.Trim();
             task.Priority = input.Priority;
             task.Tags = CleanTags(input.Tags);
+            task.Links = input.Links.ToLinks();
             task.SetGroups(input.GroupIds ?? []);
             task.ParentId = input.ParentId;
             task.LinkedTaskId = input.LinkedTaskId;

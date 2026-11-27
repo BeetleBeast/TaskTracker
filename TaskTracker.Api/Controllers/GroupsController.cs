@@ -16,7 +16,7 @@ public class GroupsController(IGroupRepository groups, GroupWorkflow workflow) :
     // GET /api/groups?archived=false
     [HttpGet]
     [EndpointSummary("List groups")]
-    [EndpointDescription("Returns every group, ordered by name, each with taskCount (the tasks directly in it) and totalTaskCount (the tasks in it or in any group nested inside it, each task counted once). The list is flat: use parentId to build the tree. Archived groups are included unless you filter: archived=false hides them, archived=true returns only them.")]
+    [EndpointDescription("Returns every group, ordered by name, each with taskCount (the tasks directly in it) and totalTaskCount (the tasks in it or in any group nested inside it, subtasks of those tasks included, each task counted once). The list is flat: use parentId to build the tree. Archived groups are included unless you filter: archived=false hides them, archived=true returns only them.")]
     [ProducesResponseType<List<GroupResponse>>(StatusCodes.Status200OK)]
     public async Task<ActionResult<List<GroupResponse>>> GetAll(
         [FromQuery, Description("false = only groups that are not archived. true = only archived groups. Empty = both.")]

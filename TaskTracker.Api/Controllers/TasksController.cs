@@ -31,7 +31,7 @@ public partial class TasksController(ITaskRepository tasks, TaskWorkflow workflo
         StatusType[]? status,
         [FromQuery, Description("Only tasks that have this tag. Ignores upper/lower case, e.g. home. Add the parameter once per tag to require several: tag=home&tag=urgent returns tasks that have both.")]
         string[]? tag,
-        [FromQuery, Description("Only tasks in this group or in any group nested inside it, e.g. groupId=1 also returns tasks that are only in a subgroup of group 1. Add the parameter once per group to require several: groupId=1&groupId=2 returns tasks that match both.")]
+        [FromQuery, Description("Only tasks in this group or in any group nested inside it, e.g. groupId=1 also returns tasks that are only in a subgroup of group 1, and subtasks (at any depth) of tasks in group 1 or its subgroups, which count as being in the parent's groups. Add the parameter once per group to require several: groupId=1&groupId=2 returns tasks that match both.")]
         int[]? groupId,
         [FromQuery, Description("Only the direct subtasks of the task with this id.")]
         int? parentId,
@@ -121,7 +121,7 @@ public partial class TasksController(ITaskRepository tasks, TaskWorkflow workflo
     // PUT /api/tasks/5 - replaces every editable field; to complete a task use /complete instead.
     [HttpPut("{id:int}")]
     [EndpointSummary("Update a task")]
-    [EndpointDescription("Replaces every editable field with what you send, so include all the fields you want to keep: anything left out is cleared. Status is required. You can't set Done here; use the complete endpoint. Id, completion count and the created/completed times can't be changed. A task that is already Done is final: it can't be edited or reopened (409). Create a new task with linkedTaskId pointing at it instead. (Which groups it is in is the exception: change that with PUT /api/tasks/{id}/groups.) Like the other fields, groupIds replaces the task's groups, so leaving it out takes the task out of all of them. Send If-Match with the ETag you read to update only if nobody has changed the task since (412 otherwise); without it, an update that races another write to the same task gets 409 and nothing is saved. The new ETag comes back in the response header.")]
+    [EndpointDescription("Replaces every editable field with what you send, so include all the fields you want to keep: anything left out is cleared. Status is required. You can't set Done here; use the complete endpoint. Id, completion count and the created/completed times can't be changed. A task that is already Done is final: it can't be edited or reopened (409). Create a new task with linkedTaskId pointing at it instead. (Which groups it is in and its links are the exception: change those with PUT /api/tasks/{id}/groups and PUT /api/tasks/{id}/links.) Like the other fields, groupIds replaces the task's groups, so leaving it out takes the task out of all of them. Send If-Match with the ETag you read to update only if nobody has changed the task since (412 otherwise); without it, an update that races another write to the same task gets 409 and nothing is saved. The new ETag comes back in the response header.")]
     [ProducesResponseType<TaskResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -170,6 +170,25 @@ public partial class TasksController(ITaskRepository tasks, TaskWorkflow workflo
         CancellationToken ct)
     {
         var result = await workflow.SetGroupsAsync(id, request, ifMatch, ct);
+        return Respond(result);
+    }
+
+    // PUT /api/tasks/5/links - replaces the task's links; works on Done tasks too.
+    [HttpPut("{id:int}/links")]
+    [EndpointSummary("Set a task's links")]
+    [EndpointDescription("Replaces the task's links with exactly the list you send; send an empty list to remove them all. Unlike the normal update this also works on a Done task: links are reference material, not part of the finished work, so they stay changeable. Nothing else about the task changes, and its updatedAt time is left as it was, though its version (ETag) does move on. Returns the task. Returns 404 for an unknown task and 400 for an invalid link (at most 20; url required, absolute http/https). Send If-Match with the ETag you read to change the links only if nobody has changed the task since (412 otherwise); without it, racing another write to the same task gets 409 and nothing is saved.")]
+    [ProducesResponseType<TaskResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status412PreconditionFailed)]
+    public async Task<ActionResult<TaskResponse>> SetLinks(
+        int id,
+        SetTaskLinksRequest request,
+        [FromHeader(Name = IfMatchHeader), Description(IfMatchDescription)] string? ifMatch,
+        CancellationToken ct)
+    {
+        var result = await workflow.SetLinksAsync(id, request, ifMatch, ct);
         return Respond(result);
     }
 

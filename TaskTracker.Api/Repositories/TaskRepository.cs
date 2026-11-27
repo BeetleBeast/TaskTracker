@@ -7,8 +7,6 @@ namespace TaskTracker.Api.Repositories
 {
     public class TaskRepository(TaskDbContext db) : ITaskRepository
     {
-        private record GroupLink(int Id, int? ParentId);
-
         public async Task<TaskPage> ListAsync(TaskFilter filter, CancellationToken ct = default)
         {
             IQueryable<TaskItem> query = db.Tasks.AsNoTracking();
@@ -119,19 +117,24 @@ namespace TaskTracker.Api.Repositories
             if (statuses is { Length: > 0 })
                 query = query.Where(t => statuses.Contains(t.Status));
 
-            // Every group given must match, and a group matches its own tasks and those of all its
-            // subgroups. The id/parent pairs are small, so the descendants are worked out in memory.
+            // Every group given must match. A group matches its own tasks, those of all its subgroups,
+            // and the subtasks (at any depth) of all of those. The membership is worked out in memory
+            // from the direct rows and the task and group trees (see GroupMembership).
             var wantedGroups = (groupIds ?? []).Distinct().ToList();
             if (wantedGroups.Count > 0)
             {
-                var pairs = await db.Groups.AsNoTracking()
+                var links = await db.Groups.AsNoTracking()
                     .Select(g => new GroupLink(g.Id, g.ParentId))
                     .ToListAsync(ct);
+                var tree = new GroupTree(links);
 
-                foreach (var wanted in wantedGroups)
+                var subtrees = wantedGroups.Select(tree.SubtreeOf).ToList();
+                var membership = await GroupMembership.LoadAsync(db, subtrees.SelectMany(s => s).ToHashSet(), ct);
+
+                foreach (var subtree in subtrees)
                 {
-                    var ids = WithDescendants(wanted, pairs).ToArray();
-                    query = query.Where(t => t.Memberships.Any(m => ids.Contains(m.GroupId)));
+                    var taskIds = membership.InAny(subtree).ToArray();
+                    query = query.Where(t => taskIds.Contains(t.Id));
                 }
             }
 
@@ -227,22 +230,6 @@ namespace TaskTracker.Api.Repositories
 
             var first = query.OrderBy(isNull);
             return desc ? first.ThenByDescending(key) : first.ThenBy(key);
-        }
-
-        // The group itself plus every group below it, at any depth. Tracks what it has seen, so
-        // even loops in bad data end.
-        private static HashSet<int> WithDescendants(int groupId, IReadOnlyList<GroupLink> pairs)
-        {
-            var childrenOf = pairs.Where(p => p.ParentId != null).ToLookup(p => p.ParentId!.Value, p => p.Id);
-
-            var result = new HashSet<int> { groupId };
-            var pending = new Queue<int>([groupId]);
-            while (pending.Count > 0)
-                foreach (var child in childrenOf[pending.Dequeue()])
-                    if (result.Add(child))
-                        pending.Enqueue(child);
-
-            return result;
         }
     }
 }

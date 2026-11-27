@@ -8,18 +8,20 @@ namespace TaskTracker.Api.Repositories
     {
         public async Task<List<GroupWithCount>> ListAsync(bool? archived, CancellationToken ct = default)
         {
-            IQueryable<Group> query = db.Groups.AsNoTracking();
-
-            if (archived is { } wanted)
-                query = query.Where(g => g.Archived == wanted);
-
-            var groups = await query
+            // Every group is loaded once, and the archived filter is applied here: the counts need
+            // every group, including archived subgroups that the list hides. Counts for the whole
+            // list then take a fixed number of queries, not one per group.
+            var all = await db.Groups.AsNoTracking()
                 .OrderBy(g => g.Name)
                 .ThenBy(g => g.Id)
                 .ToListAsync(ct);
 
-            // Counts for every listed group at once: two queries in all, not one per group.
-            var counts = await GroupTaskCounts.ForAsync(db, groups.Select(g => g.Id).ToList(), ct);
+            var groups = archived is { } wanted
+                ? all.Where(g => g.Archived == wanted).ToList()
+                : all;
+
+            var counts = await GroupTaskCounts.ForAsync(
+                db, all.Select(g => new GroupLink(g.Id, g.ParentId)).ToList(), groups.Select(g => g.Id).ToList(), ct);
 
             return groups.Select(g => new GroupWithCount(g, counts[g.Id])).ToList();
         }
@@ -30,8 +32,14 @@ namespace TaskTracker.Api.Repositories
         public Task<Group?> GetForUpdateAsync(int id, CancellationToken ct = default) =>
             db.Groups.FirstOrDefaultAsync(g => g.Id == id, ct);
 
-        public async Task<GroupTaskCount> CountTasksAsync(int id, CancellationToken ct = default) =>
-            (await GroupTaskCounts.ForAsync(db, [id], ct)).GetValueOrDefault(id);
+        public async Task<GroupTaskCount> CountTasksAsync(int id, CancellationToken ct = default)
+        {
+            var links = await db.Groups.AsNoTracking()
+                .Select(g => new GroupLink(g.Id, g.ParentId))
+                .ToListAsync(ct);
+
+            return (await GroupTaskCounts.ForAsync(db, links, [id], ct)).GetValueOrDefault(id);
+        }
 
         public Task<bool> ExistsAsync(int id, CancellationToken ct = default) =>
             db.Groups.AnyAsync(g => g.Id == id, ct);

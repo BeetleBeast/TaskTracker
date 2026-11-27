@@ -1,4 +1,6 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using TaskTracker.Api.Model;
 
 namespace TaskTracker.Api.Data
@@ -8,6 +10,21 @@ namespace TaskTracker.Api.Data
         public DbSet<TaskItem> Tasks => Set<TaskItem>();
         public DbSet<Group> Groups => Set<Group>();
         public DbSet<TaskGroup> TaskGroups => Set<TaskGroup>();
+        public DbSet<TaskNote> Notes => Set<TaskNote>();
+
+        // Links are stored in the row as a JSON array of { url, label, thumbnailUrl }. The
+        // comparer looks at the serialized form so EF notices an edited list.
+        private static void HasLinksColumn(Microsoft.EntityFrameworkCore.Metadata.Builders.PropertyBuilder<List<Link>> property) =>
+            property
+                .HasConversion(
+                    links => JsonSerializer.Serialize(links, (JsonSerializerOptions?)null),
+                    json => JsonSerializer.Deserialize<List<Link>>(json, (JsonSerializerOptions?)null) ?? new List<Link>(),
+                    new ValueComparer<List<Link>>(
+                        (a, b) => JsonSerializer.Serialize(a, (JsonSerializerOptions?)null) == JsonSerializer.Serialize(b, (JsonSerializerOptions?)null),
+                        links => JsonSerializer.Serialize(links, (JsonSerializerOptions?)null).GetHashCode(),
+                        links => JsonSerializer.Deserialize<List<Link>>(JsonSerializer.Serialize(links, (JsonSerializerOptions?)null), (JsonSerializerOptions?)null)!))
+                .HasColumnType("nvarchar(max)")
+                .IsRequired();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -27,6 +44,9 @@ namespace TaskTracker.Api.Data
 
                 // Stored in the row as a JSON array (EF Core primitive collection).
                 task.Property(t => t.Tags);
+
+                // Also a JSON array in the row.
+                HasLinksColumn(task.Property(t => t.Links));
 
                 // RRULE strings are short.
                 task.Property(t => t.Recurrence).HasMaxLength(500);
@@ -78,6 +98,7 @@ namespace TaskTracker.Api.Data
                 group.Property(g => g.Name).HasMaxLength(100).IsRequired();
                 group.Property(g => g.Description).HasMaxLength(500);
                 group.Property(g => g.Color).HasMaxLength(7); // "#rrggbb"
+                HasLinksColumn(group.Property(g => g.Links));
 
                 group.Property(g => g.RowVersion).IsRowVersion();
 
@@ -117,6 +138,28 @@ namespace TaskTracker.Api.Data
                     .OnDelete(DeleteBehavior.Restrict);
 
                 link.HasIndex(m => m.GroupId);
+            });
+
+            // Append-only notes on a task. They live in their own table with no navigation from the
+            // task, so adding one never writes (or moves the rowversion of) the task row. They go
+            // when the task goes.
+            modelBuilder.Entity<TaskNote>(note =>
+            {
+                note.ToTable("TaskNotes");
+
+                note.HasKey(n => n.Id);
+                note.Property(n => n.Id).ValueGeneratedOnAdd();
+
+                note.Property(n => n.Body).HasMaxLength(4000).IsRequired();
+                note.Property(n => n.Kind).HasConversion<string>().HasMaxLength(20);
+
+                note.HasOne<TaskItem>()
+                    .WithMany()
+                    .HasForeignKey(n => n.TaskId)
+                    .OnDelete(DeleteBehavior.Cascade);
+
+                // Notes are listed per task, oldest first: this index is that filter and sort.
+                note.HasIndex(n => new { n.TaskId, n.CreatedAt });
             });
         }
     }

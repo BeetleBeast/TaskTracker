@@ -8,7 +8,7 @@ namespace TaskTracker.Api.Dtos
     /// <summary>
     /// A JSON merge patch (RFC 7396) for a task (PATCH /api/tasks/{id}). A field that is left out
     /// keeps its current value; a field sent as null is cleared; any other value replaces it.
-    /// Lists (tags, groupIds) are replaced as a whole, never merged item by item.
+    /// Lists (tags, links, groupIds) are replaced as a whole, never merged item by item.
     /// </summary>
     /// <remarks>
     /// "Left out" and "null" both arrive as a null property value, so each setter records that it
@@ -28,6 +28,7 @@ namespace TaskTracker.Api.Dtos
         private StatusType? _status;
         private int? _priority;
         private List<string>? _tags;
+        private List<LinkDto>? _links;
         private List<int>? _groupIds;
         private int? _parentId;
         private int? _linkedTaskId;
@@ -54,6 +55,9 @@ namespace TaskTracker.Api.Dtos
 
         [Description("The complete new list of tags (up to 20, each up to 50 characters). Replaces the current tags; null or [] clears them.")]
         public List<string>? Tags { get => _tags; set => Set(ref _tags, value); }
+
+        [Description("The complete new list of links (up to 20 of { url, label?, thumbnailUrl? }). Replaces the current links; null or [] clears them.")]
+        public List<LinkDto>? Links { get => _links; set => Set(ref _links, value); }
 
         [Description("The complete new list of group ids (up to 20). Replaces the current groups; null or [] takes the task out of all of them.")]
         public List<int>? GroupIds { get => _groupIds; set => Set(ref _groupIds, value); }

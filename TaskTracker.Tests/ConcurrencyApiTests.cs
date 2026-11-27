@@ -59,6 +59,10 @@ public class ConcurrencyApiTests : IClassFixture<ApiFixture>
     private async Task<TaskResponse> GetTask(int id) =>
         (await _http.GetFromJsonAsync<TaskResponse>($"/api/tasks/{id}", Json))!;
 
+    // Records compare list fields (links) by reference, so compare what goes over the wire.
+    private static void AssertSameGroup(GroupResponse expected, GroupResponse actual) =>
+        Assert.Equal(JsonSerializer.Serialize(expected, Json), JsonSerializer.Serialize(actual, Json));
+
     private async Task<GroupResponse> GetGroup(int id) =>
         (await _http.GetFromJsonAsync<GroupResponse>($"/api/groups/{id}", Json))!;
 
@@ -178,7 +182,7 @@ public class ConcurrencyApiTests : IClassFixture<ApiFixture>
         Assert.Equal(HttpStatusCode.PreconditionFailed, update.StatusCode);
         Assert.Equal("Group has changed", await ProblemTitle(update));
         Assert.Equal(HttpStatusCode.PreconditionFailed, delete.StatusCode);
-        Assert.Equal(current, await GetGroup(group.Id));
+        AssertSameGroup(current, await GetGroup(group.Id));
 
         var deleted = await Send(HttpMethod.Delete, $"/api/groups/{group.Id}", ifMatch: Quoted(current.Version));
         Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);

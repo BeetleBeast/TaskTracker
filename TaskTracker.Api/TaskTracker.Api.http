@@ -8,7 +8,7 @@ Accept: application/json
 GET {{TaskTracker.Api_HostAddress}}/api/tasks?status=ToDo&status=InProgress&tag=home&tag=urgent&dueFrom=2026-11-01&dueTo=2026-11-30
 Accept: application/json
 
-### Tasks in group 1 or any group nested inside it (repeat groupId to require several)
+### Tasks in group 1, any group nested inside it, or subtasks of those tasks (repeat groupId to require several)
 GET {{TaskTracker.Api_HostAddress}}/api/tasks?groupId=1&groupId=2
 Accept: application/json
 
@@ -111,6 +111,17 @@ Content-Type: application/json
   "groupIds": [2]
 }
 
+### Replace a task's links. Works on Done tasks too; an empty list removes them all
+PUT {{TaskTracker.Api_HostAddress}}/api/tasks/1/links
+Content-Type: application/json
+
+{
+  "links": [
+    { "url": "https://github.com/BeetleBeast/TaskTracker/issues/3", "label": "Issue" },
+    { "url": "https://example.com/spec", "thumbnailUrl": "https://example.com/spec.png" }
+  ]
+}
+
 ### Get one task
 GET {{TaskTracker.Api_HostAddress}}/api/tasks/1
 Accept: application/json
@@ -174,6 +185,25 @@ If-Match: "00000000000007D1"
 ### Delete (409 while it still has subtasks or other tasks link to it)
 DELETE {{TaskTracker.Api_HostAddress}}/api/tasks/1
 
+### ---- Notes (append-only; allowed on Done and Cancelled tasks; the task's version and updatedAt don't change) ----
+
+### Add a note (kind is optional: Feedback, Decision or Log)
+POST {{TaskTracker.Api_HostAddress}}/api/tasks/1/notes
+Content-Type: application/json
+
+{
+  "body": "Sam prefers option B: cheaper and quicker to roll back.",
+  "kind": "Decision"
+}
+
+### List a task's notes, oldest first (limit and offset page through them)
+GET {{TaskTracker.Api_HostAddress}}/api/tasks/1/notes?limit=50&offset=0
+Accept: application/json
+
+### Get one note (use a real note id)
+GET {{TaskTracker.Api_HostAddress}}/api/tasks/1/notes/1
+Accept: application/json
+
 ### ---- Groups ----
 
 ### List groups (archived=false hides archived ones, archived=true shows only them)
@@ -187,7 +217,8 @@ Content-Type: application/json
 {
   "name": "coding",
   "description": "Everything to do with code",
-  "color": "#3366cc"
+  "color": "#3366cc",
+  "links": [{ "url": "https://example.com/coding", "label": "Wiki" }]
 }
 
 ### Create a group inside another (use a real parent id). Names are unique among siblings

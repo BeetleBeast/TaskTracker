@@ -19,6 +19,9 @@ namespace TaskTracker.Api.Model
 
         public List<string> Tags { get; set; } = [];
 
+        // Web links, kept in order. Stored as a JSON array in the row.
+        public List<Link> Links { get; set; } = [];
+
         public int? ParentId { get; set; }
 
         // An earlier task this one follows up on or relates to (e.g. a task that was marked Done
@@ -35,7 +38,8 @@ namespace TaskTracker.Api.Model
         public int CompletionCount { get; set; }
 
         // The groups this task is directly in. Being in a subgroup also counts as being in the
-        // groups above it, but that is worked out when listing, not stored here.
+        // groups above it, and being a subtask counts as being in the groups of its parent task.
+        // That is worked out when listing, not stored here.
         public List<TaskGroup> Memberships { get; set; } = [];
 
         public HistoryModel History { get; set; } = new HistoryModel();
