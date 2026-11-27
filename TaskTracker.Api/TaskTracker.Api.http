@@ -148,17 +148,37 @@ Content-Type: application/merge-patch+json
   "tags": ["health", "urgent"]
 }
 
-### Start a task (Backlog/ToDo -> InProgress; 409 for Cancelled or Done)
+### Start a task (Backlog/ToDo -> InProgress; 409 for Cancelled, or for Done until it is reopened)
 POST {{TaskTracker.Api_HostAddress}}/api/tasks/1/start
 
-### Cancel a task (Backlog/ToDo/InProgress -> Cancelled; 409 for Done)
+### Cancel a task (Backlog/ToDo/InProgress -> Cancelled; 409 for Done until it is reopened)
 POST {{TaskTracker.Api_HostAddress}}/api/tasks/1/cancel
 
-### Reopen a task (Cancelled/Backlog -> ToDo; 409 for InProgress or Done)
+### Reopen a task (Cancelled/Backlog/Done -> ToDo; a Done task keeps completedAt, completionCount and its completion log; 409 for InProgress, or for a subtask of a Done parent)
 POST {{TaskTracker.Api_HostAddress}}/api/tasks/1/reopen
 
-### Complete a task (Done, or next occurrence if it recurs; 409 while it has open subtasks)
+### Complete a task (Done, or next occurrence if it recurs; 409 while it has open subtasks). No body needed
 POST {{TaskTracker.Api_HostAddress}}/api/tasks/1/complete
+
+### Complete with a note for the completion log (optional, up to 4000 characters)
+POST {{TaskTracker.Api_HostAddress}}/api/tasks/1/complete
+Content-Type: application/json
+
+{
+  "note": "Took longer than planned: the filter was clogged."
+}
+
+### Skip the current occurrence of a repeating task (moves on like complete, but isn't counted; 409 for a one-off task). The note is optional
+POST {{TaskTracker.Api_HostAddress}}/api/tasks/1/skip
+Content-Type: application/json
+
+{
+  "note": "Away this week."
+}
+
+### The task's completion log, newest first: every complete and skip, with the occurrence's dates
+GET {{TaskTracker.Api_HostAddress}}/api/tasks/1/completions?limit=50&offset=0
+Accept: application/json
 
 ### Update only if nobody changed the task since you read it (412 otherwise).
 ### Put the ETag from "Get one task" (or the task's version field, in quotes) in If-Match.
@@ -178,7 +198,7 @@ If-Match: "00000000000007D1"
 
 { "status": "InProgress" }
 
-### Complete only the occurrence you saw: a second click with the old ETag gets 412 instead of skipping another week
+### Complete only the occurrence you saw: a second click with the old ETag gets 412 instead of skipping another week (skip takes If-Match the same way)
 POST {{TaskTracker.Api_HostAddress}}/api/tasks/1/complete
 If-Match: "00000000000007D1"
 

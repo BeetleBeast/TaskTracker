@@ -8,7 +8,7 @@ namespace TaskTracker.Api.Service;
 
 /// <summary>
 /// The rules for changing tasks: which parents, links and groups a task may point at, when it
-/// may be edited, deleted or completed, and what completing it does to its subtasks. Each
+/// may be edited, deleted, completed or skipped, and what completing it does to its subtasks. Each
 /// operation either saves its changes and returns the task, or saves nothing and returns the
 /// <see cref="ServiceProblem"/> that stopped it.
 /// </summary>
@@ -51,7 +51,7 @@ public class TaskWorkflow(ITaskRepository tasks, TaskService service, TimeProvid
             return ServiceProblem.PreconditionFailed(What);
 
         if (task.Status == StatusType.Done)
-            return DoneIsFinal();
+            return DoneIsLocked();
 
         if (await CheckReferencesAsync(id, request, request.Status, ct) is { } problem)
             return problem;
@@ -81,7 +81,7 @@ public class TaskWorkflow(ITaskRepository tasks, TaskService service, TimeProvid
             return ServiceProblem.PreconditionFailed(What);
 
         if (task.Status == StatusType.Done)
-            return DoneIsFinal();
+            return DoneIsLocked();
 
         var merged = task.ToUpdateRequest();
         patch.ApplyTo(merged);
@@ -105,7 +105,9 @@ public class TaskWorkflow(ITaskRepository tasks, TaskService service, TimeProvid
     /// the status). Already at <paramref name="to"/> is a no-op, so retrying is safe; any other status
     /// is a conflict, as is a merged result that fails validation, since the request itself has
     /// nothing to correct. <paramref name="done"/> is the past participle for the message
-    /// ("started"); <paramref name="allowed"/> says which statuses may make the move.
+    /// ("started"); <paramref name="allowed"/> says which statuses may make the move. A Done task
+    /// is locked unless <paramref name="from"/> lists Done (only reopen does); moving it leaves its
+    /// CompletedAt, CompletionCount and completion log as they are.
     /// </summary>
     public async Task<ServiceResult<TaskItem>> MoveAsync(
         int id, StatusType to, StatusType[] from, string done, string allowed, string? ifMatch = null, CancellationToken ct = default)
@@ -116,8 +118,9 @@ public class TaskWorkflow(ITaskRepository tasks, TaskService service, TimeProvid
         if (!ETags.IfMatchAllows(ifMatch, task.RowVersion))
             return ServiceProblem.PreconditionFailed(What);
 
-        if (task.Status == StatusType.Done)
-            return DoneIsFinal();
+        // A Done task is locked: only a move that lists Done (reopen) may start from it.
+        if (task.Status == StatusType.Done && !from.Contains(StatusType.Done))
+            return DoneIsLocked();
 
         if (task.Status == to)
             return task;
@@ -229,54 +232,119 @@ public class TaskWorkflow(ITaskRepository tasks, TaskService service, TimeProvid
 
     /// <summary>
     /// A normal task becomes Done. A recurring task moves to its next occurrence and goes back
-    /// to ToDo, and its subtasks are reset so the checklist starts over.
+    /// to ToDo, and its subtasks are reset so the checklist starts over. Either way one entry,
+    /// with the optional <paramref name="note"/>, goes into the completion log.
     /// </summary>
-    public async Task<ServiceResult<TaskItem>> CompleteAsync(int id, string? ifMatch = null, CancellationToken ct = default)
+    public Task<ServiceResult<TaskItem>> CompleteAsync(
+        int id, string? ifMatch = null, string? note = null, CancellationToken ct = default) =>
+        FinishOccurrenceAsync(id, skip: false, ifMatch, note, ct);
+
+    /// <summary>
+    /// Skips the current occurrence of a recurring task: it moves on exactly as <see cref="CompleteAsync"/>
+    /// does, but CompletionCount and CompletedAt stay, and the log entry is marked Skipped. Open subtasks
+    /// don't block a skip (that occurrence isn't being done, and they are reset for the next one), unless
+    /// it is the last occurrence: then the task becomes Done, as with complete, and a Done task can't
+    /// have open work. A one-off task has no occurrence to skip (409).
+    /// </summary>
+    public Task<ServiceResult<TaskItem>> SkipAsync(
+        int id, string? ifMatch = null, string? note = null, CancellationToken ct = default) =>
+        FinishOccurrenceAsync(id, skip: true, ifMatch, note, ct);
+
+    private async Task<ServiceResult<TaskItem>> FinishOccurrenceAsync(
+        int id, bool skip, string? ifMatch, string? note, CancellationToken ct)
     {
+        var cannot = skip ? "Task cannot be skipped" : "Task cannot be completed";
+
         var task = await tasks.GetForUpdateAsync(id, withGroups: true, ct: ct);
         if (task is null) return ServiceProblem.NotFound();
 
         if (!ETags.IfMatchAllows(ifMatch, task.RowVersion))
             return ServiceProblem.PreconditionFailed(What);
 
+        if (CleanNote(note, out var cleanNote) is { } invalidNote)
+            return invalidNote;
+
+        if (skip && string.IsNullOrWhiteSpace(task.Recurrence))
+            return ServiceProblem.Conflict(cannot,
+                $"Task {id} does not repeat, so there is no occurrence to skip. Complete or cancel it instead.");
+
         // A parent can't be finished while its checklist isn't. Cancelled subtasks were dropped on
-        // purpose, so they don't block; Backlog, ToDo and InProgress ones do.
+        // purpose, so they don't block; Backlog, ToDo and InProgress ones do. (Done and Cancelled
+        // tasks are refused by the service below.)
+        IReadOnlyCollection<int> open = [];
         if (task.Status is not (StatusType.Done or StatusType.Cancelled))
         {
-            var open = await tasks.GetOpenSubtaskIdsAsync(id, ct);
+            open = await tasks.GetOpenSubtaskIdsAsync(id, ct);
 
-            if (open.Count > 0)
+            if (open.Count > 0 && !skip)
                 return ServiceProblem.Conflict(
                     "Task has open subtasks",
                     $"Complete or cancel its subtasks first: {string.Join(", ", open)}.");
         }
 
+        // The occurrence this entry is for: the dates before they move on.
+        var (dueDate, scheduledDate) = (task.DueDate, task.ScheduledDate);
+
         bool finished;
         try
         {
-            finished = service.Complete(task, ct);
+            // A skip only finishes the task when the series has run out, and a Done task can't have
+            // open work, so with open subtasks the service refuses that case (on the same clock
+            // reading it uses for the move) before changing anything.
+            finished = skip ? service.Skip(task, ct, mayFinish: open.Count == 0) : service.Complete(task, ct);
+        }
+        catch (LastOccurrenceException)
+        {
+            return ServiceProblem.Conflict(
+                "Task has open subtasks",
+                $"This is the last occurrence, so skipping it makes the task Done. Complete or cancel its subtasks first: {string.Join(", ", open)}.");
         }
         catch (InvalidOperationException ex)
         {
             // Already Done/Cancelled, or the stored recurrence can't be used. Nothing was changed.
-            return ServiceProblem.Conflict("Task cannot be completed", ex.Message);
+            return ServiceProblem.Conflict(cannot, ex.Message);
         }
 
         if (!finished)
             await ResetSubtasksAsync(task.Id, Now, ct);
 
-        // One save, so the task and its subtasks change together or not at all. It checks the
-        // version read above, so of two requests completing the same occurrence only the first
-        // counts: the other changes nothing (no second CompletionCount, no second date jump).
-        if (await SaveGuard.SaveAsync(() => tasks.SaveChangesAsync(ct), ifMatch, What) is { } failed)
+        // Same clock reading as the task's own updatedAt (and completedAt, for a completion).
+        tasks.AddCompletion(new TaskCompletion
+        {
+            TaskId = task.Id,
+            CompletedAt = task.History.UpdatedAt,
+            Skipped = skip,
+            Note = cleanNote,
+            DueDate = dueDate,
+            ScheduledDate = scheduledDate,
+        });
+
+        // One save, so the task, its subtasks and the log entry change together or not at all. It
+        // checks the version read above, so of two requests completing the same occurrence only the
+        // first counts: the other changes nothing (no second CompletionCount, no second date jump, no
+        // second log entry). The task deleted meanwhile (the log entry's foreign key refuses it): 404.
+        if (await SaveGuard.SaveAsync(() => tasks.SaveChangesAsync(ct), ifMatch, What,
+                recheck: async () => await tasks.ExistsAsync(id, ct) ? null : ServiceProblem.NotFound()) is { } failed)
             return failed;
 
         return task;
     }
 
-    private static ServiceProblem DoneIsFinal() => ServiceProblem.Conflict(
+    // Trims the note and turns blank into null. Returns the problem when it is too long (after trimming).
+    private static ServiceProblem? CleanNote(string? note, out string? cleaned)
+    {
+        cleaned = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
+
+        return cleaned is { Length: > TaskCompletion.MaxNoteLength }
+            ? ServiceProblem.Validation(nameof(CompletionRequest.Note),
+                $"The Note field can be at most {TaskCompletion.MaxNoteLength} characters (after trimming spaces).")
+            : null;
+    }
+
+    private static ServiceProblem DoneIsLocked() => ServiceProblem.Conflict(
         "Task is Done",
-        "A Done task can't be edited or reopened. To follow up on it, create a new task with linkedTaskId set to this task's id.");
+        "A Done task is locked: it can't be edited, started or cancelled. Reopen it first (POST /api/tasks/{id}/reopen), " +
+        "or follow up on it with a new task whose linkedTaskId is this task's id.");
 
     // Runs the checks a PUT body gets on a request built by the server: the attributes and
     // IValidatableObject rules MVC would apply, then the reference checks PUT makes. Returns null
@@ -362,7 +430,7 @@ public class TaskWorkflow(ITaskRepository tasks, TaskService service, TimeProvid
             if (row is null)
                 return depth == 0 ? $"Task {parentId} does not exist." : null;
 
-            // A Done task is final, so it can't take on new open work. (A Cancelled subtask is fine.)
+            // A Done task can't take on new open work until it is reopened. (A Cancelled subtask is fine.)
             if (depth == 0 && row.Status == StatusType.Done && status != StatusType.Cancelled)
                 return $"Task {parentId} is Done, so it can't take new subtasks.";
 

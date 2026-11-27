@@ -122,3 +122,24 @@ GO
 
 CREATE INDEX [IX_TaskNotes_TaskId_CreatedAt] ON [dbo].[TaskNotes] ([TaskId], [CreatedAt]);
 GO
+
+-- The completion log: one row per complete or skip of a task, written in the same save as the task.
+-- DueDate and ScheduledDate are the occurrence it was for (the task's dates just before it moved on).
+-- The rows go when the task goes.
+CREATE TABLE [dbo].[TaskCompletions] (
+    [Id]            INT            IDENTITY(1, 1) NOT NULL,
+    [TaskId]        INT            NOT NULL,
+    [CompletedAt]   DATETIME2      NOT NULL,
+    [Skipped]       BIT            NOT NULL,   -- 1 when the occurrence was skipped, not done
+    [Note]          NVARCHAR(4000) NULL,
+    [DueDate]       DATETIME2      NULL,
+    [ScheduledDate] DATETIME2      NULL,
+
+    CONSTRAINT [PK_TaskCompletions] PRIMARY KEY ([Id]),
+    CONSTRAINT [FK_TaskCompletions_Tasks_TaskId] FOREIGN KEY ([TaskId])
+        REFERENCES [dbo].[Tasks] ([Id]) ON DELETE CASCADE
+);
+GO
+
+CREATE INDEX [IX_TaskCompletions_TaskId_CompletedAt] ON [dbo].[TaskCompletions] ([TaskId], [CompletedAt]);
+GO

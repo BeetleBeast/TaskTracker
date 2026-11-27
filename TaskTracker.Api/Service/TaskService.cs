@@ -8,9 +8,13 @@ using TaskTracker.Api.Model;
 
 namespace TaskTracker.Api.Service
 {
+    /// <summary>Thrown by <see cref="TaskService.Skip"/> when skipping would finish the series but that isn't allowed.</summary>
+    public sealed class LastOccurrenceException(int taskId)
+        : InvalidOperationException($"Skipping task {taskId} now would end its series and make it Done.");
+
     /// <summary>
-    /// Completion and recurrence logic. A recurring task is reset in place: completing it
-    /// moves its dates to the next occurrence instead of spawning a new task.
+    /// Completion and recurrence logic. A recurring task is reset in place: completing (or
+    /// skipping) it moves its dates to the next occurrence instead of spawning a new task.
     /// </summary>
     public partial class TaskService
     {
@@ -41,7 +45,28 @@ namespace TaskTracker.Api.Service
         /// exhausted) becomes Done. Otherwise its dates move to the next occurrence and it
         /// goes back to ToDo. Throws, leaving the task untouched, if it can't be completed.
         /// </summary>
-        public bool Complete(TaskItem task, CancellationToken cancellationToken = default)
+        public bool Complete(TaskItem task, CancellationToken cancellationToken = default) =>
+            Advance(task, skipped: false, cancellationToken);
+
+        /// <summary>
+        /// Skips the current occurrence of a recurring task: it moves on exactly as <see cref="Complete"/>
+        /// would (and becomes Done when the rule is exhausted), but CompletionCount and CompletedAt stay as
+        /// they are, since nothing was completed. Throws, leaving the task untouched, for a task without a
+        /// recurrence rule or one that can't be completed. With <paramref name="mayFinish"/> false, a skip
+        /// of the last occurrence throws <see cref="LastOccurrenceException"/> instead, also leaving the task untouched.
+        /// </summary>
+        public bool Skip(TaskItem task, CancellationToken cancellationToken = default, bool mayFinish = true)
+        {
+            ArgumentNullException.ThrowIfNull(task);
+
+            if (!HasRecurrence(task))
+                throw new InvalidOperationException($"Task {task.Id} does not repeat, so there is no occurrence to skip.");
+
+            return Advance(task, skipped: true, cancellationToken, mayFinish);
+        }
+
+        // Complete and Skip: the same move to the next occurrence, only Complete counts it.
+        private bool Advance(TaskItem task, bool skipped, CancellationToken cancellationToken, bool mayFinish = true)
         {
             ArgumentNullException.ThrowIfNull(task);
 
@@ -50,10 +75,16 @@ namespace TaskTracker.Api.Service
             var now = Now();
 
             // Work out the next step first, so an invalid rule fails before any mutation.
-            var next = HasRecurrence(task) ? FindNext(task, now, cancellationToken) : null;
+            var next = HasRecurrence(task) ? FindNext(task, now, skipped, cancellationToken) : null;
 
-            task.CompletionCount++;
-            task.History.CompletedAt = now;
+            if (next is null && !mayFinish)
+                throw new LastOccurrenceException(task.Id);
+
+            if (!skipped)
+            {
+                task.CompletionCount++;
+                task.History.CompletedAt = now;
+            }
             task.History.UpdatedAt = now;
 
             if (next is null)
@@ -81,7 +112,7 @@ namespace TaskTracker.Api.Service
         public DateTime? NextOccurrence(TaskItem task, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(task);
-            return HasRecurrence(task) ? FindNext(task, Now(), cancellationToken)?.Date : null;
+            return HasRecurrence(task) ? FindNext(task, Now(), skipped: false, cancellationToken)?.Date : null;
         }
 
         private DateTime Now() => _time.GetLocalNow().DateTime;
@@ -100,7 +131,7 @@ namespace TaskTracker.Api.Service
         private static bool IsSubDaily(RecurrencePattern pattern) =>
             pattern.Frequency is FrequencyType.Minutely or FrequencyType.Hourly;
 
-        private Step? FindNext(TaskItem task, DateTime now, CancellationToken cancellationToken)
+        private Step? FindNext(TaskItem task, DateTime now, bool skipped, CancellationToken cancellationToken)
         {
             var anchor = Anchor(task) ?? throw new InvalidOperationException($"Task {task.Id} is recurring but has neither a DueDate nor a ScheduledDate.");
 
@@ -120,8 +151,12 @@ namespace TaskTracker.Api.Service
             {
                 // Counted from when it was actually done. Sub-daily rules count from the
                 // minute it was done; longer ones keep the task's usual time of day.
-                start = subDaily ? TruncateToMinute(now) : now.Date + anchor.TimeOfDay;
-                threshold = subDaily ? start : now;
+                // A skip wasn't done at all: it gives up the current occurrence, so it counts
+                // from that occurrence when skipped early (never moving the date back or
+                // leaving it in place), and from now when skipped late, like a completion.
+                var basis = skipped && anchor > now ? anchor : now;
+                start = subDaily ? TruncateToMinute(basis) : basis.Date + anchor.TimeOfDay;
+                threshold = subDaily ? start : basis;
             }
             else
             {

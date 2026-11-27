@@ -42,7 +42,7 @@ namespace TaskTracker.Api.Dtos
         [Description("Id of an existing task to make this one a subtask of. Leave out for a top-level task. It cannot be the task itself or one of its own subtasks.")]
         public int? ParentId { get; set; }
 
-        [Description("Id of an earlier task this one follows up on or relates to, e.g. a new task to redo something that was marked Done but didn't work. Done tasks can't be edited, so you link from the new task back to the old one. Optional; cannot be the task itself.")]
+        [Description("Id of an earlier task this one follows up on or relates to, e.g. a new task for more work found after something was marked Done. The link lives on the new task and points back, so the earlier task is left as it is. Optional; cannot be the task itself.")]
         public int? LinkedTaskId { get; set; }
 
         [Description("When it must be done, e.g. 2026-12-01T00:00:00 (use 00:00:00 if only the day matters). Send no timezone offset: the value is a wall-clock time, not a moment. Optional.")]

@@ -11,7 +11,7 @@ namespace TaskTracker.Api.Dtos
     public class UpdateTaskRequest : TaskInput
     {
         [EnumDataType(typeof(StatusType))]
-        [Description("The task's new status. Required. Done can't be set here: use the complete endpoint. A task that is already Done cannot be updated at all.")]
+        [Description("The task's new status. Required. Done can't be set here: use the complete endpoint. A task that is Done is locked: it cannot be updated at all until it is reopened (POST /api/tasks/{id}/reopen).")]
         public required StatusType Status { get; set; }
 
         public override IEnumerable<ValidationResult> Validate(ValidationContext validationContext)

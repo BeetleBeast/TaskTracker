@@ -820,10 +820,10 @@ public class TasksApiTests : IClassFixture<ApiFixture>
         Assert.Equal(new DateTime(2026, 11, 23), (await Get(parent.Id)).DueDate);
     }
 
-    // ---- Done is final, links are how you follow up --------------------------------
+    // ---- a Done task is locked until reopened; links are how you follow up ----------
 
     [Fact]
-    public async Task A_done_task_cannot_be_edited_or_reopened()
+    public async Task A_done_task_cannot_be_edited_or_reopened_by_PUT()
     {
         var task = await Create(new { title = "Fix the leak", priority = 5 });
         var done = await Complete(task.Id);
@@ -833,6 +833,7 @@ public class TasksApiTests : IClassFixture<ApiFixture>
 
         Assert.Equal(HttpStatusCode.Conflict, edit.StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, reopen.StatusCode);
+        Assert.Equal("Task is Done", (await edit.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("title").GetString());
         AssertSame(done, await Get(task.Id));
     }
 

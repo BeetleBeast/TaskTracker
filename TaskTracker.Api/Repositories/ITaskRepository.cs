@@ -38,6 +38,9 @@ namespace TaskTracker.Api.Repositories
     /// <summary>A tag (lower-cased) and how many tasks carry it.</summary>
     public sealed record TagCount(string Tag, int Count);
 
+    /// <summary>One page of a task's completion log plus how many entries it has in all.</summary>
+    public sealed record CompletionPage(List<TaskCompletion> Items, int Total);
+
     /// <summary>Just enough of a task to walk up the parent chain without loading it all.</summary>
     public sealed record ParentLink(int? ParentId, StatusType Status);
 
@@ -88,6 +91,12 @@ namespace TaskTracker.Api.Repositories
         void Add(TaskItem task);
 
         void Remove(TaskItem task);
+
+        /// <summary>Stages an entry for the completion log, saved with the next <see cref="SaveChangesAsync"/>.</summary>
+        void AddCompletion(TaskCompletion completion);
+
+        /// <summary>A page of the task's completion log, newest first (ties by id, newest first). Not tracked.</summary>
+        Task<CompletionPage> ListCompletionsAsync(int taskId, int limit, int offset, CancellationToken ct = default);
 
         /// <summary>
         /// Makes the next save write the task's own row even if none of its columns changed (e.g. only

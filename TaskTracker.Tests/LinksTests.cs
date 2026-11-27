@@ -209,7 +209,7 @@ public class LinksApiTests : IClassFixture<ApiFixture>
 
     private static readonly object TwoLinks = new[]
     {
-        new { url = "https://example.com/a", label = "Ticket", thumbnailUrl = "https://example.com/a.png" },
+        new { url = "https://example.com/a", label = (string?)"Ticket", thumbnailUrl = (string?)"https://example.com/a.png" },
         new { url = "https://example.com/b", label = (string?)null, thumbnailUrl = (string?)null },
     };
 

@@ -190,6 +190,22 @@ namespace TaskTracker.Api.Repositories
 
         public void Remove(TaskItem task) => db.Tasks.Remove(task);
 
+        public void AddCompletion(TaskCompletion completion) => db.Completions.Add(completion);
+
+        public async Task<CompletionPage> ListCompletionsAsync(int taskId, int limit, int offset, CancellationToken ct = default)
+        {
+            var query = db.Completions.AsNoTracking().Where(c => c.TaskId == taskId);
+
+            var total = await query.CountAsync(ct);
+            var items = await query
+                .OrderByDescending(c => c.CompletedAt).ThenByDescending(c => c.Id)
+                .Skip(offset)
+                .Take(limit)
+                .ToListAsync(ct);
+
+            return new CompletionPage(items, total);
+        }
+
         public void MarkChanged(TaskItem task)
         {
             // Writing Title back as it is costs nothing and makes EF issue the UPDATE (with its

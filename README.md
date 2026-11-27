@@ -51,12 +51,12 @@ The concurrency tests (`ConcurrencyApiTests`) make requests race for real: an EF
 | `links` | Web links, up to 20: `[{ "url": "https://...", "label": "Ticket", "thumbnailUrl": "https://.../preview.png" }]`. `url` is required; `url` and `thumbnailUrl` must be absolute `http` or `https` URLs of at most 2000 characters; `label` is optional, up to 200. Kept in the order sent. Replaced as a whole list, like `tags` (see "Links"). |
 | `groupIds` | Ids of the groups the task is in, up to 20 (see "Groups"). Returned sorted, and only the groups it was put in directly. |
 | `parentId` | Makes this task a subtask of another |
-| `linkedTaskId` | Links back to an earlier task, e.g. a follow-up (see "Done is final") |
+| `linkedTaskId` | Links back to an earlier task, e.g. a follow-up (see "A Done task is locked until reopened") |
 | `dueDate` | When it must be done |
 | `scheduledDate` | When you plan to work on it (must not be after `dueDate`) |
 | `recurrence` | Optional repeat rule (see below) |
 | `repeatFrom` | `Schedule` (default) or `Completion` |
-| `completionCount`, `createdAt`, `updatedAt`, `completedAt` | Maintained by the server |
+| `completionCount`, `createdAt`, `updatedAt`, `completedAt` | Maintained by the server. `completedAt` is when it was last completed; each completion and skip is also kept in the task's completion log (see "Completion log") |
 | `version` | Maintained by the server: changes on every write to the task, group changes included. Same value as the `ETag` header (see "Concurrent changes") |
 
 Enums are sent and returned by name (`"InProgress"`), never as numbers. Dates are wall-clock values: send them without a timezone offset (`2026-11-27T17:00:00`), and "Friday 17:00" stays 17:00.
@@ -69,15 +69,17 @@ Enums are sent and returned by name (`"InProgress"`), never as numbers. Dates ar
 | `GET /api/tags` | The tags in use, as `[{ "tag": "home", "count": 3 }]`: most used first, then alphabetical. Counts tasks (each once), and by default every task, `Done` and `Cancelled` included; `status` (repeatable) and `groupId` (repeatable, needs all, includes subgroups and subtasks) narrow it exactly as on the task list. Tags are matched ignoring case, so `Home` and `home` are one tag, returned in lower case; pass the returned tag as `tag=` on the list to get those tasks. A tag no task has any more is not listed. |
 | `GET /api/tasks/{id}` | One task (with an `ETag` header), or 404 |
 | `POST /api/tasks` | Create (201 with `Location` and `ETag` headers). New tasks start as `ToDo` or `Backlog`. |
-| `PUT /api/tasks/{id}` | Replace every editable field. Anything left out is cleared. Cannot set `Done`, and a task that is already `Done` cannot be updated (409). Optional `If-Match`. |
+| `PUT /api/tasks/{id}` | Replace every editable field. Anything left out is cleared. Cannot set `Done`, and a task that is `Done` cannot be updated until it is reopened (409). Optional `If-Match`. |
 | `PATCH /api/tasks/{id}` | Change only the fields you send (a JSON merge patch, see "Changing part of a task"). Same rules as `PUT`. Optional `If-Match`. |
 | `POST /api/tasks/{id}/start` | `Backlog` or `ToDo` → `InProgress` (see "Status moves") Optional `If-Match`. |
 | `POST /api/tasks/{id}/cancel` | `Backlog`, `ToDo` or `InProgress` → `Cancelled` Optional `If-Match`. |
-| `POST /api/tasks/{id}/reopen` | `Cancelled` or `Backlog` → `ToDo` Optional `If-Match`. |
+| `POST /api/tasks/{id}/reopen` | `Cancelled`, `Backlog` or `Done` → `ToDo` Optional `If-Match`. |
 | `DELETE /api/tasks/{id}` | 204, or 409 while the task has subtasks or other tasks link to it. Its group memberships and notes go with it. Optional `If-Match`. |
 | `PUT /api/tasks/{id}/links` | Replace the task's links, **Done tasks included**. Body `{ "links": [...] }`; an empty list removes them all. Nothing else changes, not even `updatedAt` (only `version` moves on). 404 for an unknown task, 400 for an invalid link. Optional `If-Match`. |
 | `PUT /api/tasks/{id}/groups` | Replace which groups the task is in, **Done tasks included**. Body `{ "groupIds": [1, 2] }`; an empty list clears them. Nothing else changes, not even `updatedAt` (only `version` moves on). 404 for an unknown task, 400 for an unknown group. Optional `If-Match`. |
-| `POST /api/tasks/{id}/complete` | Complete the task (see below), or 409 if it is already `Done` or `Cancelled`, or still has open subtasks. Optional `If-Match`. |
+| `POST /api/tasks/{id}/complete` | Complete the task (see below), or 409 if it is already `Done` or `Cancelled`, or still has open subtasks. Optional body `{ "note": "..." }` for the completion log; no body works too. Optional `If-Match`. |
+| `POST /api/tasks/{id}/skip` | Skip the current occurrence of a repeating task (see "Skipping an occurrence"): it moves on as `complete` would, but isn't counted. 409 for a one-off task. Same optional `{ "note": "..." }` body. Optional `If-Match`. |
+| `GET /api/tasks/{id}/completions` | The task's completion log, newest first, as `{ "items": [...], "total": n }`; `limit` (1 to 500, default 100) and `offset` page through it. 404 for an unknown task (see "Completion log"). |
 | `POST /api/tasks/{id}/notes` | Add a note to the task (see "Notes"): 201 with `Location`, 404 for an unknown task. Works on `Done` and `Cancelled` tasks. The task itself is not touched. |
 | `GET /api/tasks/{id}/notes` | The task's notes, oldest first, as `{ "items": [...], "total": n }`; `limit` (1 to 500, default 100) and `offset` page through them. 404 for an unknown task. |
 | `GET /api/tasks/{id}/notes/{noteId}` | One note, or 404 |
@@ -86,7 +88,7 @@ Enums are sent and returned by name (`"InProgress"`), never as numbers. Dates ar
 
 **Sorting.** `sort` is one of `DueDate` (the default), `ScheduledDate`, `Priority`, `CreatedAt`, `UpdatedAt`, `Title`, and `order` is `Asc` (the default) or `Desc`; both ignore case (`sort=dueDate&order=desc` works). Without either, the list is soonest due first with undated tasks last, exactly as it always was. Tasks that lack the field you sort by (no due date, scheduled date or priority) come last in both directions, so `sort=priority&order=desc` is "most important first, unprioritised at the end". Ties are broken by `id`, in the same direction as `order`, so paging through a sorted list never repeats or skips a task. An unknown `sort` or `order` (including an empty one) is a 400 listing the allowed values, and the OpenAPI document lists them as enums.
 
-Invalid requests get a 400 listing each problem by field. A `parentId` must point at an existing task that is not `Done`, and cannot create a loop. A `linkedTaskId` must point at an existing task other than the task itself. Every id in `groupIds` must be an existing group.
+Invalid requests get a 400 listing each problem by field. A `parentId` must point at an existing task that is not `Done` (reopen it first), and cannot create a loop. A `linkedTaskId` must point at an existing task other than the task itself. Every id in `groupIds` must be an existing group.
 
 ## Changing part of a task
 
@@ -111,7 +113,7 @@ That moves task 5 to `InProgress`, clears its priority, makes `urgent` its only 
 - `title` and `status` cannot be cleared: sending them as `null` is a 400.
 - Fields the server maintains (`id`, `completionCount`, the timestamps) are ignored, as with `PUT`.
 - **The result must be a valid task.** The patch is laid over the task's current state, and the outcome goes through exactly the same checks as a `PUT`: no `Done` (use `complete`), `scheduledDate` not after `dueDate`, a recurring task needs a date, and `parentId`, `linkedTaskId` and `groupIds` must point at things that exist. A problem can come from a field you did not send: patching only `dueDate` to a day before the task's `scheduledDate` is a 400 on `ScheduledDate`. Nothing is saved unless the whole result is valid.
-- A `Done` task cannot be patched at all (409), not even with an empty body. Use `PUT /api/tasks/{id}/groups` to change its groups and `PUT /api/tasks/{id}/links` to change its links.
+- A `Done` task cannot be patched at all (409), not even with an empty body, until it is reopened (`POST /api/tasks/{id}/reopen`). Use `PUT /api/tasks/{id}/groups` to change its groups and `PUT /api/tasks/{id}/links` to change its links.
 - Every successful patch sets `updatedAt`, even one that changes nothing, as `PUT` does.
 
 ## Status moves
@@ -122,9 +124,9 @@ The everyday status changes also have their own endpoints, with no body. Each do
 |---|---|---|---|---|
 | `POST /api/tasks/{id}/start` | `Backlog`, `ToDo` | `InProgress` | returned unchanged | 409 (a `Cancelled` task must be reopened first) |
 | `POST /api/tasks/{id}/cancel` | `Backlog`, `ToDo`, `InProgress` | `Cancelled` | returned unchanged | 409 |
-| `POST /api/tasks/{id}/reopen` | `Cancelled`, `Backlog` | `ToDo` | returned unchanged | 409 (an `InProgress` task is not closed) |
+| `POST /api/tasks/{id}/reopen` | `Cancelled`, `Backlog`, `Done` | `ToDo` | returned unchanged | 409 (an `InProgress` task is not closed) |
 
-"Already there" returns 200 without touching `updatedAt` or `version`, so a retry is harmless. A `Done` task is 409 on all three (see "Done is final"), and so is reopening a `Cancelled` subtask whose parent is `Done`, because a `Done` task cannot take on open work. Cancelling a parent leaves its subtasks as they are. There is no endpoint for `Done`: that is `complete`.
+"Already there" returns 200 without touching `updatedAt` or `version`, so a retry is harmless. A `Done` task is 409 on `start` and `cancel`: reopen it first (see "A Done task is locked until reopened"). Reopening a `Cancelled` or `Done` subtask whose parent is `Done` is 409 too, because a `Done` task cannot take on open work: reopen the parent first. Cancelling or reopening a parent leaves its subtasks as they are. There is no endpoint for `Done`: that is `complete`.
 
 `PATCH` stays the way to make any other move, e.g. `Cancelled` straight to `InProgress`.
 
@@ -158,19 +160,31 @@ The error handling and health checks are set up in [`TaskTracker.Api/Infrastruct
 
 ## Subtasks and finishing a parent
 
-A parent cannot be completed until every subtask is `Done` or `Cancelled`; otherwise `complete` returns 409 and names the open ones. A `Cancelled` subtask was dropped on purpose, so it does not block. `Backlog`, `ToDo` and `InProgress` subtasks do. This applies to repeating parents too.
+A parent cannot be completed until every subtask is `Done` or `Cancelled`; otherwise `complete` returns 409 and names the open ones. A `Cancelled` subtask was dropped on purpose, so it does not block. `Backlog`, `ToDo` and `InProgress` subtasks do. This applies to repeating parents too. Skipping an occurrence is the exception: open subtasks don't block a skip, unless it is the last occurrence and so makes the task `Done` (see "Skipping an occurrence").
 
-## Done is final
+## A Done task is locked until reopened
 
-A `Done` task cannot be edited or reopened (`PUT`, `PATCH`, `start`, `cancel` and `reopen` all return 409), so the record of what was finished stays true. If it turns out the work was not really finished, create a new task and point `linkedTaskId` at the original:
+A `Done` task cannot be edited or moved: `PUT`, `PATCH`, `start` and `cancel` all return 409, so what was finished isn't changed by accident. To work on it again, reopen it:
+
+```http
+POST /api/tasks/1/reopen
+```
+
+- It goes back to `ToDo`, and from then on it is an ordinary open task: it can be edited, started, cancelled and completed again.
+- Its history stays: `completedAt` (when it was last completed) and `completionCount` are left as they are, and so is its completion log (see "Completion log"). Completing it again adds to the count and the log.
+- It moves `version` and `updatedAt` like any status move, and takes `If-Match` with the same rules (412 for a stale ETag, 409 when it loses a race without one).
+- **Subtasks.** Reopening a `Done` parent leaves its subtasks as they are. Reopening a `Done` (or `Cancelled`) subtask whose parent is `Done` is 409, because a `Done` task cannot take on open work: reopen the parent first. For the same reason a `parentId` can't point at a `Done` task.
+- **A repeating task** that is `Done` because its series ran out (`COUNT` used up or `UNTIL` passed) comes back as `ToDo` with its last dates and its rule as they were. The series has still run out, so completing it again simply finishes it once more (and counts it). To make it repeat again, change its `recurrence` after reopening it, e.g. raise its `COUNT` or move its `UNTIL`.
+
+If the task was ticked too early, reopen it. If the work was finished but led to new work, a new task that links back is clearer than reopening the old one:
 
 1. Task 1 "Fix the leak" is completed.
-2. The leak is still there. Create task 2 with `"linkedTaskId": 1`.
+2. While fixing it you saw the pipe needs replacing within a year. Create task 2 "Replace the pipe" with `"linkedTaskId": 1`.
 3. `GET /api/tasks?linkedTaskId=1` lists the follow-ups of task 1.
 
 The link lives on the new task and points back, so the `Done` task is never touched. A task that other tasks link to cannot be deleted until they are.
 
-Two things may still change on a `Done` task, because they organise it rather than alter the finished work: its groups (`PUT /api/tasks/{id}/groups`) and its web links (`PUT /api/tasks/{id}/links`). Both leave `updatedAt` alone, and only `version` moves on. Notes can also be added to a `Done` task (see "Notes"); they don't touch the task at all.
+Some things may change on a `Done` task without reopening it, because they organise it rather than alter the finished work: its groups (`PUT /api/tasks/{id}/groups`) and its web links (`PUT /api/tasks/{id}/links`). Both leave `updatedAt` alone, and only `version` moves on. Notes can also be added to a `Done` task (see "Notes"); they don't touch the task at all.
 
 ## Links
 
@@ -212,7 +226,7 @@ How tasks and groups fit together:
 - **Nesting counts.** A task in `TaskTracker` is also in `coding`. `GET /api/tasks?groupId=<coding>` returns tasks in `coding` or in any group below it, at any depth, and `total` counts the same tasks. `groupIds` on a task only lists where it was put, so list just the most specific group.
 - Several `groupId` values must all match: `groupId=1&groupId=2` returns tasks in both (each one counting its subgroups, and the subtasks of the tasks in them).
 - **Subtasks inherit their parent's groups.** A subtask is in every group its parent task is in, and in the groups above those, at any depth. It is found by those groups' `groupId` filters and counted in their `totalTaskCount`, just as a task in a subgroup is found by the groups above it. Nothing is stored for it: `groupIds` on the subtask still lists only the groups it was put in directly, and moving it to another parent, or changing the parent's groups, changes its membership at once.
-- **Done tasks can change groups.** A `Done` task cannot be edited (409), but which groups it is filed under is organisation, not the finished work, so `PUT /api/tasks/{id}/groups` works on any task and leaves `updatedAt` alone. The same goes for its links (see "Links").
+- **Done tasks can change groups.** A `Done` task cannot be edited until it is reopened (409), but which groups it is filed under is organisation, not the finished work, so `PUT /api/tasks/{id}/groups` works on any task and leaves `updatedAt` alone. The same goes for its links (see "Links").
 
 ## Notes
 
@@ -233,9 +247,37 @@ Content-Type: application/json
 { "body": "Sam prefers option B: cheaper and quicker to roll back.", "kind": "decision" }
 ```
 
-- Notes can be added to a task in **any** status, `Done` and `Cancelled` included: a `Done` task is final, but you can still record how it went.
+- Notes can be added to a task in **any** status, `Done` and `Cancelled` included: a `Done` task is locked against edits, but you can still record how it went.
 - Adding a note changes **nothing** about the task: its `version` (`ETag`) and `updatedAt` stay as they were, so an `If-Match` you hold stays valid, and `If-Match` is not used on notes. Notes live in their own table (`TaskNotes`), so the task row is never written.
 - A note's `id` is only valid under its own task: `GET /api/tasks/2/notes/{id of a note on task 1}` is a 404.
+
+## Completion log
+
+Every successful `complete` and `skip` adds one entry to the task's completion log, saved together with the change to the task (both or neither). One-off and repeating tasks alike, so a repeating task's log shows which occurrences were done and which were skipped.
+
+| Field | Notes |
+|---|---|
+| `id` | Assigned by the server |
+| `taskId` | The task the entry is for |
+| `completedAt` | When it was completed or skipped: the server's clock, the same reading as the task's `updatedAt` (and `completedAt`, for a completion) |
+| `skipped` | `true` for a skip, `false` for a completion |
+| `note` | The optional note sent with it, or `null` |
+| `dueDate`, `scheduledDate` | The task's dates at that moment, before it moved on: the occurrence that was done or skipped. `null` when it had none |
+
+`complete` and `skip` take an optional body for the note:
+
+```http
+POST /api/tasks/5/complete
+Content-Type: application/json
+
+{ "note": "Took longer than planned: the filter was clogged." }
+```
+
+- The body can be left out entirely (or be empty, or `{}`), and `complete` works exactly as it always has.
+- `note` is up to 4000 characters. Leading and trailing spaces are removed first, so they don't count; blank text is stored as `null`. A longer note is a 400 on `Note`, and nothing is saved.
+- `GET /api/tasks/{id}/completions` lists the entries newest first (ties by `id`), as `{ "items": [...], "total": n }`, with `limit` (1 to 500, default 100) and `offset`. 404 for an unknown task.
+- The log never changes the task by itself: the task's `version` and `updatedAt` move exactly as `complete` and `skip` move them, and reading the log changes nothing. Entries are not edited or deleted on their own; they go when their task is deleted, and reopening a `Done` task keeps them.
+- **Older tasks.** Tasks completed before V0.1.0 keep their `completionCount` and `completedAt`, but their log starts empty, since that history was never kept. So `completionCount` and the number of entries need not agree: don't work one out from the other. (Skips aren't counted in `completionCount` either.)
 
 ## Recurrence
 
@@ -255,7 +297,7 @@ Content-Type: application/json
 
 A rule can repeat as often as every minute (`FREQ=MINUTELY`, `FREQ=HOURLY;INTERVAL=4`), but not every second. A recurring task needs a `dueDate` or `scheduledDate` to count from.
 
-A recurring task is **reset in place**: completing it moves its dates to the next occurrence and puts it back to `ToDo`, instead of creating a new task. There is no per-occurrence history, only `completionCount` and the last `completedAt`.
+A recurring task is **reset in place**: completing it moves its dates to the next occurrence and puts it back to `ToDo`, instead of creating a new task. The task itself only keeps `completionCount` and the last `completedAt`; which occurrences were done or skipped, and when, is in its completion log (see "Completion log").
 
 `repeatFrom` decides what the next date is counted from:
 
@@ -266,10 +308,21 @@ Other details:
 
 - Rules of a day or longer compare whole days, so a late task jumps to the next day after today. Rules shorter than a day compare exact times: a late task jumps to the next slot after now. A task left alone for just under two years on an every-minute rule can no longer be caught up and returns 409. That cap, and a time limit per request, are configurable (see "Deployment / security").
 - The next date keeps the time of day, and `dueDate` and `scheduledDate` move together, so the gap between them stays the same.
-- `COUNT` is the number of occurrences left, including the current one. The stored rule is rewritten after each completion (`COUNT=3` becomes `COUNT=2`), and skipped occurrences use up the count too.
-- When the series runs out (`COUNT` used up or `UNTIL` passed), completing the task makes it `Done`.
+- `COUNT` is the number of occurrences left, including the current one. The stored rule is rewritten after each completion (`COUNT=3` becomes `COUNT=2`), and missed occurrences (jumped over by a late completion) and skipped ones use up the count too.
+- When the series runs out (`COUNT` used up or `UNTIL` passed), completing the task makes it `Done`. Reopening it then brings it back with its last dates and rule, so completing it again just finishes it (see "A Done task is locked until reopened").
 - Completing a recurring task also resets its subtasks, at any depth: `Done` and `InProgress` go back to `ToDo`, while `Cancelled` and `Backlog` stay as they are.
-- There is no undo for a recurring completion, because the old dates are gone.
+- There is no undo for a recurring completion: the task is not moved back. The completion log keeps the dates of the occurrence that was completed.
+
+### Skipping an occurrence
+
+`POST /api/tasks/{id}/skip` is for an occurrence you are not going to do (you were away, it wasn't needed this week). It moves the task on **as `complete` does**: back to `ToDo`, subtasks reset, and a `COUNT` goes down by one. The differences:
+
+- **Where the next date is counted from.** With `repeatFrom: Schedule`, exactly as `complete`. With `repeatFrom: Completion`, a skip before the occurrence is due counts from that occurrence, not from now, so the task always moves past the one you skipped (a daily task due tomorrow, skipped today, is next due the day after tomorrow). A skip after it was due counts from now, like a completion.
+- It is not counted: `completionCount` and `completedAt` stay as they are (`updatedAt` and `version` do move). The log entry has `"skipped": true`.
+- Open subtasks don't block it, since that occurrence isn't being done; they are reset for the next one as usual.
+- Only a repeating task can be skipped. A one-off task has no next occurrence, so it is 409 (complete or cancel it instead), as is a `Done` or `Cancelled` task.
+- **The last occurrence.** When the skip uses up the series (`COUNT` reaches its end or the next date is past `UNTIL`), the task becomes `Done`, as `complete` would make it. Its `completedAt` stays at its last real completion (or `null` if it never had one), and a `Done` task cannot have open work, so for this skip open subtasks do block it (409, naming them), as they block `complete`.
+- It takes `If-Match` and the same optional `{ "note": "..." }` body as `complete`, and races the same way (see "When two requests race").
 
 ## Concurrent changes
 
@@ -277,13 +330,13 @@ Two clients (or two clicks) can change the same thing at the same time. The API 
 
 ### Versions and ETags
 
-Every task and group has a `version`, e.g. `00000000000007D1`. It is an opaque token (a SQL Server `rowversion`) that changes on every write. The single-item responses (`GET`, `POST`, `PUT`, `PATCH`, `start`, `cancel`, `reopen`, `PUT .../groups`, `PUT .../links`, `complete`) also carry it as a strong `ETag` header, in quotes: `ETag: "00000000000007D1"`. List responses have no per-item headers, so use each item's `version` field.
+Every task and group has a `version`, e.g. `00000000000007D1`. It is an opaque token (a SQL Server `rowversion`) that changes on every write. The single-item responses (`GET`, `POST`, `PUT`, `PATCH`, `start`, `cancel`, `reopen`, `PUT .../groups`, `PUT .../links`, `complete`, `skip`) also carry it as a strong `ETag` header, in quotes: `ETag: "00000000000007D1"`. List responses have no per-item headers, so use each item's `version` field.
 
 A task's version also moves on when only its groups change (`PUT /api/tasks/{id}/groups`), since `groupIds` is part of the task. A group's version covers its own fields only, not `taskCount`.
 
 ### If-Match
 
-These accept an `If-Match` header: `PUT /api/tasks/{id}`, `PATCH /api/tasks/{id}`, `POST /api/tasks/{id}/start`, `cancel` and `reopen`, `PUT /api/tasks/{id}/groups`, `PUT /api/tasks/{id}/links`, `POST /api/tasks/{id}/complete`, `DELETE /api/tasks/{id}`, `PUT /api/groups/{id}` and `DELETE /api/groups/{id}`. Send back the ETag you read:
+These accept an `If-Match` header: `PUT /api/tasks/{id}`, `PATCH /api/tasks/{id}`, `POST /api/tasks/{id}/start`, `cancel` and `reopen`, `PUT /api/tasks/{id}/groups`, `PUT /api/tasks/{id}/links`, `POST /api/tasks/{id}/complete` and `skip`, `DELETE /api/tasks/{id}`, `PUT /api/groups/{id}` and `DELETE /api/groups/{id}`. Send back the ETag you read:
 
 ```http
 PUT /api/tasks/1
@@ -300,7 +353,7 @@ If the task or group has changed since, the answer is **412 Precondition Failed*
 
 - **Without If-Match**, a write that loses a race against another write to the same row (both read it, the other saved first) gets **409 Conflict** (title "Task was changed by another request") and saves nothing. It is a 409, not a 412, because the client asked for no precondition. Retrying is safe. Deleting something another request has just deleted is a 404.
 - **With If-Match**, the same race is a 412, as above.
-- **Completing twice at once** counts once. Of two simultaneous `complete` calls on a recurring task, one moves it to the next occurrence and bumps `completionCount`; the other gets 409 (or 412 with If-Match) and changes nothing, so the task never skips an extra occurrence. For a one-off task the second call gets 409, as a later one would (that one because the task is already Done).
+- **Completing twice at once** counts once. Of two simultaneous `complete` calls on a recurring task, one moves it to the next occurrence and bumps `completionCount`; the other gets 409 (or 412 with If-Match) and changes nothing, so the task never skips an extra occurrence and the completion log gets one entry. For a one-off task the second call gets 409, as a later one would (that one because the task is already Done). `skip` works the same way, also when it races a `complete`: only one of them moves the task on.
 - **Racing past a check.** Some checks look at other rows: a sibling group name being free, a parent existing, a task or group having no children. Two requests can both pass the check and then collide in the database (the unique index on group names, a foreign key, or a deadlock between the two writes). The one that loses gets exactly the answer the check would have given it a moment later: 409 "Group name already used", 409 "Task has subtasks" / "Group has tasks", or the 400 for a parent or group that no longer exists. Nothing is saved.
 
 ## Deployment / security
@@ -313,8 +366,8 @@ Out of the box the API is meant for one person on their own machine: open to any
 | `Cors:AllowedOrigins` | none (no cross-origin) | Browser origins allowed to call the API |
 | `AllowedHosts` | `localhost` (`*` in Development) | Host names the server answers to |
 | `RateLimiting:Enabled` | `false` | Per-client request limit |
-| `Recurrence:MaxOccurrencesScanned` | `1000000` | Most occurrences one `complete` may scan |
-| `Recurrence:ScanTimeBudgetMs` | `10000` | Longest one `complete` may spend scanning (`0` = no limit) |
+| `Recurrence:MaxOccurrencesScanned` | `1000000` | Most occurrences one `complete` or `skip` may scan |
+| `Recurrence:ScanTimeBudgetMs` | `10000` | Longest one `complete` or `skip` may spend scanning (`0` = no limit) |
 | `Time:ZoneId` | server's local zone | Time zone that decides what "today" is |
 
 Always put the API behind HTTPS, either terminated by a reverse proxy or by Kestrel. The code lives in [`TaskTracker.Api/Hardening`](TaskTracker.Api/Hardening); `Program.cs` only calls `AddApiHardening()` and `UseApiHardening()`.
@@ -361,7 +414,7 @@ A rejected request gets `429` as `application/problem+json` with a `Retry-After`
 
 ### Recurrence limits
 
-Finding the next date of a repeating task means stepping through its occurrences, which is cheap for normal rules but expensive for an every-minute rule left alone for a long time. Two limits keep one `complete` request from running away:
+Finding the next date of a repeating task means stepping through its occurrences, which is cheap for normal rules but expensive for an every-minute rule left alone for a long time. Two limits keep one `complete` (or `skip`) request from running away:
 
 - `Recurrence:MaxOccurrencesScanned` (default 1,000,000, enough for the documented every-minute task left for just under two years).
 - `Recurrence:ScanTimeBudgetMs` (default 10,000), and the scan also stops when the client disconnects.

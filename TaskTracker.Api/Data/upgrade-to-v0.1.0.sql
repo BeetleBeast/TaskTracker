@@ -46,3 +46,25 @@ BEGIN
     CREATE INDEX [IX_TaskNotes_TaskId_CreatedAt] ON [dbo].[TaskNotes] ([TaskId], [CreatedAt]);
 END
 GO
+
+-- The completion log (same definition as in schema.sql). It starts empty: tasks completed before the
+-- upgrade keep their CompletionCount and CompletedAt, but have no rows, since that history was never kept.
+IF OBJECT_ID(N'dbo.TaskCompletions', N'U') IS NULL
+BEGIN
+    CREATE TABLE [dbo].[TaskCompletions] (
+        [Id]            INT            IDENTITY(1, 1) NOT NULL,
+        [TaskId]        INT            NOT NULL,
+        [CompletedAt]   DATETIME2      NOT NULL,
+        [Skipped]       BIT            NOT NULL,   -- 1 when the occurrence was skipped, not done
+        [Note]          NVARCHAR(4000) NULL,
+        [DueDate]       DATETIME2      NULL,
+        [ScheduledDate] DATETIME2      NULL,
+
+        CONSTRAINT [PK_TaskCompletions] PRIMARY KEY ([Id]),
+        CONSTRAINT [FK_TaskCompletions_Tasks_TaskId] FOREIGN KEY ([TaskId])
+            REFERENCES [dbo].[Tasks] ([Id]) ON DELETE CASCADE
+    );
+
+    CREATE INDEX [IX_TaskCompletions_TaskId_CompletedAt] ON [dbo].[TaskCompletions] ([TaskId], [CompletedAt]);
+END
+GO

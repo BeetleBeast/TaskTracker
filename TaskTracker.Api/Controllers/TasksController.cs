@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using TaskTracker.Api.Dtos;
 using TaskTracker.Api.Model;
 using TaskTracker.Api.Repositories;
@@ -104,7 +105,7 @@ public partial class TasksController(ITaskRepository tasks, TaskWorkflow workflo
     // POST /api/tasks
     [HttpPost]
     [EndpointSummary("Create a task")]
-    [EndpointDescription("Creates a task and returns it, with its new id, in the response body, its URL in the Location header and its version in the ETag header. Only title is required. status can be ToDo (the default) or Backlog. To make a repeating task, fill in recurrence together with dueDate or scheduledDate. To make a subtask, set parentId. To follow up on an earlier task (e.g. one marked Done that didn't actually solve the problem), set linkedTaskId to its id. To file it under projects or areas, set groupIds to the ids of existing groups.")]
+    [EndpointDescription("Creates a task and returns it, with its new id, in the response body, its URL in the Location header and its version in the ETag header. Only title is required. status can be ToDo (the default) or Backlog. To make a repeating task, fill in recurrence together with dueDate or scheduledDate. To make a subtask, set parentId. To follow up on an earlier task (e.g. one marked Done that led to more work), set linkedTaskId to its id. To file it under projects or areas, set groupIds to the ids of existing groups.")]
     [ProducesResponseType<TaskResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
@@ -121,7 +122,7 @@ public partial class TasksController(ITaskRepository tasks, TaskWorkflow workflo
     // PUT /api/tasks/5 - replaces every editable field; to complete a task use /complete instead.
     [HttpPut("{id:int}")]
     [EndpointSummary("Update a task")]
-    [EndpointDescription("Replaces every editable field with what you send, so include all the fields you want to keep: anything left out is cleared. Status is required. You can't set Done here; use the complete endpoint. Id, completion count and the created/completed times can't be changed. A task that is already Done is final: it can't be edited or reopened (409). Create a new task with linkedTaskId pointing at it instead. (Which groups it is in and its links are the exception: change those with PUT /api/tasks/{id}/groups and PUT /api/tasks/{id}/links.) Like the other fields, groupIds replaces the task's groups, so leaving it out takes the task out of all of them. Send If-Match with the ETag you read to update only if nobody has changed the task since (412 otherwise); without it, an update that races another write to the same task gets 409 and nothing is saved. The new ETag comes back in the response header.")]
+    [EndpointDescription("Replaces every editable field with what you send, so include all the fields you want to keep: anything left out is cleared. Status is required. You can't set Done here; use the complete endpoint. Id, completion count and the created/completed times can't be changed. A task that is Done is locked until it is reopened (POST /api/tasks/{id}/reopen): updating it is a 409. (Which groups it is in and its links are the exception: change those with PUT /api/tasks/{id}/groups and PUT /api/tasks/{id}/links.) Like the other fields, groupIds replaces the task's groups, so leaving it out takes the task out of all of them. Send If-Match with the ETag you read to update only if nobody has changed the task since (412 otherwise); without it, an update that races another write to the same task gets 409 and nothing is saved. The new ETag comes back in the response header.")]
     [ProducesResponseType<TaskResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -192,23 +193,66 @@ public partial class TasksController(ITaskRepository tasks, TaskWorkflow workflo
         return Respond(result);
     }
 
-    // POST /api/tasks/5/complete
+    // POST /api/tasks/5/complete   (optional body: { "note": "..." })
     // A normal task becomes Done. A recurring task moves to its next occurrence and goes back
     // to ToDo, and its subtasks are reset so the checklist starts over.
     [HttpPost("{id:int}/complete")]
     [EndpointSummary("Complete a task")]
-    [EndpointDescription("A normal task becomes Done. A repeating task moves to its next occurrence (its due and scheduled dates advance) and goes back to ToDo, and its subtasks are reset to ToDo, except Cancelled and Backlog ones. If a repeating task has no occurrences left (COUNT used up or UNTIL passed) it becomes Done instead. Returns the updated task. Returns 409 if the task is already Done or Cancelled, or if it still has open subtasks: every subtask must be Done or Cancelled first. Two completions of the same task can never both count: if another request changes the task (or a subtask being reset) at the same moment, this one saves nothing and gets 409, or 412 if it sent If-Match. Send If-Match with the ETag you read to complete only the occurrence you saw (412 if the task has changed since).")]
+    [EndpointDescription("A normal task becomes Done. A repeating task moves to its next occurrence (its due and scheduled dates advance) and goes back to ToDo, and its subtasks are reset to ToDo, except Cancelled and Backlog ones. If a repeating task has no occurrences left (COUNT used up or UNTIL passed) it becomes Done instead. Every completion adds an entry to the task's completion log (GET /api/tasks/{id}/completions) with the occurrence's dates and the optional note from the body, { \"note\": \"...\" } (up to 4000 characters); the body can also be left out entirely. Returns the updated task. Returns 409 if the task is already Done or Cancelled, or if it still has open subtasks: every subtask must be Done or Cancelled first. Two completions of the same task can never both count: if another request changes the task (or a subtask being reset) at the same moment, this one saves nothing and gets 409, or 412 if it sent If-Match. Send If-Match with the ETag you read to complete only the occurrence you saw (412 if the task has changed since).")]
     [ProducesResponseType<TaskResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status412PreconditionFailed)]
     public async Task<ActionResult<TaskResponse>> Complete(
         int id,
+        [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] CompletionRequest? request,
         [FromHeader(Name = IfMatchHeader), Description(IfMatchDescription)] string? ifMatch,
         CancellationToken ct)
     {
-        var result = await workflow.CompleteAsync(id, ifMatch, ct);
+        var result = await workflow.CompleteAsync(id, ifMatch, request?.Note, ct);
         return Respond(result);
+    }
+
+    // POST /api/tasks/5/skip   (optional body: { "note": "..." })
+    // A recurring task moves on to its next occurrence without counting this one as done.
+    [HttpPost("{id:int}/skip")]
+    [EndpointSummary("Skip an occurrence of a repeating task")]
+    [EndpointDescription("Moves a repeating task on to its next occurrence exactly as complete does (its dates advance, it goes back to ToDo, its subtasks are reset), but without counting it: completionCount and completedAt stay as they are. The completion log gets an entry marked skipped, with the occurrence's dates and the optional note from the body, { \"note\": \"...\" } (up to 4000 characters); the body can also be left out entirely. Open subtasks don't block a skip. A skip uses up an occurrence of a COUNT rule as a completion does; if it was the last occurrence (COUNT used up or UNTIL passed) the task becomes Done, as complete would make it, and then open subtasks do block it (409), because a Done task can't have open work. Returns the updated task. Returns 409 for a one-off task (it has no occurrences to skip: complete or cancel it), and for one that is Done or Cancelled. Send If-Match with the ETag you read to skip only the occurrence you saw (412 if the task has changed since); without it, a skip that races another write to the same task gets 409 and nothing is saved.")]
+    [ProducesResponseType<TaskResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status412PreconditionFailed)]
+    public async Task<ActionResult<TaskResponse>> Skip(
+        int id,
+        [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] CompletionRequest? request,
+        [FromHeader(Name = IfMatchHeader), Description(IfMatchDescription)] string? ifMatch,
+        CancellationToken ct)
+    {
+        var result = await workflow.SkipAsync(id, ifMatch, request?.Note, ct);
+        return Respond(result);
+    }
+
+    // GET /api/tasks/5/completions?limit=100&offset=0
+    [HttpGet("{id:int}/completions")]
+    [EndpointSummary("List a task's completion log")]
+    [EndpointDescription("Returns one page of the task's completion log, newest first, plus the total number of entries. Every complete and skip adds one entry, with when it happened, whether it was a skip, the optional note, and the task's dueDate and scheduledDate at that moment (for a repeating task, the occurrence it was for). Reopening a Done task keeps its entries. A task completed before the log existed may have a completionCount but no entries, so don't work one out from the other. Returns 404 for an unknown task.")]
+    [ProducesResponseType<CompletionListResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<CompletionListResponse>> GetCompletions(
+        int id,
+        [FromQuery, Range(1, 500), Description("How many entries to return at most (1 to 500). Default 100.")]
+        int limit = 100,
+        [FromQuery, Range(0, int.MaxValue), Description("How many entries to skip before returning results. Use with limit to page through a long log. Default 0.")]
+        int offset = 0,
+        CancellationToken ct = default)
+    {
+        if (!await tasks.ExistsAsync(id, ct)) return NotFound();
+
+        var page = await tasks.ListCompletionsAsync(id, limit, offset, ct);
+        return new CompletionListResponse(page.Items.Select(c => c.ToResponse()).ToList(), page.Total);
     }
 
     private DateTime Now => time.GetLocalNow().DateTime;

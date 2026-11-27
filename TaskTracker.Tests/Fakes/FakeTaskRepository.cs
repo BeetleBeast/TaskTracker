@@ -5,7 +5,7 @@ namespace TaskTracker.Tests.Fakes;
 
 /// <summary>
 /// In-memory <see cref="ITaskRepository"/> for unit tests. Tasks are kept by reference, so a
-/// "tracked" task is simply the stored object. Add and Remove are staged until
+/// "tracked" task is simply the stored object. Add, Remove and AddCompletion are staged until
 /// <see cref="SaveChangesAsync"/>, like the real one, and <see cref="Saves"/> counts the saves.
 /// </summary>
 public sealed class FakeTaskRepository : ITaskRepository
@@ -13,7 +13,10 @@ public sealed class FakeTaskRepository : ITaskRepository
     private readonly Dictionary<int, TaskItem> stored = [];
     private readonly List<TaskItem> added = [];
     private readonly List<TaskItem> removed = [];
+    private readonly List<TaskCompletion> completions = [];
+    private readonly List<TaskCompletion> addedCompletions = [];
     private int nextId = 1;
+    private int nextCompletionId = 1;
 
     /// <summary>Ids of the groups that exist, for <see cref="GetExistingGroupIdsAsync"/>.</summary>
     public HashSet<int> GroupIds { get; } = [];
@@ -21,6 +24,9 @@ public sealed class FakeTaskRepository : ITaskRepository
     public int Saves { get; private set; }
 
     public IReadOnlyCollection<TaskItem> All => stored.Values;
+
+    /// <summary>The saved completion log entries, in the order they were saved.</summary>
+    public IReadOnlyList<TaskCompletion> Completions => completions;
 
     /// <summary>Stores a task straight away, giving it an id if it has none.</summary>
     public TaskItem Seed(TaskItem task)
@@ -75,6 +81,14 @@ public sealed class FakeTaskRepository : ITaskRepository
 
     public void Remove(TaskItem task) => removed.Add(task);
 
+    public void AddCompletion(TaskCompletion completion) => addedCompletions.Add(completion);
+
+    public Task<CompletionPage> ListCompletionsAsync(int taskId, int limit, int offset, CancellationToken ct = default)
+    {
+        var mine = completions.Where(c => c.TaskId == taskId).OrderByDescending(c => c.CompletedAt).ThenByDescending(c => c.Id).ToList();
+        return Task.FromResult(new CompletionPage(mine.Skip(offset).Take(limit).ToList(), mine.Count));
+    }
+
     public void MarkChanged(TaskItem task)
     {
     }
@@ -83,8 +97,14 @@ public sealed class FakeTaskRepository : ITaskRepository
     {
         foreach (var task in added) Seed(task);
         foreach (var task in removed) stored.Remove(task.Id);
+        foreach (var completion in addedCompletions)
+        {
+            completion.Id = nextCompletionId++;
+            completions.Add(completion);
+        }
         added.Clear();
         removed.Clear();
+        addedCompletions.Clear();
         Saves++;
         return Task.CompletedTask;
     }

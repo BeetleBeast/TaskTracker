@@ -11,6 +11,7 @@ namespace TaskTracker.Api.Data
         public DbSet<Group> Groups => Set<Group>();
         public DbSet<TaskGroup> TaskGroups => Set<TaskGroup>();
         public DbSet<TaskNote> Notes => Set<TaskNote>();
+        public DbSet<TaskCompletion> Completions => Set<TaskCompletion>();
 
         // Links are stored in the row as a JSON array of { url, label, thumbnailUrl }. The
         // comparer looks at the serialized form so EF notices an edited list.
@@ -160,6 +161,27 @@ namespace TaskTracker.Api.Data
 
                 // Notes are listed per task, oldest first: this index is that filter and sort.
                 note.HasIndex(n => new { n.TaskId, n.CreatedAt });
+            });
+
+            // The completion log: one row per complete or skip. Like notes, no navigation from the
+            // task, so a row is written in the same save as the task change but never by itself
+            // writes the task row. The rows go when the task goes.
+            modelBuilder.Entity<TaskCompletion>(completion =>
+            {
+                completion.ToTable("TaskCompletions");
+
+                completion.HasKey(c => c.Id);
+                completion.Property(c => c.Id).ValueGeneratedOnAdd();
+
+                completion.Property(c => c.Note).HasMaxLength(TaskCompletion.MaxNoteLength);
+
+                completion.HasOne<TaskItem>()
+                    .WithMany()
+                    .HasForeignKey(c => c.TaskId)
+                    .OnDelete(DeleteBehavior.Cascade);
+
+                // Listed per task, newest first: this index is that filter and sort.
+                completion.HasIndex(c => new { c.TaskId, c.CompletedAt });
             });
         }
     }
