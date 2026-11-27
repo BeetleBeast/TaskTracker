@@ -71,9 +71,6 @@ Enums are sent and returned by name (`"InProgress"`), never as numbers. Dates ar
 | `POST /api/tasks/{id}/start` | `Backlog` or `ToDo` → `InProgress` (see "Status moves") Optional `If-Match`. |
 | `POST /api/tasks/{id}/cancel` | `Backlog`, `ToDo` or `InProgress` → `Cancelled` Optional `If-Match`. |
 | `POST /api/tasks/{id}/reopen` | `Cancelled` or `Backlog` → `ToDo` Optional `If-Match`. |
-| `POST /api/tasks/{id}/start` | `Backlog`, `ToDo` | `InProgress` | returned unchanged | 409 (a `Cancelled` task must be reopened first) Optional `If-Match`. |
-| `POST /api/tasks/{id}/cancel` | `Backlog`, `ToDo`, `InProgress` | `Cancelled` | returned unchanged | 409 Optional `If-Match`. |
-| `POST /api/tasks/{id}/reopen` | `Cancelled`, `Backlog` | `ToDo` | returned unchanged | 409 (an `InProgress` task is not closed) Optional `If-Match`. |
 | `DELETE /api/tasks/{id}` | 204, or 409 while the task has subtasks or other tasks link to it. Its group memberships go with it. Optional `If-Match`. |
 | `PUT /api/tasks/{id}/groups` | Replace which groups the task is in, **Done tasks included**. Body `{ "groupIds": [1, 2] }`; an empty list clears them. Nothing else changes, not even `updatedAt` (only `version` moves on). 404 for an unknown task, 400 for an unknown group. Optional `If-Match`. |
 | `POST /api/tasks/{id}/complete` | Complete the task (see below), or 409 if it is already `Done` or `Cancelled`, or still has open subtasks. Optional `If-Match`. |
