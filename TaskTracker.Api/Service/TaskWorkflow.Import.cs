@@ -56,16 +56,9 @@ public partial class TaskWorkflow
             create.MilestoneId = node.MilestoneId;
             create.BlockedBy = node.Blockers.Select(b => b.TempId).ToList();
 
-            var task = node.Task = StageNew(create, node.TempId, now);
+            node.Task = StageNewAt(create, node.TempId, node.Parent is null ? nextTopRank : Ranks.At(node.Place), now);
             if (node.Parent is null)
-            {
-                task.Rank = nextTopRank;
                 nextTopRank = Ranks.Last(nextTopRank);
-            }
-            else
-            {
-                task.Rank = Ranks.At(node.Place);
-            }
 
             foreach (var note in node.Source.Notes ?? [])
             {

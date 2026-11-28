@@ -78,6 +78,7 @@ Enums are sent and returned by name (`"InProgress"`), never as numbers. Dates ar
 | `GET /api/tasks/{id}` | One task (with an `ETag` header), or 404 |
 | `POST /api/tasks` | Create (201 with `Location` and `ETag` headers). A new task can start in any status, `ToDo` by default; `Done` records finished work, with its own `completedAt` and `createdAt` (see "Creating a Done task"). |
 | `POST /api/tasks/import` | Create a whole tree of tasks, **all or nothing** (see "Import"): groups and milestones by name, notes, nested subtasks, dependencies by key. 201 with `{ "items": [...], "keys": {...}, "tasksCreated": n, "groupsCreated": n, "milestonesCreated": n }`; one 400 listing every problem by its path in the body. No `If-Match`. |
+| `POST /api/tasks/{id}/copy` | Copy a task and its whole tree of subtasks as new tasks, **all or nothing**, with the dates moved to a new anchor (see "Templates (copying a task tree)"). Body (all optional): `{ "title": "...", "parentId": 3, "milestoneId": 4, "anchorDate": "...", "groupIds": [1], "includeSubtasks": true }`. 201 with the root's `Location` and `ETag` and `{ "root": {...}, "items": [...], "tasksCopied": n }`; 404 for an unknown task. No `If-Match`. |
 | `PUT /api/tasks/{id}` | Replace every editable field. Anything left out is cleared. Cannot set `Done`, and a task that is `Done` cannot be updated until it is reopened (409). Optional `If-Match`. |
 | `PATCH /api/tasks/{id}` | Change only the fields you send (a JSON merge patch, see "Changing part of a task"). Same rules as `PUT`. Optional `If-Match`. |
 | `POST /api/tasks/{id}/start` | `Backlog`, `ToDo`, `Waiting` or `InReview` → `InProgress` (see "Status moves"); 409 while an open task blocks it (see "Dependencies"). Optional `If-Match`. |
@@ -378,6 +379,52 @@ There is no `Location` or `ETag` header (it is not one resource): use each item'
 
 **Saving and cost.** Every task is checked and staged in memory, like a bulk complete, and everything is saved in one save, with a fixed number of reads whatever the size: one for the groups (when any group or milestone is named), one for the milestones (when any milestone is named), one for the last top-level rank, and two for the response. The save itself is sent in batches of statements, so a larger import takes a few more commands, never one per task. No `If-Match`: nothing that exists is changed. If another request creates or deletes a group or milestone the import uses at the moment it saves, the save fails and nothing is saved: the names are looked up again and the answer is the 400 they give now, or, when they are all fine now (say the other request created the same missing group), 409 "Conflicting change": retry it.
 
+## Templates (copying a task tree)
+
+A template is **any ordinary task tree**: an event checklist, a release checklist reused for every release. There is no template flag; keep them in a group named e.g. `Templates` if you want to find them. `POST /api/tasks/{id}/copy` copies the task and, by default, its whole tree of subtasks as new tasks, **all or nothing** (one save), with the dates moved to a new anchor, such as the next release.
+
+```http
+POST /api/tasks/12/copy
+Content-Type: application/json
+
+{ "title": "Release v0.4 checklist", "milestoneId": 4, "groupIds": [1] }
+```
+
+All fields are optional, and the body can be left out altogether (a plain copy, last in the top-level list):
+
+| Field | Notes |
+|---|---|
+| `title` | The title of the copy of the task itself (the subtasks keep theirs). Up to 200 characters, not blank |
+| `parentId` | Puts the copy last under this task, which must be a valid parent for an open task, by the same rules as a create (a `Done` task, or one under a `Done` task, is a 400 on `ParentId`; so is an unknown id). Without it, the copy goes last in the top-level list. It may be one of the template's own subtasks |
+| `milestoneId` | Aims **every** copied task at this milestone; it must exist (400 otherwise), a `Reached` one is allowed. Without it, each copy keeps the milestone of its template task. Also the new anchor of the dates, unless `anchorDate` is given |
+| `anchorDate` | The date the dates move to (a wall-clock time like `dueDate`), see below. Takes precedence over the target date of `milestoneId` |
+| `groupIds` | Replaces the groups the copy of the task itself is directly in (up to 20; `[]` puts it in none). Left out, it keeps them. Subtasks inherit groups as any subtask does, and keep the groups they are directly in |
+| `includeSubtasks` | `true` (the default), or `false` to copy the task alone |
+
+**Dates.** The template's *anchor* is the target date of its root task's milestone, if the root has a milestone with a target date; otherwise the root's `dueDate`, then its `scheduledDate`. The new anchor is `anchorDate`, else the target date of `milestoneId`. Every `dueDate` and `scheduledDate` in the tree moves by `new anchor - old anchor`, time of day included, so the gaps between them are kept ("2 weeks before the release" stays that). The date the anchor was taken from lands exactly on the new anchor: the root's own `dueDate` (or `scheduledDate`) when that was the anchor. When the anchor was the root's milestone target date, it is that target that lands on the new anchor, and the root's own `dueDate` keeps its distance from it (2 days before the release stays 2 days before the new one). With no new anchor (neither `anchorDate` nor `milestoneId`) the dates are copied as they are.
+
+- A new anchor for a template that has dates but no anchor (its root has no milestone target, no `dueDate` and no `scheduledDate`) is a 400 on `AnchorDate` (or `MilestoneId`, when the milestone was the anchor). Give the root a date, or copy without an anchor.
+- A `milestoneId` whose milestone has no target date, with no `anchorDate`, is a 400 on `MilestoneId` too, when the template has dates to move. With `anchorDate` it only says where the tasks are aimed.
+- A template **without any date** has nothing to move, so it needs no anchor: it can be copied into any milestone, with or without a target date.
+- A move that would put a date, or the `UNTIL` of a recurrence rule (below), outside the dates the API can store is a 400 on `AnchorDate`, reported once ("Moving the dates by 10000 days would take some of them, or the UNTIL of a recurrence, out of range."), not once per date.
+- `followUpDate` belongs to a `Waiting` task, and a copy is never `Waiting`, so no follow-up date is carried.
+
+**`UNTIL` moves with the dates.** When the dates move, the `UNTIL` in a task's recurrence rule moves by the same amount, so a series ends the same distance after its dates as it did (a copy due in 2027 does not end in 2026, which would finish it at its first completion). It keeps its format: `UNTIL=20261231T180000` and `UNTIL=20261231T180000Z` move by exactly the delta; a date-only `UNTIL=20261231` lasts to the end of that day, so the end of the day moves by the delta and the new `UNTIL` is the day that lands on. That is the delta itself when it is a whole number of days, and otherwise rounds so the date is never *before* the moved dates (the template's last occurrence, and the copy's matching one, stay in the series): for due `2026-12-01 18:00` and `UNTIL=20261201`, moved to `2027-01-01 09:00` (30 days 15 hours), the new `UNTIL` is `20270101`. `COUNT` is a number of occurrences, not a date, and is left as stored. With no new anchor the dates, and the `UNTIL`, are copied as they are. An `UNTIL` that would move out of range is the 400 above.
+
+**What is copied, per task:** title, description, priority, tags, links, the groups it is directly in, `recurrence` and `repeatFrom`, its place among its siblings (the same order), and the moved dates, plus `blockedBy` (see below). Recurring tasks are copied as open recurring tasks with their rule as stored (only its `UNTIL` moves, see above), so a template whose series has run out (`COUNT` used up) has a copy whose series has run out too.
+
+**Not copied:** notes, the completion log, `completionCount`, `createdAt` and `completedAt` (the copies are created now, `updatedAt` too), the wait (`waitingOn`, `followUpDate`) and `linkedTaskId`. `linkedTaskId` says "this task follows up on that earlier one"; the copy is a new, independent piece of work that follows up on nothing, and keeping the link would also stop the earlier task from being deleted for no reason the copy's owner chose.
+
+**Status of the copies.** `Backlog` stays `Backlog`. Every other status becomes `ToDo`: `Done`, `InProgress`, `Waiting` and `InReview` mean "a step done or begun in the template", and a copy is work still to do. A `Cancelled` **subtask is a dropped step: it is not copied, and neither is anything under it**. (The task you copy is always copied, whatever its status, so copying a `Cancelled` task gives a `ToDo` one.) A template that is `Done` may therefore be copied into open work.
+
+**Dependencies.** A `blockedBy` link between two copied tasks is remapped: the copy is blocked by the copy of its blocker. A link to a task that is **not copied but is below the copied root**, at any depth, is **left out**: a dropped `Cancelled` step or anything under it (such as a `ToDo` subtask of a dropped step), or, with `includeSubtasks: false`, any subtask of the template. A template is kept open for reuse, so the copy would be blocked by those template tasks for good. (The root being blocked by its own subtask is the usual case: a "Release" blocked by its subtask "QA" is, without its subtasks, simply not blocked.) A link to a task outside the root's subtree (another task) is kept as it is, so the copy is blocked by that same task. Not covered: a blocker that is a *sibling* of the root outside the copied sub-checklist (the root is a subtask itself, and is blocked by a sibling of its own, or by a task under a sibling) is outside the subtree, so it is kept like any other outside task; when copying a part of a bigger tree, check what those siblings block.
+
+**Limits.** At most 1000 tasks in the copy, counting the root and subtasks at every level and not counting the dropped ones (a 400 on `IncludeSubtasks`, with nothing created). A copy goes through the same checks as a create (title, dates, recurrence), so the problems of a stored task that no longer passes them are reported as `tasks[<id in the template>].<field>`, the root's too (`tasks[12].title`), never by the bare member name, which is for the problems of the request body (`Title`, `AnchorDate`...). A problem with no member of its own is reported as plain `tasks[<id>]`.
+
+**Response.** `201` with the `Location` and `ETag` headers of the new root, and the body `{ "root": {...}, "items": [...], "tasksCopied": 5 }`: `root` is the copy of the task itself, `items` every copy as it is now (with `blockedBy`, `blocked` and `blocking` filled in), flat, the root first and then its subtasks depth first (a task, then its own subtasks, in order), `tasksCopied` the length of `items`. Build the tree from `parentId`. 404 for an unknown task. Any 400 saves nothing.
+
+**Saving, cost and races.** The template is only read, never changed (its `version` stays), and there is no `If-Match`. It is read once: a query per level of subtasks, and a fixed number (the root, its groups and blockers, the milestones, the last rank, and two for the response) however many tasks, plus, only when a copied task is blocked by a task that is not copied, one query per level of its ancestors (ids only) to tell whether that task is below the root, then one save in batches of statements, so a bigger tree takes a few more commands, never one per task. If the template changes while the copy is made (a subtask added, a date edited), the copy is whatever was read; nothing is half-copied. If a group, milestone or parent the copy points at is deleted at the moment it saves, the save fails and nothing is saved: the checks are made again, so the answer is the 400 they give now, or, when they are all fine, 409 "Conflicting change": retry it.
+
 ## Links
 
 Tasks and groups can carry web links (a ticket, a document, a repository): `links` is a list of `{ "url", "label", "thumbnailUrl" }`, at most 20, kept in order. They are stored in the row as a JSON array, the way `tags` are, and replaced as a whole list:
@@ -635,7 +682,7 @@ A task's version also moves on when only its groups, milestone, blockers, create
 
 ### If-Match
 
-`POST /api/tasks/bulk/complete` and `POST /api/tasks/import` take no `If-Match`: neither is one resource (see "Bulk operations" and "Import"). These accept an `If-Match` header: `PUT /api/tasks/{id}`, `PATCH /api/tasks/{id}`, `POST /api/tasks/{id}/start`, `wait`, `review`, `cancel` and `reopen`, `PUT /api/tasks/{id}/groups`, `PUT /api/tasks/{id}/links`, `PUT /api/tasks/{id}/milestone`, `PUT /api/tasks/{id}/blocked-by`, `PUT /api/tasks/{id}/history`, `POST /api/tasks/{id}/move`, `POST /api/tasks/{id}/complete` and `skip`, `DELETE /api/tasks/{id}`, `PUT /api/groups/{id}`, `DELETE /api/groups/{id}`, `PUT /api/milestones/{id}`, `POST /api/milestones/{id}/reach` and `DELETE /api/milestones/{id}`. Send back the ETag you read:
+`POST /api/tasks/bulk/complete`, `POST /api/tasks/import` and `POST /api/tasks/{id}/copy` take no `If-Match`: none is one resource (see "Bulk operations", "Import" and "Templates (copying a task tree)"). These accept an `If-Match` header: `PUT /api/tasks/{id}`, `PATCH /api/tasks/{id}`, `POST /api/tasks/{id}/start`, `wait`, `review`, `cancel` and `reopen`, `PUT /api/tasks/{id}/groups`, `PUT /api/tasks/{id}/links`, `PUT /api/tasks/{id}/milestone`, `PUT /api/tasks/{id}/blocked-by`, `PUT /api/tasks/{id}/history`, `POST /api/tasks/{id}/move`, `POST /api/tasks/{id}/complete` and `skip`, `DELETE /api/tasks/{id}`, `PUT /api/groups/{id}`, `DELETE /api/groups/{id}`, `PUT /api/milestones/{id}`, `POST /api/milestones/{id}/reach` and `DELETE /api/milestones/{id}`. Send back the ETag you read:
 
 ```http
 PUT /api/tasks/1

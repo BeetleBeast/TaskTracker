@@ -167,6 +167,37 @@ Content-Type: application/json
   ]
 }
 
+### Copy a task tree (a template: any ordinary task, with its subtasks) as new tasks, with the dates moved to a new anchor. The template's anchor is its
+### milestone's targetDate, or else its dueDate, or else its scheduledDate; the new anchor is anchorDate, or else the targetDate of milestoneId. Every
+### dueDate and scheduledDate moves by the difference, so "2 weeks before the release" stays that. All fields are optional (no body copies the tree as it is).
+### Backlog stays Backlog, every other status becomes ToDo; Cancelled subtasks are not copied. 201 with { root, items, tasksCopied } and the root's Location and ETag
+POST {{TaskTracker.Api_HostAddress}}/api/tasks/12/copy
+Content-Type: application/json
+
+{
+  "title": "Release v0.4 checklist",
+  "milestoneId": 4,
+  "groupIds": [1],
+  "includeSubtasks": true
+}
+
+### Copy a task tree as the last subtask of another task, with the dates moved to a day you pick (anchorDate wins over the milestone's targetDate)
+POST {{TaskTracker.Api_HostAddress}}/api/tasks/12/copy
+Content-Type: application/json
+
+{
+  "parentId": 30,
+  "anchorDate": "2027-03-10T00:00:00"
+}
+
+### Copy just the task itself, dates as they are
+POST {{TaskTracker.Api_HostAddress}}/api/tasks/12/copy
+Content-Type: application/json
+
+{
+  "includeSubtasks": false
+}
+
 ### Create a task that is in two groups at once (use real group ids)
 POST {{TaskTracker.Api_HostAddress}}/api/tasks
 Content-Type: application/json

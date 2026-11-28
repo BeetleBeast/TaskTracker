@@ -72,6 +72,16 @@ namespace TaskTracker.Api.Repositories
     public sealed record MilestoneName(int Id, int? GroupId, string Name);
 
     /// <summary>
+    /// A task and its subtasks as read for copying (see <see cref="ITaskRepository.GetTreeToCopyAsync"/>): untracked,
+    /// the root first and every task after the task it is under, each with its group memberships and blocked-by rows
+    /// loaded. <see cref="TooMany"/> means the tree is bigger than the limit asked for, and then <see cref="Tasks"/> is empty.
+    /// <see cref="DroppedBlockers"/> are the ids of the blockers of the copied tasks that are below the root, at any depth,
+    /// without being copied (a dropped Cancelled subtree, or every subtask when the subtasks are not copied): a copy must
+    /// not keep them as blockers, since they stay open in the template.
+    /// </summary>
+    public sealed record TaskTree(List<TaskItem> Tasks, bool TooMany, HashSet<int> DroppedBlockers);
+
+    /// <summary>
     /// Storage for <see cref="TaskItem"/>s. Add and Remove only stage a change; nothing is
     /// written until <see cref="SaveChangesAsync"/>, so several changes can be saved together.
     /// <para>
@@ -111,6 +121,17 @@ namespace TaskTracker.Api.Repositories
 
         /// <summary>Tracked direct children of any of the given tasks.</summary>
         Task<List<TaskItem>> GetChildrenForUpdateAsync(IReadOnlyCollection<int> parentIds, CancellationToken ct = default);
+
+        /// <summary>
+        /// The task with this id and, when <paramref name="includeSubtasks"/>, its subtasks at every depth, for copying them:
+        /// untracked, with group memberships and blocked-by rows loaded. Cancelled subtasks are left out with everything
+        /// below them (a dropped step is not copied); the root is read whatever its status. Walks the tree a level at a time,
+        /// so the queries are one per level plus a fixed number for the rest, never one per task, and stops reading as soon as
+        /// the tree has more than <paramref name="maxTasks"/> tasks (<see cref="TaskTree.TooMany"/>). Also finds which blockers of the
+        /// copied tasks are below the root without being copied (<see cref="TaskTree.DroppedBlockers"/>): their parent chains are
+        /// followed up a step at a time, ids only, one query per step however many there are. Null when the task does not exist.
+        /// </summary>
+        Task<TaskTree?> GetTreeToCopyAsync(int rootId, bool includeSubtasks, int maxTasks, CancellationToken ct = default);
 
         /// <summary>The parent and status of a task, or null when the task does not exist.</summary>
         Task<ParentLink?> GetParentLinkAsync(int id, CancellationToken ct = default);
@@ -156,6 +177,9 @@ namespace TaskTracker.Api.Repositories
 
         /// <summary>Whether a milestone with this id exists.</summary>
         Task<bool> MilestoneExistsAsync(int id, CancellationToken ct = default);
+
+        /// <summary>The target date (null when it has none) of each of the given milestones that exists, in one query. A milestone that does not exist has no entry.</summary>
+        Task<Dictionary<int, DateTime?>> GetMilestoneTargetDatesAsync(IReadOnlyCollection<int> ids, CancellationToken ct = default);
 
         /// <summary>Which of the given group ids exist.</summary>
         Task<List<int>> GetExistingGroupIdsAsync(IReadOnlyCollection<int> groupIds, CancellationToken ct = default);

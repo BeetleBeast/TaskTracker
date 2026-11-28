@@ -162,16 +162,37 @@ public partial class TasksController(ITaskRepository tasks, TaskWorkflow workflo
         var result = await workflow.ImportAsync(request, ct);
         if (result.Problem is { } problem) return this.ToActionResult(problem);
 
-        // What the new tasks are blocked by and block, for all of them together: the same cost for one task or a thousand.
         var outcome = result.Value!;
-        var dependencies = await tasks.GetDependencyViewsAsync(outcome.Tasks.Select(t => t.Id).ToList(), ct);
         var body = new ImportResponse(
-            outcome.Tasks.Select(t => t.ToResponse(dependencies.GetValueOrDefault(t.Id))).ToList(),
+            await ToResponsesAsync(outcome.Tasks, ct),
             outcome.Keys.ToDictionary(k => k.Key, k => k.Value.Id),
             outcome.Tasks.Count,
             outcome.GroupsCreated,
             outcome.MilestonesCreated);
         return StatusCode(StatusCodes.Status201Created, body);
+    }
+
+    // POST /api/tasks/5/copy   { "title": "...", "parentId": 3, "milestoneId": 4, "anchorDate": "2026-12-01T00:00:00", "groupIds": [1], "includeSubtasks": true }
+    // Copies a task and its subtasks (a template) as new tasks, with the dates moved to a new anchor.
+    [HttpPost("{id:int}/copy")]
+    [EndpointSummary("Copy a task tree (a template)")]
+    [EndpointDescription("Copies the task and, by default, its whole tree of subtasks as new tasks, in one save: all of them or none. Any ordinary task tree is a template (an event checklist, a release checklist reused for every release); keep them in a group named e.g. Templates. Every field of the body is optional, and the body can be left out. Without parentId the copy goes last in the top-level list; with it, last under that parent, which must be a valid parent for an open task (a 400 otherwise, e.g. a Done task). title replaces the title of the copy of the task itself; groupIds replaces the groups it is directly in. Dates: the template's anchor is the milestone targetDate of the task, or else its dueDate, or else its scheduledDate. The new anchor is anchorDate, or else the targetDate of milestoneId. Every dueDate and scheduledDate in the copy is moved by the difference, so the gaps between them are kept (2 weeks before the release stays 2 weeks before the release). The UNTIL of a recurrence rule moves by the same amount, in its own format (a date-only UNTIL moves to the day the end of its day lands on); COUNT is left alone. A move that takes a date or an UNTIL out of range is a 400 on AnchorDate. With no new anchor the dates are copied as they are. A new anchor for a template with dates but no anchor, and a milestone without a targetDate used as the anchor, are a 400. Copied per task: title, description, priority, tags, links, the groups it is directly in, recurrence and repeatFrom, the order among its siblings, the dates, and its blockedBy (links between copied tasks point at the copies; links to tasks below the root that are not copied, such as a dropped Cancelled step or the subtasks when includeSubtasks is false, are left out, or the copy would be blocked by the template for good; links to other tasks are kept). Status: Backlog stays Backlog, everything else becomes ToDo (Done, InProgress, Waiting and InReview too), with no wait. A Cancelled subtask is a dropped step and is not copied, with its subtasks; the task itself is copied whatever its status. milestoneId, when given, is set on every copy (it must exist: a Reached one is allowed); otherwise each copy keeps the milestone of its template task. Not copied: notes, the completion log, completionCount, createdAt and completedAt (the copies are created now), linkedTaskId. At most 1000 tasks (a 400 otherwise); includeSubtasks: false copies the task alone. Returns 201 with the root's Location and ETag headers and { root, items, tasksCopied }: items are all the copies, the root first, then its subtasks depth first. The template is only read: if it changes while the copy is made, the copy is what was read. There is no If-Match. 404 for an unknown task.")]
+    [ProducesResponseType<CopyTaskResponse>(StatusCodes.Status201Created)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<CopyTaskResponse>> Copy(
+        int id,
+        [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] CopyTaskRequest? request,
+        CancellationToken ct)
+    {
+        var result = await workflow.CopyAsync(id, request ?? new CopyTaskRequest(), ct);
+        if (result.Problem is { } problem) return this.ToActionResult(problem);
+
+        var copies = result.Value!;
+        var items = await ToResponsesAsync(copies, ct);
+        SetETag(copies[0].RowVersion);
+        return CreatedAtAction(nameof(GetById), new { id = copies[0].Id }, new CopyTaskResponse(items[0], items, items.Count));
     }
 
     // DELETE /api/tasks/5 - refuses while the task still has subtasks or other tasks link to it.
@@ -396,14 +417,19 @@ public partial class TasksController(ITaskRepository tasks, TaskWorkflow workflo
     }
 
     // The tasks of a bulk change as responses, in the order the workflow returned them, or the problem as an HTTP answer.
-    // What they are blocked by and block is read for all of them together, so it costs the same for one task or a hundred.
     private async Task<ActionResult<BulkTasksResponse>> RespondManyAsync(ServiceResult<IReadOnlyList<TaskItem>> result, CancellationToken ct)
     {
         if (result.Problem is { } problem) return this.ToActionResult(problem);
 
-        var items = result.Value!;
+        return new BulkTasksResponse(await ToResponsesAsync(result.Value!, ct));
+    }
+
+    // Tasks as responses, in the order given. What they are blocked by and block is read for all of them together, so it
+    // costs the same for one task or a thousand.
+    private async Task<List<TaskResponse>> ToResponsesAsync(IReadOnlyCollection<TaskItem> items, CancellationToken ct)
+    {
         var dependencies = await tasks.GetDependencyViewsAsync(items.Select(t => t.Id).ToList(), ct);
-        return new BulkTasksResponse(items.Select(t => t.ToResponse(dependencies.GetValueOrDefault(t.Id))).ToList());
+        return items.Select(t => t.ToResponse(dependencies.GetValueOrDefault(t.Id))).ToList();
     }
 
     // What one task is blocked by and blocks, read after any change, so blocked reflects the blockers as they are now.

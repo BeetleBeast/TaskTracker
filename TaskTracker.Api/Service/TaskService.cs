@@ -1,4 +1,5 @@
 ﻿using System.Diagnostics;
+using System.Globalization;
 using System.Text.RegularExpressions;
 using Ical.Net;
 using Ical.Net.CalendarComponents;
@@ -24,6 +25,8 @@ namespace TaskTracker.Api.Service
         private static readonly Regex CountPart = CountPartRegex();
 
         private static readonly Regex RulePrefix = RulePrefixRegex();
+
+        private static readonly Regex UntilPart = UntilPartRegex();
 
         private readonly TimeProvider _time;
         private readonly RecurrenceOptions _limits;
@@ -241,6 +244,55 @@ namespace TaskTracker.Api.Service
             return null;
         }
 
+        /// <summary>
+        /// The rule with its UNTIL moved by <paramref name="delta"/>, for a task whose dates move by the same amount (a copy),
+        /// so the series ends the same distance after its dates as it did. The rule is otherwise kept as it is, the
+        /// "RRULE:" prefix and COUNT included (COUNT counts occurrences, which a move of the dates does not change). The
+        /// UNTIL keeps its format: <c>yyyyMMddTHHmmss</c>, with its <c>Z</c> if it had one, moves by exactly the delta. A
+        /// date-only <c>yyyyMMdd</c> UNTIL lasts to the end of that day, so the end of the day moves by the delta and the
+        /// new UNTIL is the day that lands on (a whole number of days when the delta is one, and never before the moved
+        /// dates, whatever the time of day). Returns null when the new UNTIL is outside the dates a DateTime holds.
+        /// A rule without UNTIL is returned as it is.
+        /// </summary>
+        public static string? ShiftUntil(string rule, TimeSpan delta)
+        {
+            ArgumentNullException.ThrowIfNull(rule);
+
+            var match = UntilPart.Match(rule);
+            if (!match.Success || delta == TimeSpan.Zero) return rule;
+
+            var text = match.Groups["v"].Value;
+            var upper = text.ToUpperInvariant(); // t and z are accepted in lower case, and written back in upper case
+            string shifted;
+            try
+            {
+                if (text.Length == DateOnlyLength)
+                {
+                    var day = DateTime.ParseExact(text, "yyyyMMdd", CultureInfo.InvariantCulture);
+                    var endOfDay = new DateTime(day.Ticks + TimeSpan.TicksPerDay - 1);
+                    shifted = (endOfDay + delta).ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+                }
+                else
+                {
+                    var utc = upper.EndsWith('Z');
+                    var moment = DateTime.ParseExact(upper.TrimEnd('Z'), "yyyyMMdd'T'HHmmss", CultureInfo.InvariantCulture);
+                    shifted = (moment + delta).ToString("yyyyMMdd'T'HHmmss", CultureInfo.InvariantCulture) + (utc ? "Z" : "");
+                }
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                return null;
+            }
+            catch (FormatException)
+            {
+                return rule; // not a date the rule parser accepts either (ValidateRecurrence refuses it): nothing to move
+            }
+
+            return string.Concat(rule.AsSpan(0, match.Groups["v"].Index), shifted, rule.AsSpan(match.Groups["v"].Index + text.Length));
+        }
+
+        private const int DateOnlyLength = 8; // yyyyMMdd
+
         private static RecurrencePattern ParsePattern(string rule)
         {
             RecurrencePattern pattern;
@@ -268,5 +320,9 @@ namespace TaskTracker.Api.Service
 
         [GeneratedRegex(@"(?<=^|;)COUNT=(?<n>\d+)", RegexOptions.IgnoreCase | RegexOptions.Compiled, "en-GB")]
         private static partial Regex CountPartRegex();
+
+        // UNTIL in one of the two forms a rule holds it in: a date, or a date and time with or without the Z.
+        [GeneratedRegex(@"(?<=^|;|:)UNTIL=(?<v>\d{8}(?:T\d{6}Z?)?)(?=;|$)", RegexOptions.IgnoreCase | RegexOptions.Compiled, "en-GB")]
+        private static partial Regex UntilPartRegex();
     }
 }

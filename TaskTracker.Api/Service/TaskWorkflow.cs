@@ -39,8 +39,7 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
         if (await CheckCreateAsync(request, ct) is { } problem)
             return problem;
 
-        var task = StageNew(request, -1, Now);
-        task.Rank = await tasks.NextRankAsync(task.ParentId, ct);
+        var task = StageNewAt(request, -1, await tasks.NextRankAsync(request.ParentId, ct), Now);
 
         // A parent, linked task or group deleted since the check above: the same validation problem it gives now.
         if (await SaveGuard.SaveAsync(() => tasks.SaveChangesAsync(ct), null, What,
@@ -72,7 +71,8 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
     /// (negative: the save gives it its real one, see <see cref="ITaskRepository"/>) that other rows staged with
     /// it may point at. A task created as Done with a known completedAt also gets its completion-log entry,
     /// the only record of when it was done. Without a date there is nothing to log (an entry's time can't be
-    /// empty), so its log starts empty, as for tasks completed before the log existed. The caller sets Rank.
+    /// empty), so its log starts empty, as for tasks completed before the log existed. The caller sets Rank
+    /// (<see cref="StageNewAt"/> does).
     /// </summary>
     private TaskItem StageNew(CreateTaskRequest request, int tempId, DateTime now)
     {
@@ -90,6 +90,17 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
                 ScheduledDate = task.ScheduledDate,
             });
 
+        return task;
+    }
+
+    /// <summary>
+    /// <see cref="StageNew"/> for a task that goes at <paramref name="rank"/> among its siblings. What a create, an import
+    /// and a copy all stage their tasks with: the callers work out the rank (last in a list, or a place in a new one).
+    /// </summary>
+    private TaskItem StageNewAt(CreateTaskRequest request, int tempId, long rank, DateTime now)
+    {
+        var task = StageNew(request, tempId, now);
+        task.Rank = rank;
         return task;
     }
 

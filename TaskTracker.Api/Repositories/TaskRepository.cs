@@ -198,6 +198,82 @@ namespace TaskTracker.Api.Repositories
                 .Where(t => t.ParentId != null && parentIds.Contains(t.ParentId.Value))
                 .ToListAsync(ct);
 
+        public async Task<TaskTree?> GetTreeToCopyAsync(int rootId, bool includeSubtasks, int maxTasks, CancellationToken ct = default)
+        {
+            var root = await db.Tasks.AsNoTracking().FirstOrDefaultAsync(t => t.Id == rootId, ct);
+            if (root is null) return null;
+
+            // A level at a time: the children of every task of the level in one query. Stopped as soon as a level
+            // would take the tree past the limit, so a huge tree is never read whole.
+            var found = new List<TaskItem> { root };
+            var level = new List<int> { rootId };
+            for (var depth = 0; includeSubtasks && level.Count > 0 && depth <= TaskWorkflow.MaxNesting; depth++)
+            {
+                var parents = level;
+                var room = maxTasks - found.Count;
+                var children = await db.Tasks.AsNoTracking()
+                    .Where(t => t.ParentId != null && parents.Contains(t.ParentId.Value) && t.Status != StatusType.Cancelled)
+                    .OrderBy(t => t.Id)
+                    .Take(room + 1)
+                    .ToListAsync(ct);
+
+                if (children.Count > room) return new TaskTree([], TooMany: true, []);
+
+                found.AddRange(children);
+                level = children.Select(c => c.Id).ToList();
+            }
+
+            // Their groups and blockers, for all of them at once.
+            var ids = found.Select(t => t.Id).ToList();
+            var memberships = (await db.TaskGroups.AsNoTracking().Where(m => ids.Contains(m.TaskId)).ToListAsync(ct)).ToLookup(m => m.TaskId);
+            var blockers = (await db.Dependencies.AsNoTracking().Where(d => ids.Contains(d.TaskId)).ToListAsync(ct)).ToLookup(d => d.TaskId);
+            foreach (var task in found)
+            {
+                task.Memberships = memberships[task.Id].ToList();
+                task.Dependencies = blockers[task.Id].ToList();
+            }
+
+            // The blockers that are not copied but are below the root all the same.
+            var copied = ids.ToHashSet();
+            var outside = found.SelectMany(t => t.Dependencies).Select(d => d.BlockedById).Where(b => !copied.Contains(b)).ToHashSet();
+            var dropped = await FindBelowAsync(rootId, copied, outside, ct);
+
+            return new TaskTree(found, TooMany: false, dropped);
+        }
+
+        // Which of the candidates are descendants of the root, at any depth: each is followed up its chain of parents, one
+        // query per step for all the candidates still climbing (ids only, never one per task), until the chain reaches the
+        // root (or a task of the copy, which is under the root), or ends. Bounded by the nesting limit. A candidate
+        // that is the root itself or in the copy is not asked about.
+        private async Task<HashSet<int>> FindBelowAsync(int rootId, HashSet<int> copied, HashSet<int> candidates, CancellationToken ct)
+        {
+            var below = new HashSet<int>();
+            var climbing = candidates.ToDictionary(id => id, id => id); // candidate -> the task whose parent is looked at next
+            for (var step = 0; climbing.Count > 0 && step <= TaskWorkflow.MaxNesting + 1; step++)
+            {
+                var cursors = climbing.Values.Distinct().ToList();
+                var parents = await db.Tasks.AsNoTracking()
+                    .Where(t => cursors.Contains(t.Id))
+                    .Select(t => new { t.Id, t.ParentId })
+                    .ToDictionaryAsync(t => t.Id, t => t.ParentId, ct);
+
+                foreach (var (candidate, cursor) in climbing.ToList())
+                {
+                    if (!parents.TryGetValue(cursor, out var parent) || parent is not { } up)
+                        climbing.Remove(candidate); // a top-level task, or one deleted meanwhile: not below the root
+                    else if (up == rootId || copied.Contains(up))
+                    {
+                        below.Add(candidate);
+                        climbing.Remove(candidate);
+                    }
+                    else
+                        climbing[candidate] = up;
+                }
+            }
+
+            return below;
+        }
+
         public Task<ParentLink?> GetParentLinkAsync(int id, CancellationToken ct = default) =>
             db.Tasks.AsNoTracking()
                 .Where(t => t.Id == id)
@@ -311,6 +387,13 @@ namespace TaskTracker.Api.Repositories
 
         public Task<bool> MilestoneExistsAsync(int id, CancellationToken ct = default) =>
             db.Milestones.AnyAsync(m => m.Id == id, ct);
+
+        public async Task<Dictionary<int, DateTime?>> GetMilestoneTargetDatesAsync(IReadOnlyCollection<int> ids, CancellationToken ct = default) =>
+            (await db.Milestones.AsNoTracking()
+                .Where(m => ids.Contains(m.Id))
+                .Select(m => new { m.Id, m.TargetDate })
+                .ToListAsync(ct))
+            .ToDictionary(m => m.Id, m => m.TargetDate);
 
         public Task<List<int>> GetExistingGroupIdsAsync(IReadOnlyCollection<int> groupIds, CancellationToken ct = default) =>
             db.Groups.AsNoTracking()

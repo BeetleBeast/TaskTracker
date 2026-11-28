@@ -78,6 +78,35 @@ public sealed class FakeTaskRepository : ITaskRepository
     public Task<List<TaskItem>> GetChildrenForUpdateAsync(IReadOnlyCollection<int> parentIds, CancellationToken ct = default) =>
         Task.FromResult(stored.Values.Where(t => t.ParentId is { } p && parentIds.Contains(p)).OrderBy(t => t.Id).ToList());
 
+    public Task<TaskTree?> GetTreeToCopyAsync(int rootId, bool includeSubtasks, int maxTasks, CancellationToken ct = default)
+    {
+        if (!stored.TryGetValue(rootId, out var root))
+            return Task.FromResult<TaskTree?>(null);
+
+        var found = new List<TaskItem> { root };
+        for (var next = 0; includeSubtasks && next < found.Count; next++)
+        {
+            var parent = found[next];
+            found.AddRange(stored.Values.Where(t => t.ParentId == parent.Id && t.Status != StatusType.Cancelled).OrderBy(t => t.Id));
+            if (found.Count > maxTasks)
+                return Task.FromResult<TaskTree?>(new TaskTree([], TooMany: true, []));
+        }
+
+        // Everything below the root, copied or not, to tell which blockers of the copy are dropped ones.
+        var below = new HashSet<int>();
+        for (var pending = new Queue<int>([rootId]); pending.Count > 0;)
+        {
+            var parent = pending.Dequeue();
+            foreach (var child in stored.Values.Where(t => t.ParentId == parent))
+                if (below.Add(child.Id))
+                    pending.Enqueue(child.Id);
+        }
+
+        var copied = found.Select(t => t.Id).ToHashSet();
+        var dropped = found.SelectMany(t => t.Dependencies).Select(d => d.BlockedById).Where(b => below.Contains(b) && !copied.Contains(b)).ToHashSet();
+        return Task.FromResult<TaskTree?>(new TaskTree(found, TooMany: false, dropped));
+    }
+
     public Task<ParentLink?> GetParentLinkAsync(int id, CancellationToken ct = default) =>
         Task.FromResult(stored.GetValueOrDefault(id) is { } t ? new ParentLink(t.ParentId, t.Status) : null);
 
@@ -148,6 +177,10 @@ public sealed class FakeTaskRepository : ITaskRepository
 
     public Task<bool> MilestoneExistsAsync(int id, CancellationToken ct = default) =>
         Task.FromResult(MilestoneIds.Contains(id));
+
+    public Task<Dictionary<int, DateTime?>> GetMilestoneTargetDatesAsync(IReadOnlyCollection<int> ids, CancellationToken ct = default) =>
+        Task.FromResult(ids.Distinct().Where(MilestoneIds.Contains)
+            .ToDictionary(id => id, id => Milestones.FirstOrDefault(m => m.Id == id)?.TargetDate));
 
     public Task<List<int>> GetExistingGroupIdsAsync(IReadOnlyCollection<int> groupIds, CancellationToken ct = default) =>
         Task.FromResult(groupIds.Where(GroupIds.Contains).ToList());
