@@ -77,6 +77,10 @@ public class TasksApiTests : IClassFixture<ApiFixture>
     private async Task<HttpResponseMessage> SetGroups(int taskId, int[] groupIds) =>
         await _http.PutAsJsonAsync($"/api/tasks/{taskId}/groups", new { groupIds }, Json);
 
+    // Records compare list fields (links) by reference, so compare what actually goes over the wire.
+    private static void AssertSameGroup(GroupResponse expected, GroupResponse actual) =>
+        Assert.Equal(JsonSerializer.Serialize(expected, Json), JsonSerializer.Serialize(actual, Json));
+
     // Records compare list fields by reference, so compare what actually goes over the wire.
     private static void AssertSame(TaskResponse expected, TaskResponse actual) =>
         Assert.Equal(JsonSerializer.Serialize(expected, Json), JsonSerializer.Serialize(actual, Json));
@@ -135,6 +139,26 @@ public class TasksApiTests : IClassFixture<ApiFixture>
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.True(HasErrorOn(await Errors(response), "ParentId"));
+    }
+
+    // A 400 the service makes (not MVC's own validation of the body) has the shape of the 400s MVC makes.
+    [Fact]
+    public async Task A_validation_problem_from_the_service_is_a_problem_json_400_with_the_field_in_PascalCase()
+    {
+        var task = await Create(new { title = "to edit" });
+
+        var response = await Put(task.Id, new { title = "to edit", status = "ToDo", parentId = 987654 });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("One or more validation errors occurred.", problem.GetProperty("title").GetString());
+        Assert.Equal(400, problem.GetProperty("status").GetInt32());
+        Assert.False(string.IsNullOrWhiteSpace(problem.GetProperty("traceId").GetString()));
+        var errors = problem.GetProperty("errors");
+        var field = Assert.Single(errors.EnumerateObject());
+        Assert.Equal("ParentId", field.Name);
+        Assert.Equal("Task 987654 does not exist.", Assert.Single(field.Value.EnumerateArray()).GetString());
     }
 
     [Fact]
@@ -489,7 +513,7 @@ public class TasksApiTests : IClassFixture<ApiFixture>
             return schema.GetProperty("enum").EnumerateArray().Select(v => v.GetString()!).ToArray();
         }
 
-        Assert.Equal(["DueDate", "ScheduledDate", "Priority", "CreatedAt", "UpdatedAt", "Title"], EnumValues("sort"));
+        Assert.Equal(["DueDate", "ScheduledDate", "Priority", "CreatedAt", "UpdatedAt", "Title", "Rank"], EnumValues("sort"));
         Assert.Equal(["Asc", "Desc"], EnumValues("order"));
         Assert.Equal(["TitleAndDescription", "Title"], EnumValues("searchIn"));
     }
@@ -816,10 +840,10 @@ public class TasksApiTests : IClassFixture<ApiFixture>
         Assert.Equal(new DateTime(2026, 11, 23), (await Get(parent.Id)).DueDate);
     }
 
-    // ---- Done is final, links are how you follow up --------------------------------
+    // ---- a Done task is locked until reopened; links are how you follow up ----------
 
     [Fact]
-    public async Task A_done_task_cannot_be_edited_or_reopened()
+    public async Task A_done_task_cannot_be_edited_or_reopened_by_PUT()
     {
         var task = await Create(new { title = "Fix the leak", priority = 5 });
         var done = await Complete(task.Id);
@@ -829,6 +853,7 @@ public class TasksApiTests : IClassFixture<ApiFixture>
 
         Assert.Equal(HttpStatusCode.Conflict, edit.StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, reopen.StatusCode);
+        Assert.Equal("Task is Done", (await edit.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("title").GetString());
         AssertSame(done, await Get(task.Id));
     }
 
@@ -940,7 +965,7 @@ public class TasksApiTests : IClassFixture<ApiFixture>
         Assert.False(created.Archived);
         Assert.Equal(0, created.TaskCount);
         Assert.Equal(0, created.TotalTaskCount);
-        Assert.Equal(created, await GetGroup(created.Id));
+        AssertSameGroup(created, await GetGroup(created.Id));
     }
 
     [Fact]
@@ -978,8 +1003,8 @@ public class TasksApiTests : IClassFixture<ApiFixture>
 
         Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
         var body = (await updated.Content.ReadFromJsonAsync<GroupResponse>(Json))!;
-        Assert.Equal(new GroupResponse(group.Id, newName, "new", null, false, null, 0, 0, body.Version), body);
-        Assert.Equal(body, await GetGroup(group.Id));
+        AssertSameGroup(new GroupResponse(group.Id, newName, "new", null, false, null, body.Links, 0, 0, null, null, body.Version), body);
+        AssertSameGroup(body, await GetGroup(group.Id));
     }
 
     [Fact]
@@ -1129,7 +1154,7 @@ public class TasksApiTests : IClassFixture<ApiFixture>
 
         Assert.True(withFewGroups >= 2, "The command counter is not seeing the app's queries.");
         Assert.Equal(withFewGroups, withManyGroups);
-        Assert.True(withManyGroups <= 3, $"GET /api/groups sent {withManyGroups} SQL commands.");
+        Assert.True(withManyGroups <= 4, $"GET /api/groups sent {withManyGroups} SQL commands.");
     }
 
     private static (int Direct, int Total) Counts(GroupResponse group) => (group.TaskCount, group.TotalTaskCount);
@@ -1263,7 +1288,7 @@ public class TasksApiTests : IClassFixture<ApiFixture>
         var child = await CreateGroup(new { name = NewName(), parentId = parent.Id });
 
         Assert.Equal(HttpStatusCode.Conflict, (await _http.DeleteAsync($"/api/groups/{parent.Id}")).StatusCode);
-        Assert.Equal(parent, await GetGroup(parent.Id));
+        AssertSameGroup(parent, await GetGroup(parent.Id));
 
         Assert.Equal(HttpStatusCode.NoContent, (await _http.DeleteAsync($"/api/groups/{child.Id}")).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await _http.DeleteAsync($"/api/groups/{parent.Id}")).StatusCode);
@@ -1383,14 +1408,107 @@ public class TasksApiTests : IClassFixture<ApiFixture>
     }
 
     [Fact]
-    public async Task Subtasks_do_not_inherit_their_parents_groups()
+    public async Task Subtasks_are_in_their_parents_groups_but_only_list_the_groups_they_were_put_in()
     {
         var group = await CreateGroup(new { name = NewName() });
         var parent = await Create(new { title = "parent", groupIds = new[] { group.Id } });
         var child = await Create(new { title = "child", parentId = parent.Id });
 
         Assert.Empty(child.GroupIds);
-        Assert.Equal([parent.Id], (await List($"groupId={group.Id}")).Select(t => t.Id));
+        Assert.Empty((await Get(child.Id)).GroupIds);
+        Assert.Equal([parent.Id, child.Id], (await List($"groupId={group.Id}")).Select(t => t.Id));
+        Assert.Equal((1, 2), Counts(await GetGroup(group.Id)));   // one put directly, two in all
+    }
+
+    [Fact]
+    public async Task A_subtask_at_any_depth_is_in_the_groups_of_every_task_above_it()
+    {
+        var group = await CreateGroup(new { name = NewName() });
+        var parent = await Create(new { title = "parent", groupIds = new[] { group.Id } });
+        var child = await Create(new { title = "child", parentId = parent.Id });
+        var grandchild = await Create(new { title = "grandchild", parentId = child.Id });
+
+        Assert.Equal([parent.Id, child.Id, grandchild.Id], (await List($"groupId={group.Id}")).Select(t => t.Id));
+        Assert.Empty((await Get(grandchild.Id)).GroupIds);
+        Assert.Equal((1, 3), Counts(await GetGroup(group.Id)));
+    }
+
+    [Fact]
+    public async Task Several_group_filters_must_all_match_counting_inherited_membership()
+    {
+        var a = await CreateGroup(new { name = NewName() });
+        var b = await CreateGroup(new { name = NewName() });
+        var parent = await Create(new { title = "parent", groupIds = new[] { a.Id } });
+        var child = await Create(new { title = "child", parentId = parent.Id, groupIds = new[] { b.Id } });
+
+        // The child is in A through its parent and in B directly; the parent is only in A.
+        Assert.Equal([child.Id], (await List($"groupId={a.Id}&groupId={b.Id}")).Select(t => t.Id));
+        Assert.Equal([parent.Id, child.Id], (await List($"groupId={a.Id}")).Select(t => t.Id));
+        Assert.Equal([child.Id], (await List($"groupId={b.Id}")).Select(t => t.Id));
+    }
+
+    [Fact]
+    public async Task A_subtask_of_a_task_in_a_subgroup_is_found_through_the_groups_above_it()
+    {
+        var coding = await CreateGroup(new { name = NewName() });
+        var tracker = await CreateGroup(new { name = NewName(), parentId = coding.Id });
+        var parent = await Create(new { title = "parent", groupIds = new[] { tracker.Id } });
+        var child = await Create(new { title = "child", parentId = parent.Id });
+
+        Assert.Equal([parent.Id, child.Id], (await List($"groupId={coding.Id}")).Select(t => t.Id));
+        Assert.Equal([parent.Id, child.Id], (await List($"groupId={tracker.Id}")).Select(t => t.Id));
+
+        var all = await ListGroups("");
+        Assert.Equal((0, 2), Counts(all, coding));
+        Assert.Equal((1, 2), Counts(all, tracker));
+    }
+
+    [Fact]
+    public async Task A_subtask_directly_in_a_group_as_well_as_through_its_parent_is_counted_once()
+    {
+        var coding = await CreateGroup(new { name = NewName() });
+        var tracker = await CreateGroup(new { name = NewName(), parentId = coding.Id });
+        var parent = await Create(new { title = "parent", groupIds = new[] { coding.Id } });
+        var child = await Create(new { title = "child", parentId = parent.Id, groupIds = new[] { coding.Id, tracker.Id } });
+        var grandchild = await Create(new { title = "grandchild", parentId = child.Id, groupIds = new[] { tracker.Id } });
+
+        // parent, child and grandchild: the child is in coding both ways and still counts once.
+        var all = await ListGroups("");
+        Assert.Equal((2, 3), Counts(all, coding));
+        Assert.Equal((2, 2), Counts(all, tracker));
+        Assert.Equal(3, (await ListPage($"groupId={coding.Id}")).Total);
+        Assert.Equal(Counts(all, coding), Counts(await GetGroup(coding.Id)));
+        Assert.Equal(Counts(all, tracker), Counts(await GetGroup(tracker.Id)));
+        Assert.Equal([coding.Id, tracker.Id], child.GroupIds.Order());
+        Assert.Equal([tracker.Id], grandchild.GroupIds);
+    }
+
+    [Fact]
+    public async Task Subtasks_follow_their_parents_groups_and_their_own_parent_as_they_change()
+    {
+        var group = await CreateGroup(new { name = NewName() });
+        var parent = await Create(new { title = "parent" });
+        var child = await Create(new { title = "child", parentId = parent.Id });
+        Assert.DoesNotContain(child.Id, (await List($"groupId={group.Id}")).Select(t => t.Id));
+
+        // The parent joins the group: the child is in it at once.
+        await Put(parent.Id, new { title = "parent", status = "ToDo", groupIds = new[] { group.Id } });
+        Assert.Equal([parent.Id, child.Id], (await List($"groupId={group.Id}")).Select(t => t.Id));
+
+        // The parent leaves it: so does the child.
+        await Put(parent.Id, new { title = "parent", status = "ToDo" });
+        Assert.DoesNotContain(child.Id, (await List($"groupId={group.Id}")).Select(t => t.Id));
+
+        // Moved under a parent that is in the group: in it again, with nothing stored for it.
+        var inGroup = await Create(new { title = "in group", groupIds = new[] { group.Id } });
+        await Put(child.Id, new { title = "child", status = "ToDo", parentId = inGroup.Id });
+        Assert.Equal(new[] { inGroup.Id, child.Id }.Order(), (await List($"groupId={group.Id}")).Select(t => t.Id).Order());
+        Assert.Empty((await Get(child.Id)).GroupIds);
+
+        // Made a top-level task again: out of the group.
+        await Put(child.Id, new { title = "child", status = "ToDo" });
+        Assert.Equal([inGroup.Id], (await List($"groupId={group.Id}")).Select(t => t.Id));
+        Assert.Equal((1, 1), Counts(await GetGroup(group.Id)));
     }
 
     [Fact]
@@ -1576,6 +1694,20 @@ public class TasksApiTests : IClassFixture<ApiFixture>
         Assert.Equal([("x", 2), ("y", 1)], (await ListTags($"groupId={tracker.Id}")).Select(t => (t.Tag, t.Count)));
         Assert.Equal([("x", 1)], (await ListTags($"groupId={coding.Id}&groupId={home.Id}")).Select(t => (t.Tag, t.Count))); // must be in both
         Assert.Empty(await ListTags("groupId=987654"));
+    }
+
+    [Fact]
+    public async Task Tag_counts_with_a_group_filter_include_subtasks_of_tasks_in_the_group()
+    {
+        var coding = await CreateGroup(new { name = NewName() });
+        var tracker = await CreateGroup(new { name = NewName(), parentId = coding.Id });
+        var parent = await Create(new { title = "parent", tags = new[] { "x" }, groupIds = new[] { tracker.Id } });
+        await Create(new { title = "child", tags = new[] { "x", "y" }, parentId = parent.Id });
+        await Create(new { title = "grandchild", tags = new[] { "y" }, parentId = parent.Id });
+        await Create(new { title = "loose", tags = new[] { "z" } });
+
+        Assert.Equal([("x", 2), ("y", 2)], (await ListTags($"groupId={coding.Id}")).Select(t => (t.Tag, t.Count)));
+        Assert.Equal([("x", 2), ("y", 2)], (await ListTags($"groupId={tracker.Id}")).Select(t => (t.Tag, t.Count)));
     }
 
     [Fact]

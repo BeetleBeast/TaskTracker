@@ -26,6 +26,8 @@ builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter(allowIntegerValues: false)));
 // PATCH bodies are JSON merge patches (application/merge-patch+json); see MergePatchInputFormatter.
 builder.Services.AddTransient<IConfigureOptions<MvcOptions>, MergePatchInputFormatter.Setup>();
+// POST /api/tasks/import bodies are trees of subtasks, deeper than MVC's JSON reader allows; see ImportInputFormatter.
+builder.Services.AddTransient<IConfigureOptions<MvcOptions>, ImportInputFormatter.Setup>();
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi(options =>
 {
@@ -76,9 +78,13 @@ builder.Services.AddDbContext<TaskDbContext>(options =>
 
 builder.Services.AddScoped<ITaskRepository, TaskRepository>();
 builder.Services.AddScoped<IGroupRepository, GroupRepository>();
+builder.Services.AddScoped<INoteRepository, NoteRepository>();
+builder.Services.AddScoped<IMilestoneRepository, MilestoneRepository>();
 builder.Services.AddScoped<TaskService>();
 builder.Services.AddScoped<TaskWorkflow>();
 builder.Services.AddScoped<GroupWorkflow>();
+builder.Services.AddScoped<NoteWorkflow>();
+builder.Services.AddScoped<MilestoneWorkflow>();
 
 // Error responses (RFC 7807) and health checks; see Infrastructure/.
 builder.Services.AddApiErrorHandling();

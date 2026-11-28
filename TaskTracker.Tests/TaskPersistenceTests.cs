@@ -10,7 +10,7 @@ namespace TaskTracker.Tests;
 /// </summary>
 public class TaskPersistenceTests : IAsyncLifetime
 {
-    private static readonly string ConnectionString = TestSqlServer.ConnectionString("TaskTracker_Tests");
+    private static readonly string ConnectionString = TestSqlServer.ConnectionString($"TaskTracker_Tests_{Guid.NewGuid():N}");
 
     private static TaskDbContext NewContext() =>
         new(new DbContextOptionsBuilder<TaskDbContext>().UseSqlServer(ConnectionString).Options);

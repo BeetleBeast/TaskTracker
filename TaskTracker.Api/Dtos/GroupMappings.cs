@@ -24,17 +24,23 @@ namespace TaskTracker.Api.Dtos
             group.Color = string.IsNullOrWhiteSpace(request.Color) ? null : request.Color.Trim().ToLowerInvariant();
             group.Archived = request.Archived;
             group.ParentId = request.ParentId;
+            group.Links = request.Links.ToLinks();
         }
 
-        public static GroupResponse ToResponse(this Group group, GroupTaskCount counts) => new(
+        public static GroupResponse ToResponse(this GroupWithCount row) => row.Group.ToResponse(row.Counts, row.Milestones);
+
+        public static GroupResponse ToResponse(this Group group, GroupTaskCount counts, GroupMilestones milestones = default) => new(
             group.Id,
             group.Name,
             group.Description,
             group.Color,
             group.Archived,
             group.ParentId,
+            group.Links.ToDtos(),
             counts.Direct,
             counts.Total,
+            milestones.ActiveId,
+            milestones.LastReachedId,
             ETags.Version(group.RowVersion));
     }
 }

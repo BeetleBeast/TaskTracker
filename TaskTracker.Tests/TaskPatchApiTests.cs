@@ -364,7 +364,7 @@ public class TaskPatchApiTests : IClassFixture<ApiFixture>
         Assert.True(HasErrorOn(errors, "LinkedTaskId"));
     }
 
-    // ---- PATCH: Done is final --------------------------------------------------------
+    // ---- PATCH: a Done task is locked until reopened ----------------------------------
 
     [Fact]
     public async Task A_done_task_cannot_be_patched_at_all()
@@ -466,15 +466,92 @@ public class TaskPatchApiTests : IClassFixture<ApiFixture>
     }
 
     [Fact]
-    public async Task No_action_can_move_a_done_task()
+    public async Task Start_and_cancel_cannot_move_a_done_task()
     {
         var task = await Create(new { title = "Fix the leak" });
         var done = await Complete(task.Id);
 
-        foreach (var action in new[] { "start", "cancel", "reopen" })
+        foreach (var action in new[] { "start", "cancel" })
             await AssertConflict(await Action(task.Id, action), "Task is Done");
 
         AssertSame(done, await Get(task.Id));
+    }
+
+    [Fact]
+    public async Task Reopen_brings_a_done_task_back_as_ToDo_and_keeps_its_history()
+    {
+        var task = await Create(new { title = "Fix the leak", priority = 5 });
+        _api.Clock.Now = new DateTime(2026, 11, 25, 10, 0, 0);
+        var done = await Complete(task.Id);
+        _api.Clock.Now = new DateTime(2026, 11, 26, 8, 0, 0);
+
+        var reopened = await ActionOk(task.Id, "reopen");
+
+        AssertSame(done with { Status = StatusType.ToDo, UpdatedAt = _api.Clock.Now, Version = reopened.Version }, reopened);
+        Assert.NotEqual(done.Version, reopened.Version);
+        Assert.Equal(new DateTime(2026, 11, 25, 10, 0, 0), reopened.CompletedAt); // when it was last completed
+        Assert.Equal(1, reopened.CompletionCount);
+
+        var log = (await _http.GetFromJsonAsync<CompletionListResponse>($"/api/tasks/{task.Id}/completions", Json))!;
+        Assert.Equal(1, log.Total);
+
+        // Unlocked again: it can be edited and completed a second time.
+        Assert.Equal(7, (await PatchOk(task.Id, """{ "priority": 7 }""")).Priority);
+        Assert.Equal(2, (await Complete(task.Id)).CompletionCount);
+    }
+
+    [Fact]
+    public async Task A_done_subtask_of_a_done_parent_cannot_be_reopened()
+    {
+        var parent = await Create(new { title = "parent" });
+        var child = await Create(new { title = "child", parentId = parent.Id });
+        var childDone = await Complete(child.Id);
+        await Complete(parent.Id);
+
+        await AssertConflict(await Action(child.Id, "reopen"), "Task cannot be reopened");
+        AssertSame(childDone, await Get(child.Id));
+
+        // Reopening the parent leaves the subtask as it is; then the subtask can be reopened too.
+        await ActionOk(parent.Id, "reopen");
+        AssertSame(childDone, await Get(child.Id));
+        Assert.Equal(StatusType.ToDo, (await ActionOk(child.Id, "reopen")).Status);
+    }
+
+    [Fact]
+    public async Task A_recurring_task_whose_series_ran_out_reopens_with_its_last_dates_and_rule()
+    {
+        var task = await Create(new { title = "Last one", dueDate = "2026-11-23T09:00:00", recurrence = "FREQ=WEEKLY;BYDAY=MO;COUNT=1" });
+        var done = await Complete(task.Id);
+        Assert.Equal(StatusType.Done, done.Status);
+
+        var reopened = await ActionOk(task.Id, "reopen");
+
+        Assert.Equal(StatusType.ToDo, reopened.Status);
+        Assert.Equal(done.DueDate, reopened.DueDate);
+        Assert.Equal(done.Recurrence, reopened.Recurrence);
+
+        // The series has no occurrences left, so completing it again just finishes it.
+        var again = await Complete(task.Id);
+        Assert.Equal(StatusType.Done, again.Status);
+        Assert.Equal(done.DueDate, again.DueDate);
+        Assert.Equal(2, again.CompletionCount);
+    }
+
+    [Fact]
+    public async Task Reopening_a_done_task_honours_If_Match()
+    {
+        var task = await Create(new { title = "x" });
+        var done = await Complete(task.Id);
+
+        var stale = await Send(HttpMethod.Post, $"/api/tasks/{task.Id}/reopen", Quoted(task));
+        Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
+        AssertSame(done, await Get(task.Id));
+
+        var fresh = await Send(HttpMethod.Post, $"/api/tasks/{task.Id}/reopen", Quoted(done));
+        Assert.Equal(HttpStatusCode.OK, fresh.StatusCode);
+        var reopened = (await fresh.Content.ReadFromJsonAsync<TaskResponse>(Json))!;
+        Assert.Equal(StatusType.ToDo, reopened.Status);
+        Assert.Equal(Quoted(reopened), fresh.Headers.ETag!.Tag);
     }
 
     [Fact]

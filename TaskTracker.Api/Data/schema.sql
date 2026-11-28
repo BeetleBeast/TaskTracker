@@ -31,6 +31,7 @@ CREATE TABLE [dbo].[Groups] (
     [Color]       NVARCHAR(7)    NULL,          -- "#rrggbb"
     [Archived]    BIT            NOT NULL,
     [ParentId]    INT            NULL,
+    [Links]       NVARCHAR(MAX)  NOT NULL,      -- JSON array of objects with url, label, thumbnailUrl
     [RowVersion]  ROWVERSION     NOT NULL,      -- changes on every write; the API's ETag
 
     CONSTRAINT [PK_Groups] PRIMARY KEY ([Id]),
@@ -46,17 +47,59 @@ GO
 CREATE UNIQUE INDEX [IX_Groups_ParentId_Name] ON [dbo].[Groups] ([ParentId], [Name]);
 GO
 
+-- Milestones: targets that tasks are aimed at (a release, an event day, a design delivery, a deadline).
+-- A milestone belongs to a group (the project) or to none. Created before Tasks, which point at it.
+CREATE TABLE [dbo].[Milestones] (
+    [Id]          INT            IDENTITY(1, 1) NOT NULL,
+    [Name]        NVARCHAR(100)  NOT NULL,
+    [Kind]        NVARCHAR(50)   NULL,          -- free text: release, event, delivery, deadline, anything
+    [Description] NVARCHAR(500)  NULL,
+    [TargetDate]  DATETIME2      NULL,          -- wall-clock time, no offset
+    [Status]      NVARCHAR(20)   NOT NULL,      -- Planned, Active, Reached
+    [ReachedAt]   DATETIME2      NULL,          -- set by the server when it is reached
+    [GroupId]     INT            NULL,
+    [RowVersion]  ROWVERSION     NOT NULL,      -- changes on every write; the API's ETag
+
+    CONSTRAINT [PK_Milestones] PRIMARY KEY ([Id]),
+
+    -- No cascade: deleting a group never silently deletes its milestones.
+    CONSTRAINT [FK_Milestones_Groups_GroupId] FOREIGN KEY ([GroupId])
+        REFERENCES [dbo].[Groups] ([Id]) ON DELETE NO ACTION
+);
+GO
+
+-- Names are unique within a group, no group included (SQL Server treats NULL groups as equal in a
+-- unique index, and its default collation ignores upper/lower case). Also serves lookups by GroupId.
+CREATE UNIQUE INDEX [IX_Milestones_GroupId_Name] ON [dbo].[Milestones] ([GroupId], [Name]);
+GO
+
+-- At most one Active milestone per group, no group included. A filtered index needs QUOTED_IDENTIFIER ON,
+-- which sqlcmd leaves off unless it is started with -I.
+SET QUOTED_IDENTIFIER ON;
+CREATE UNIQUE INDEX [IX_Milestones_GroupId_Active] ON [dbo].[Milestones] ([GroupId]) WHERE [Status] = N'Active';
+GO
+
 -- Tasks: anything someone intends to get done. They nest (ParentId) and can follow up on an earlier task (LinkedTaskId).
 CREATE TABLE [dbo].[Tasks] (
     [Id]                  INT            IDENTITY(1, 1) NOT NULL,
     [Title]               NVARCHAR(200)  NOT NULL,
     [Description]         NVARCHAR(4000) NULL,
-    [Status]              NVARCHAR(20)   NOT NULL,   -- Backlog, ToDo, InProgress, Done, Cancelled
+    [Status]              NVARCHAR(20)   NOT NULL,   -- Backlog, ToDo, InProgress, Waiting, InReview, Done, Cancelled
+    [WaitingOn]           NVARCHAR(200)  NULL,       -- only while Waiting: who or what it waits on
+    [FollowUpDate]        DATETIME2      NULL,       -- only while Waiting: when to chase it up
     [Priority]            INT            NULL,       -- 1 to 10
     [Tags]                NVARCHAR(MAX)  NOT NULL,   -- JSON array of strings
+    [Links]               NVARCHAR(MAX)  NOT NULL,   -- JSON array of objects with url, label, thumbnailUrl
+    [Reminders]           NVARCHAR(MAX)  NOT NULL,   -- JSON array of objects with MinutesBefore and Of (Due or Scheduled)
+    [Progress]            DECIMAL(18, 4) NULL,       -- how far along, in ProgressUnit; a counter when there is no target
+    [ProgressTarget]      DECIMAL(18, 4) NULL,       -- the measure to reach, above 0
+    [ProgressUnit]        NVARCHAR(20)   NULL,       -- what Progress is counted in, e.g. words, pages, EUR
+    [Assignee]            NVARCHAR(100)  NULL,       -- who the task is for, or who did it (free text)
     [ParentId]            INT            NULL,
     [LinkedTaskId]        INT            NULL,
-    [DueDate]             DATETIME2      NULL,
+    [Rank]                BIGINT         NOT NULL,   -- manual order among siblings (same ParentId, top level is one list); neighbours 1024 apart
+    [MilestoneId]         INT            NULL,       -- the milestone the task is aimed at
+    [DueDate]            DATETIME2      NULL,
     [ScheduledDate]       DATETIME2      NULL,
     [Recurrence]          NVARCHAR(500)  NULL,       -- iCalendar RRULE
     [RepeatFrom]          NVARCHAR(20)   NOT NULL,   -- Schedule, Completion
@@ -68,13 +111,21 @@ CREATE TABLE [dbo].[Tasks] (
 
     CONSTRAINT [PK_Tasks] PRIMARY KEY ([Id]),
     CONSTRAINT [CK_Tasks_Priority] CHECK ([Priority] IS NULL OR [Priority] BETWEEN 1 AND 10),
+    CONSTRAINT [CK_Tasks_Progress] CHECK ([Progress] IS NULL OR [Progress] >= 0),
+    CONSTRAINT [CK_Tasks_ProgressTarget] CHECK ([ProgressTarget] IS NULL OR [ProgressTarget] > 0),
+    -- A unit measures a progress or a target, so it needs one of them.
+    CONSTRAINT [CK_Tasks_ProgressUnit] CHECK ([ProgressUnit] IS NULL OR [Progress] IS NOT NULL OR [ProgressTarget] IS NOT NULL),
 
     -- No cascade on either: SQL Server forbids cascade cycles on a self reference, and
     -- deleting a task never silently touches other tasks.
     CONSTRAINT [FK_Tasks_Tasks_ParentId] FOREIGN KEY ([ParentId])
         REFERENCES [dbo].[Tasks] ([Id]) ON DELETE NO ACTION,
     CONSTRAINT [FK_Tasks_Tasks_LinkedTaskId] FOREIGN KEY ([LinkedTaskId])
-        REFERENCES [dbo].[Tasks] ([Id]) ON DELETE NO ACTION
+        REFERENCES [dbo].[Tasks] ([Id]) ON DELETE NO ACTION,
+
+    -- No cascade: a milestone that tasks still point at cannot be deleted.
+    CONSTRAINT [FK_Tasks_Milestones_MilestoneId] FOREIGN KEY ([MilestoneId])
+        REFERENCES [dbo].[Milestones] ([Id]) ON DELETE NO ACTION
 );
 GO
 
@@ -82,7 +133,9 @@ CREATE INDEX [IX_Tasks_Status]        ON [dbo].[Tasks] ([Status]);
 CREATE INDEX [IX_Tasks_DueDate]       ON [dbo].[Tasks] ([DueDate]);
 CREATE INDEX [IX_Tasks_ScheduledDate] ON [dbo].[Tasks] ([ScheduledDate]);
 CREATE INDEX [IX_Tasks_ParentId]      ON [dbo].[Tasks] ([ParentId]);
+CREATE INDEX [IX_Tasks_ParentId_Rank] ON [dbo].[Tasks] ([ParentId], [Rank]);
 CREATE INDEX [IX_Tasks_LinkedTaskId]  ON [dbo].[Tasks] ([LinkedTaskId]);
+CREATE INDEX [IX_Tasks_MilestoneId]   ON [dbo].[Tasks] ([MilestoneId]);
 GO
 
 -- Which tasks are directly in which groups.
@@ -100,4 +153,64 @@ CREATE TABLE [dbo].[TaskGroups] (
 GO
 
 CREATE INDEX [IX_TaskGroups_GroupId] ON [dbo].[TaskGroups] ([GroupId]);
+GO
+
+-- Which task is blocked by which: TaskId cannot start or complete while a task it is BlockedById is open.
+-- NO ACTION on both keys, since SQL Server forbids two cascade paths from the same table: deleting a task
+-- removes its rows in both directions in the same save (done by the API), so being a blocker never
+-- stops a task being deleted.
+CREATE TABLE [dbo].[TaskDependencies] (
+    [TaskId]      INT NOT NULL,
+    [BlockedById] INT NOT NULL,
+
+    CONSTRAINT [PK_TaskDependencies] PRIMARY KEY ([TaskId], [BlockedById]),
+    CONSTRAINT [CK_TaskDependencies_NotSelf] CHECK ([TaskId] <> [BlockedById]),
+    CONSTRAINT [FK_TaskDependencies_Tasks_TaskId] FOREIGN KEY ([TaskId])
+        REFERENCES [dbo].[Tasks] ([Id]) ON DELETE NO ACTION,
+    CONSTRAINT [FK_TaskDependencies_Tasks_BlockedById] FOREIGN KEY ([BlockedById])
+        REFERENCES [dbo].[Tasks] ([Id]) ON DELETE NO ACTION
+);
+GO
+
+CREATE INDEX [IX_TaskDependencies_BlockedById] ON [dbo].[TaskDependencies] ([BlockedById]);
+GO
+
+-- Notes on a task: append-only (added and read, never edited or deleted on their own).
+-- They live apart from the task row, so adding one doesn't move the task's RowVersion.
+-- The rows go when the task goes.
+CREATE TABLE [dbo].[TaskNotes] (
+    [Id]        INT            IDENTITY(1, 1) NOT NULL,
+    [TaskId]    INT            NOT NULL,
+    [Body]      NVARCHAR(4000) NOT NULL,
+    [Kind]      NVARCHAR(20)   NULL,       -- Feedback, Decision, Log
+    [CreatedAt] DATETIME2      NOT NULL,
+
+    CONSTRAINT [PK_TaskNotes] PRIMARY KEY ([Id]),
+    CONSTRAINT [FK_TaskNotes_Tasks_TaskId] FOREIGN KEY ([TaskId])
+        REFERENCES [dbo].[Tasks] ([Id]) ON DELETE CASCADE
+);
+GO
+
+CREATE INDEX [IX_TaskNotes_TaskId_CreatedAt] ON [dbo].[TaskNotes] ([TaskId], [CreatedAt]);
+GO
+
+-- The completion log: one row per complete or skip of a task, written in the same save as the task.
+-- DueDate and ScheduledDate are the occurrence it was for (the task's dates just before it moved on).
+-- The rows go when the task goes.
+CREATE TABLE [dbo].[TaskCompletions] (
+    [Id]            INT            IDENTITY(1, 1) NOT NULL,
+    [TaskId]        INT            NOT NULL,
+    [CompletedAt]   DATETIME2      NOT NULL,
+    [Skipped]       BIT            NOT NULL,   -- 1 when the occurrence was skipped, not done
+    [Note]          NVARCHAR(4000) NULL,
+    [DueDate]       DATETIME2      NULL,
+    [ScheduledDate] DATETIME2      NULL,
+
+    CONSTRAINT [PK_TaskCompletions] PRIMARY KEY ([Id]),
+    CONSTRAINT [FK_TaskCompletions_Tasks_TaskId] FOREIGN KEY ([TaskId])
+        REFERENCES [dbo].[Tasks] ([Id]) ON DELETE CASCADE
+);
+GO
+
+CREATE INDEX [IX_TaskCompletions_TaskId_CompletedAt] ON [dbo].[TaskCompletions] ([TaskId], [CompletedAt]);
 GO

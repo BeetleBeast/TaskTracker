@@ -87,7 +87,19 @@ public class TaskWorkflowTests
 
         var problem = AssertProblem(await workflow.CreateAsync(NewRequest(parentId: parent.Id)), ProblemKind.Validation);
 
-        Assert.Equal($"Task {parent.Id} is Done, so it can't take new subtasks.", SingleError(problem, "ParentId"));
+        Assert.Equal($"Task {parent.Id} is Done, so it can't take new open subtasks.", SingleError(problem, "ParentId"));
+    }
+
+    [Fact]
+    public async Task A_Done_subtask_may_go_under_a_Done_parent()
+    {
+        var grandparent = repo.Seed("finished", StatusType.Done);
+        var parent = repo.Seed("also finished", StatusType.Done, parentId: grandparent.Id);
+
+        var result = await workflow.CreateAsync(NewRequest(parentId: parent.Id, status: StatusType.Done));
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(parent.Id, result.Value!.ParentId);
     }
 
     [Fact]
@@ -101,14 +113,55 @@ public class TaskWorkflowTests
     }
 
     [Fact]
-    public async Task Only_the_direct_parent_being_Done_matters()
+    public async Task A_Done_ancestor_above_an_open_parent_matters_too()
     {
         var grandparent = repo.Seed("finished", StatusType.Done);
         var parent = repo.Seed("open", parentId: grandparent.Id);
 
-        var result = await workflow.CreateAsync(NewRequest(parentId: parent.Id));
+        var problem = AssertProblem(await workflow.CreateAsync(NewRequest(parentId: parent.Id)), ProblemKind.Validation);
 
-        Assert.True(result.Succeeded);
+        Assert.Equal($"Task {grandparent.Id}, above this task, is Done, so it can't take on open work. Reopen it first.", SingleError(problem, "ParentId"));
+    }
+
+    [Fact]
+    public async Task A_Cancelled_subtask_may_go_under_a_parent_whose_own_parent_is_Done()
+    {
+        var grandparent = repo.Seed("finished", StatusType.Done);
+        var parent = repo.Seed("dropped", StatusType.Cancelled, parentId: grandparent.Id);
+
+        Assert.True((await workflow.CreateAsync(NewRequest(parentId: parent.Id, status: StatusType.Cancelled))).Succeeded);
+    }
+
+    [Fact]
+    public async Task Reopening_walks_every_ancestor_not_just_the_parent()
+    {
+        // A Done task under a Cancelled one under a Done one: reopening it would leave open work
+        // (ToDo) beneath a Done task, with only a Cancelled task in between.
+        var grandparent = repo.Seed("finished", StatusType.Done);
+        var parent = repo.Seed("dropped", StatusType.Cancelled, parentId: grandparent.Id);
+        var child = repo.Seed("did it", StatusType.Done, parentId: parent.Id);
+
+        var result = await workflow.MoveAsync(child.Id, StatusMoves.Reopen);
+
+        var problem = AssertProblem(result, ProblemKind.Conflict);
+        Assert.Equal("Task cannot be reopened", problem.Title);
+        Assert.Contains($"Task {grandparent.Id}", problem.Detail);
+        Assert.Equal(StatusType.Done, child.Status);
+
+        // Once the top of the chain is open again, the reopen goes through.
+        Assert.True((await workflow.MoveAsync(grandparent.Id, StatusMoves.Reopen)).Succeeded);
+        Assert.True((await workflow.MoveAsync(child.Id, StatusMoves.Reopen)).Succeeded);
+        Assert.Equal(StatusType.ToDo, child.Status);
+    }
+
+    [Fact]
+    public async Task Reopening_a_Cancelled_task_checks_every_ancestor_too()
+    {
+        var grandparent = repo.Seed("finished", StatusType.Done);
+        var parent = repo.Seed("dropped", StatusType.Cancelled, parentId: grandparent.Id);
+        var child = repo.Seed("dropped too", StatusType.Cancelled, parentId: parent.Id);
+
+        AssertProblem(await workflow.MoveAsync(child.Id, StatusMoves.Reopen), ProblemKind.Conflict);
     }
 
     [Fact]
@@ -408,5 +461,249 @@ public class TaskWorkflowTests
         Assert.True(result.Succeeded);
         Assert.Equal(StatusType.Done, parent.Status);
         Assert.Equal(StatusType.Done, child.Status);
+    }
+
+    // ---- completion log --------------------------------------------------------------
+
+    [Fact]
+    public async Task Completing_writes_one_log_entry_for_the_occurrence_in_the_same_save()
+    {
+        var due = new DateTime(2026, 11, 23, 9, 0, 0);
+        var task = repo.Seed(new TaskItem { Id = 0, Title = "weekly", DueDate = due, ScheduledDate = due.AddDays(-2), Recurrence = "FREQ=WEEKLY" });
+
+        var result = await workflow.CompleteAsync(task.Id, note: "  went fine  ");
+
+        Assert.True(result.Succeeded);
+        var entry = Assert.Single(repo.Completions);
+        Assert.Equal(task.Id, entry.TaskId);
+        Assert.Equal(Now, entry.CompletedAt);
+        Assert.Equal(task.History.CompletedAt, entry.CompletedAt);
+        Assert.False(entry.Skipped);
+        Assert.Equal("went fine", entry.Note);
+        Assert.Equal(due, entry.DueDate);                    // the occurrence that was done,
+        Assert.Equal(due.AddDays(-2), entry.ScheduledDate);
+        Assert.Equal(due.AddDays(7), task.DueDate);          // not the one the task moved on to
+        Assert.Equal(1, repo.Saves);
+    }
+
+    [Fact]
+    public async Task A_plain_task_gets_a_log_entry_too_and_a_blank_note_is_stored_as_null()
+    {
+        var task = repo.Seed("task");
+
+        Assert.True((await workflow.CompleteAsync(task.Id, note: "   ")).Succeeded);
+
+        var entry = Assert.Single(repo.Completions);
+        Assert.Null(entry.Note);
+        Assert.Null(entry.DueDate);
+        Assert.Null(entry.ScheduledDate);
+    }
+
+    [Fact]
+    public async Task A_note_longer_than_the_limit_after_trimming_is_a_validation_problem_and_nothing_changes()
+    {
+        var task = repo.Seed("task");
+
+        var problem = AssertProblem(await workflow.CompleteAsync(task.Id, note: new string('x', 4001)), ProblemKind.Validation);
+
+        Assert.Contains("4000", SingleError(problem, "Note"));
+        Assert.Equal(StatusType.ToDo, task.Status);
+        Assert.Empty(repo.Completions);
+        Assert.Equal(0, repo.Saves);
+
+        Assert.True((await workflow.CompleteAsync(task.Id, note: "  " + new string('x', 4000) + "  ")).Succeeded);
+        Assert.Equal(4000, Assert.Single(repo.Completions).Note!.Length);
+    }
+
+    [Fact]
+    public async Task A_refused_completion_writes_no_log_entry()
+    {
+        var task = repo.Seed("done", StatusType.Done);
+
+        AssertProblem(await workflow.CompleteAsync(task.Id), ProblemKind.Conflict);
+
+        Assert.Empty(repo.Completions);
+    }
+
+    // ---- skip ------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Skipping_moves_a_recurring_task_on_without_counting_it()
+    {
+        var lastDone = Now.AddDays(-7);
+        var task = repo.Seed(new TaskItem
+        {
+            Id = 0, Title = "weekly", DueDate = Now.Date, Recurrence = "FREQ=WEEKLY;COUNT=3", Status = StatusType.InProgress,
+            CompletionCount = 4, History = { CompletedAt = lastDone },
+        });
+
+        var result = await workflow.SkipAsync(task.Id, note: "away");
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(StatusType.ToDo, task.Status);
+        Assert.Equal(Now.Date.AddDays(7), task.DueDate);
+        Assert.Equal("FREQ=WEEKLY;COUNT=2", task.Recurrence); // a skip uses up an occurrence
+        Assert.Equal(4, task.CompletionCount);
+        Assert.Equal(lastDone, task.History.CompletedAt);
+        Assert.Equal(Now, task.History.UpdatedAt);
+
+        var entry = Assert.Single(repo.Completions);
+        Assert.True(entry.Skipped);
+        Assert.Equal("away", entry.Note);
+        Assert.Equal(Now, entry.CompletedAt);
+        Assert.Equal(Now.Date, entry.DueDate);
+        Assert.Equal(1, repo.Saves);
+    }
+
+    [Fact]
+    public async Task A_one_off_task_cannot_be_skipped()
+    {
+        var task = repo.Seed("one-off");
+
+        var problem = AssertProblem(await workflow.SkipAsync(task.Id), ProblemKind.Conflict);
+
+        Assert.Equal("Task cannot be skipped", problem.Title);
+        Assert.Equal(StatusType.ToDo, task.Status);
+        Assert.Empty(repo.Completions);
+        Assert.Equal(0, repo.Saves);
+    }
+
+    [Fact]
+    public async Task Open_subtasks_do_not_block_a_skip_and_are_reset_for_the_next_occurrence()
+    {
+        var parent = repo.Seed(new TaskItem { Id = 0, Title = "weekly", DueDate = Now.Date, Recurrence = "FREQ=WEEKLY" });
+        var inProgress = repo.Seed("in progress", StatusType.InProgress, parent.Id);
+        var todo = repo.Seed("todo", StatusType.ToDo, parent.Id);
+
+        var result = await workflow.SkipAsync(parent.Id);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(Now.Date.AddDays(7), parent.DueDate);
+        Assert.Equal(StatusType.ToDo, inProgress.Status);
+        Assert.Equal(StatusType.ToDo, todo.Status);
+    }
+
+    [Fact]
+    public async Task Skipping_the_last_occurrence_makes_the_task_Done_without_counting_it()
+    {
+        var task = repo.Seed(new TaskItem { Id = 0, Title = "last one", DueDate = Now.Date, Recurrence = "FREQ=DAILY;COUNT=1" });
+
+        var result = await workflow.SkipAsync(task.Id);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(StatusType.Done, task.Status);
+        Assert.Equal(0, task.CompletionCount);
+        Assert.Null(task.History.CompletedAt);
+        Assert.True(Assert.Single(repo.Completions).Skipped);
+    }
+
+    [Fact]
+    public async Task Open_subtasks_block_skipping_the_last_occurrence()
+    {
+        var parent = repo.Seed(new TaskItem { Id = 0, Title = "last one", DueDate = Now.Date, Recurrence = "FREQ=DAILY;COUNT=1" });
+        var open = repo.Seed("open", StatusType.ToDo, parent.Id);
+
+        var problem = AssertProblem(await workflow.SkipAsync(parent.Id), ProblemKind.Conflict);
+
+        Assert.Equal("Task has open subtasks", problem.Title);
+        Assert.Contains(open.Id.ToString(), problem.Detail);
+        Assert.Equal(StatusType.ToDo, parent.Status);
+        Assert.Equal(Now.Date, parent.DueDate);
+        Assert.Empty(repo.Completions);
+        Assert.Equal(0, repo.Saves);
+    }
+
+    [Fact]
+    public async Task A_Done_or_Cancelled_recurring_task_cannot_be_skipped()
+    {
+        var done = repo.Seed(new TaskItem { Id = 0, Title = "done", Status = StatusType.Done, DueDate = Now.Date, Recurrence = "FREQ=DAILY" });
+        var cancelled = repo.Seed(new TaskItem { Id = 0, Title = "cancelled", Status = StatusType.Cancelled, DueDate = Now.Date, Recurrence = "FREQ=DAILY" });
+
+        Assert.Equal("Task cannot be skipped", AssertProblem(await workflow.SkipAsync(done.Id), ProblemKind.Conflict).Title);
+        Assert.Equal("Task cannot be skipped", AssertProblem(await workflow.SkipAsync(cancelled.Id), ProblemKind.Conflict).Title);
+        Assert.Empty(repo.Completions);
+    }
+
+    // ---- reopening a Done task -------------------------------------------------------
+
+    // The same list the reopen endpoint passes.
+    private static readonly StatusType[] ReopenFrom = [StatusType.Cancelled, StatusType.Backlog, StatusType.Done];
+
+    private Task<ServiceResult<TaskItem>> Reopen(int id) =>
+        workflow.MoveAsync(id, StatusType.ToDo, ReopenFrom, "reopened", "Only a Cancelled, Backlog or Done task can be reopened.");
+
+    [Fact]
+    public async Task Reopening_a_Done_task_makes_it_ToDo_and_keeps_its_completion_history()
+    {
+        var completedAt = Now.AddDays(-1);
+        var task = repo.Seed(new TaskItem { Id = 0, Title = "done", Status = StatusType.Done, CompletionCount = 2, History = { CompletedAt = completedAt } });
+
+        var result = await Reopen(task.Id);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(StatusType.ToDo, task.Status);
+        Assert.Equal(2, task.CompletionCount);
+        Assert.Equal(completedAt, task.History.CompletedAt);
+        Assert.Equal(Now, task.History.UpdatedAt);
+        Assert.Equal(1, repo.Saves);
+    }
+
+    [Fact]
+    public async Task A_Done_subtask_of_a_Done_parent_cannot_be_reopened()
+    {
+        var parent = repo.Seed("parent", StatusType.Done);
+        var child = repo.Seed("child", StatusType.Done, parent.Id);
+
+        var problem = AssertProblem(await Reopen(child.Id), ProblemKind.Conflict);
+
+        Assert.Equal("Task cannot be reopened", problem.Title);
+        Assert.Equal(StatusType.Done, child.Status);
+        Assert.Equal(0, repo.Saves);
+    }
+
+    [Fact]
+    public async Task Reopening_a_Done_parent_leaves_its_subtasks_as_they_are()
+    {
+        var parent = repo.Seed("parent", StatusType.Done);
+        var child = repo.Seed("child", StatusType.Done, parent.Id);
+
+        Assert.True((await Reopen(parent.Id)).Succeeded);
+
+        Assert.Equal(StatusType.ToDo, parent.Status);
+        Assert.Equal(StatusType.Done, child.Status);
+    }
+
+    [Theory]
+    [InlineData(StatusType.InProgress)]
+    [InlineData(StatusType.Cancelled)]
+    public async Task Other_moves_still_cannot_start_from_Done(StatusType to)
+    {
+        var task = repo.Seed("done", StatusType.Done);
+
+        var problem = AssertProblem(
+            await workflow.MoveAsync(task.Id, to, [StatusType.Backlog, StatusType.ToDo, StatusType.InProgress], "moved", "Not from Done."),
+            ProblemKind.Conflict);
+
+        Assert.Equal("Task is Done", problem.Title);
+        Assert.Contains("Reopen it first", problem.Detail);
+        Assert.Equal(StatusType.Done, task.Status);
+    }
+
+    [Fact]
+    public async Task A_reopened_recurring_task_whose_series_ran_out_finishes_when_completed_again()
+    {
+        var task = repo.Seed(new TaskItem { Id = 0, Title = "last one", DueDate = Now.Date, Recurrence = "FREQ=DAILY;COUNT=1" });
+        Assert.True((await workflow.CompleteAsync(task.Id)).Succeeded);
+        Assert.Equal(StatusType.Done, task.Status);
+
+        Assert.True((await Reopen(task.Id)).Succeeded);
+        Assert.Equal(StatusType.ToDo, task.Status);
+        Assert.Equal("FREQ=DAILY;COUNT=1", task.Recurrence);
+        Assert.Equal(Now.Date, task.DueDate);
+
+        Assert.True((await workflow.CompleteAsync(task.Id)).Succeeded);
+        Assert.Equal(StatusType.Done, task.Status);
+        Assert.Equal(2, task.CompletionCount);
+        Assert.Equal(2, repo.Completions.Count);
     }
 }

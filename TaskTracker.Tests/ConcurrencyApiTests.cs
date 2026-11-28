@@ -59,6 +59,10 @@ public class ConcurrencyApiTests : IClassFixture<ApiFixture>
     private async Task<TaskResponse> GetTask(int id) =>
         (await _http.GetFromJsonAsync<TaskResponse>($"/api/tasks/{id}", Json))!;
 
+    // Records compare list fields (links) by reference, so compare what goes over the wire.
+    private static void AssertSameGroup(GroupResponse expected, GroupResponse actual) =>
+        Assert.Equal(JsonSerializer.Serialize(expected, Json), JsonSerializer.Serialize(actual, Json));
+
     private async Task<GroupResponse> GetGroup(int id) =>
         (await _http.GetFromJsonAsync<GroupResponse>($"/api/groups/{id}", Json))!;
 
@@ -178,7 +182,7 @@ public class ConcurrencyApiTests : IClassFixture<ApiFixture>
         Assert.Equal(HttpStatusCode.PreconditionFailed, update.StatusCode);
         Assert.Equal("Group has changed", await ProblemTitle(update));
         Assert.Equal(HttpStatusCode.PreconditionFailed, delete.StatusCode);
-        Assert.Equal(current, await GetGroup(group.Id));
+        AssertSameGroup(current, await GetGroup(group.Id));
 
         var deleted = await Send(HttpMethod.Delete, $"/api/groups/{group.Id}", ifMatch: Quoted(current.Version));
         Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
@@ -235,6 +239,45 @@ public class ConcurrencyApiTests : IClassFixture<ApiFixture>
         Assert.Equal(1, after.CompletionCount);
         Assert.Equal(new DateTime(2026, 12, 7, 9, 0, 0), after.DueDate); // moved on one week, not five
         Assert.Equal(StatusType.ToDo, after.Status);
+        Assert.Equal(1, (await Completions(task.Id)).Total);              // and logged once
+    }
+
+    private async Task<CompletionListResponse> Completions(int id) =>
+        (await _http.GetFromJsonAsync<CompletionListResponse>($"/api/tasks/{id}/completions", Json))!;
+
+    [Fact]
+    public async Task Simultaneous_skips_with_If_Match_count_once_and_the_rest_get_412()
+    {
+        var task = await CreateTask(new { title = "Pay rent", dueDate = "2026-12-01T00:00:00", recurrence = "FREQ=MONTHLY;BYMONTHDAY=1;COUNT=12" });
+        var ifMatch = Quoted(task.Version);
+
+        var responses = await Race(Enumerable.Range(0, 3)
+            .Select(_ => (Func<Task<HttpResponseMessage>>)(() => Send(HttpMethod.Post, $"/api/tasks/{task.Id}/skip", ifMatch: ifMatch)))
+            .ToArray());
+
+        Assert.Single(responses, r => r.StatusCode == HttpStatusCode.OK);
+        Assert.Equal(2, responses.Count(r => r.StatusCode == HttpStatusCode.PreconditionFailed));
+
+        var after = await GetTask(task.Id);
+        Assert.Equal(0, after.CompletionCount);
+        Assert.Equal(new DateTime(2027, 1, 1), after.DueDate);
+        Assert.Equal("FREQ=MONTHLY;BYMONTHDAY=1;COUNT=11", after.Recurrence);
+        var entry = Assert.Single((await Completions(task.Id)).Items);
+        Assert.True(entry.Skipped);
+    }
+
+    [Fact]
+    public async Task A_skip_racing_a_completion_lets_only_one_through()
+    {
+        var task = await CreateTask(new { title = "Weekly review", dueDate = "2026-11-30T09:00:00", recurrence = "FREQ=WEEKLY;BYDAY=MO" });
+
+        var responses = await Race(
+            () => Send(HttpMethod.Post, $"/api/tasks/{task.Id}/complete", new { note = "done" }),
+            () => Send(HttpMethod.Post, $"/api/tasks/{task.Id}/skip", new { note = "skipped" }));
+
+        Assert.Equal([HttpStatusCode.OK, HttpStatusCode.Conflict], responses.Select(r => r.StatusCode).Order());
+        Assert.Equal(new DateTime(2026, 12, 7, 9, 0, 0), (await GetTask(task.Id)).DueDate);
+        Assert.Single((await Completions(task.Id)).Items);
     }
 
     [Fact]
@@ -269,6 +312,7 @@ public class ConcurrencyApiTests : IClassFixture<ApiFixture>
         var after = await GetTask(task.Id);
         Assert.Equal(StatusType.Done, after.Status);
         Assert.Equal(1, after.CompletionCount);
+        Assert.Equal(1, (await Completions(task.Id)).Total);
     }
 
     [Fact]

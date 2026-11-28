@@ -8,7 +8,7 @@ namespace TaskTracker.Api.Dtos
     /// <summary>
     /// A JSON merge patch (RFC 7396) for a task (PATCH /api/tasks/{id}). A field that is left out
     /// keeps its current value; a field sent as null is cleared; any other value replaces it.
-    /// Lists (tags, groupIds) are replaced as a whole, never merged item by item.
+    /// Lists (tags, links, reminders, groupIds, blockedBy) are replaced as a whole, never merged item by item.
     /// </summary>
     /// <remarks>
     /// "Left out" and "null" both arrive as a null property value, so each setter records that it
@@ -28,13 +28,23 @@ namespace TaskTracker.Api.Dtos
         private StatusType? _status;
         private int? _priority;
         private List<string>? _tags;
+        private List<LinkDto>? _links;
+        private List<ReminderDto>? _reminders;
+        private decimal? _progress;
+        private decimal? _progressTarget;
+        private string? _progressUnit;
+        private string? _assignee;
         private List<int>? _groupIds;
         private int? _parentId;
         private int? _linkedTaskId;
+        private int? _milestoneId;
+        private List<int>? _blockedBy;
         private DateTime? _dueDate;
         private DateTime? _scheduledDate;
         private string? _recurrence;
         private RepeatFrom? _repeatFrom;
+        private string? _waitingOn;
+        private DateTime? _followUpDate;
 
         [StringLength(200)]
         [Description("New title, up to 200 characters. Can't be null or blank.")]
@@ -55,6 +65,24 @@ namespace TaskTracker.Api.Dtos
         [Description("The complete new list of tags (up to 20, each up to 50 characters). Replaces the current tags; null or [] clears them.")]
         public List<string>? Tags { get => _tags; set => Set(ref _tags, value); }
 
+        [Description("The complete new list of links (up to 20 of { url, label?, thumbnailUrl? }). Replaces the current links; null or [] clears them.")]
+        public List<LinkDto>? Links { get => _links; set => Set(ref _links, value); }
+
+        [Description("The complete new list of reminders (up to 5 of { minutesBefore, of? }). Replaces the current reminders; null or [] clears them.")]
+        public List<ReminderDto>? Reminders { get => _reminders; set => Set(ref _reminders, value); }
+
+        [Description("New progress, 0 or more. null clears it.")]
+        public decimal? Progress { get => _progress; set => Set(ref _progress, value); }
+
+        [Description("New progress target, above 0. null clears it (the progress then counts on its own).")]
+        public decimal? ProgressTarget { get => _progressTarget; set => Set(ref _progressTarget, value); }
+
+        [Description("New unit of the progress, up to 20 characters. null clears it. Needs a progress or a progressTarget once merged (400 otherwise).")]
+        public string? ProgressUnit { get => _progressUnit; set => Set(ref _progressUnit, value); }
+
+        [Description("New assignee, up to 100 characters (after trimming). null clears it.")]
+        public string? Assignee { get => _assignee; set => Set(ref _assignee, value); }
+
         [Description("The complete new list of group ids (up to 20). Replaces the current groups; null or [] takes the task out of all of them.")]
         public List<int>? GroupIds { get => _groupIds; set => Set(ref _groupIds, value); }
 
@@ -63,6 +91,12 @@ namespace TaskTracker.Api.Dtos
 
         [Description("Id of the earlier task this one links back to. null removes the link.")]
         public int? LinkedTaskId { get => _linkedTaskId; set => Set(ref _linkedTaskId, value); }
+
+        [Description("Id of the milestone to aim the task at. null takes it off its milestone.")]
+        public int? MilestoneId { get => _milestoneId; set => Set(ref _milestoneId, value); }
+
+        [Description("The complete new list of ids of the tasks that block this one (up to 20). Replaces the current list; null or [] clears it. While any of them is open the task can't be started or completed.")]
+        public List<int>? BlockedBy { get => _blockedBy; set => Set(ref _blockedBy, value); }
 
         [Description("New due date, without a timezone offset, e.g. 2026-12-01T17:00:00. null clears it.")]
         public DateTime? DueDate { get => _dueDate; set => Set(ref _dueDate, value); }
@@ -77,6 +111,12 @@ namespace TaskTracker.Api.Dtos
         [EnumDataType(typeof(RepeatFrom))]
         [Description("Schedule or Completion. null puts it back to the default, Schedule.")]
         public RepeatFrom? RepeatFrom { get => _repeatFrom; set => Set(ref _repeatFrom, value); }
+
+        [Description("Who or what the task is waiting on, up to 200 characters (after trimming). Only for a task that is, or with this patch becomes, Waiting (400 otherwise). null clears it. Left out, it is kept while the task stays Waiting and cleared when it leaves.")]
+        public string? WaitingOn { get => _waitingOn; set => Set(ref _waitingOn, value); }
+
+        [Description("When to chase the wait up, in the same format as dueDate. Only for a task that is, or with this patch becomes, Waiting (400 otherwise). null clears it. Left out, it is kept while the task stays Waiting and cleared when it leaves.")]
+        public DateTime? FollowUpDate { get => _followUpDate; set => Set(ref _followUpDate, value); }
 
         /// <summary>Whether the field (a property name, e.g. nameof(Title)) was in the patch, as a value or as null.</summary>
         public bool IsSet(string property) => _set.Contains(property);

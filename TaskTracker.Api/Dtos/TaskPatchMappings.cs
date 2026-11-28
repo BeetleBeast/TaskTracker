@@ -24,13 +24,23 @@ namespace TaskTracker.Api.Dtos
                 Description = task.Description,
                 Priority = task.Priority,
                 Tags = [.. task.Tags],
+                Links = task.Links.ToDtos(),
+                Reminders = task.Reminders.ToDtos(),
+                Progress = task.Progress,
+                ProgressTarget = task.ProgressTarget,
+                ProgressUnit = task.ProgressUnit,
+                Assignee = task.Assignee,
                 GroupIds = [.. task.Memberships.Select(m => m.GroupId).Order()],
                 ParentId = task.ParentId,
                 LinkedTaskId = task.LinkedTaskId,
+                MilestoneId = task.MilestoneId,
+                BlockedBy = [.. task.Dependencies.Select(d => d.BlockedById).Order()],
                 DueDate = task.DueDate,
                 ScheduledDate = task.ScheduledDate,
                 Recurrence = task.Recurrence,
                 RepeatFrom = task.RepeatFrom,
+                WaitingOn = task.WaitingOn,
+                FollowUpDate = task.FollowUpDate,
             };
         }
 
@@ -48,13 +58,49 @@ namespace TaskTracker.Api.Dtos
             if (patch.IsSet(nameof(TaskPatchRequest.Description))) target.Description = patch.Description;
             if (patch.IsSet(nameof(TaskPatchRequest.Priority))) target.Priority = patch.Priority;
             if (patch.IsSet(nameof(TaskPatchRequest.Tags))) target.Tags = patch.Tags;
+            if (patch.IsSet(nameof(TaskPatchRequest.Links))) target.Links = patch.Links;
+            if (patch.IsSet(nameof(TaskPatchRequest.Reminders))) target.Reminders = patch.Reminders;
+            if (patch.IsSet(nameof(TaskPatchRequest.Progress))) target.Progress = patch.Progress;
+            if (patch.IsSet(nameof(TaskPatchRequest.ProgressTarget))) target.ProgressTarget = patch.ProgressTarget;
+            if (patch.IsSet(nameof(TaskPatchRequest.ProgressUnit))) target.ProgressUnit = patch.ProgressUnit;
+            if (patch.IsSet(nameof(TaskPatchRequest.Assignee))) target.Assignee = patch.Assignee;
             if (patch.IsSet(nameof(TaskPatchRequest.GroupIds))) target.GroupIds = patch.GroupIds;
             if (patch.IsSet(nameof(TaskPatchRequest.ParentId))) target.ParentId = patch.ParentId;
             if (patch.IsSet(nameof(TaskPatchRequest.LinkedTaskId))) target.LinkedTaskId = patch.LinkedTaskId;
+            if (patch.IsSet(nameof(TaskPatchRequest.MilestoneId))) target.MilestoneId = patch.MilestoneId;
+            if (patch.IsSet(nameof(TaskPatchRequest.BlockedBy))) target.BlockedBy = patch.BlockedBy;
             if (patch.IsSet(nameof(TaskPatchRequest.DueDate))) target.DueDate = patch.DueDate;
             if (patch.IsSet(nameof(TaskPatchRequest.ScheduledDate))) target.ScheduledDate = patch.ScheduledDate;
             if (patch.IsSet(nameof(TaskPatchRequest.Recurrence))) target.Recurrence = patch.Recurrence;
             if (patch.IsSet(nameof(TaskPatchRequest.RepeatFrom))) target.RepeatFrom = patch.RepeatFrom ?? RepeatFrom.Schedule;
+            if (patch.IsSet(nameof(TaskPatchRequest.WaitingOn))) target.WaitingOn = patch.WaitingOn;
+            if (patch.IsSet(nameof(TaskPatchRequest.FollowUpDate))) target.FollowUpDate = patch.FollowUpDate;
+
+            // The task's current wait goes when the result isn't Waiting (e.g. a patch of only the
+            // status, from Waiting to InProgress). A wait the patch itself sends is kept, so that
+            // validation reports it: it can't be set on a task that won't be Waiting.
+            if (target.Status != StatusType.Waiting)
+            {
+                if (!patch.IsSet(nameof(TaskPatchRequest.WaitingOn))) target.WaitingOn = null;
+                if (!patch.IsSet(nameof(TaskPatchRequest.FollowUpDate))) target.FollowUpDate = null;
+            }
+        }
+
+        /// <summary>
+        /// The update request that would make the task <paramref name="status"/> and change nothing
+        /// else, except that leaving Waiting also drops the wait (WaitingOn and FollowUpDate). Used by
+        /// the status moves.
+        /// </summary>
+        public static UpdateTaskRequest ToMoveRequest(this TaskItem task, StatusType status)
+        {
+            var request = task.ToUpdateRequest();
+            request.Status = status;
+            if (status != StatusType.Waiting)
+            {
+                request.WaitingOn = null;
+                request.FollowUpDate = null;
+            }
+            return request;
         }
     }
 }

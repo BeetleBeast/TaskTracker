@@ -8,20 +8,52 @@ namespace TaskTracker.Api.Repositories
     {
         public async Task<List<GroupWithCount>> ListAsync(bool? archived, CancellationToken ct = default)
         {
-            IQueryable<Group> query = db.Groups.AsNoTracking();
-
-            if (archived is { } wanted)
-                query = query.Where(g => g.Archived == wanted);
-
-            var groups = await query
+            // Every group is loaded once, and the archived filter is applied here: the counts need
+            // every group, including archived subgroups that the list hides. Counts for the whole
+            // list then take a fixed number of queries, not one per group.
+            var all = await db.Groups.AsNoTracking()
                 .OrderBy(g => g.Name)
                 .ThenBy(g => g.Id)
                 .ToListAsync(ct);
 
-            // Counts for every listed group at once: two queries in all, not one per group.
-            var counts = await GroupTaskCounts.ForAsync(db, groups.Select(g => g.Id).ToList(), ct);
+            var groups = archived is { } wanted
+                ? all.Where(g => g.Archived == wanted).ToList()
+                : all;
 
-            return groups.Select(g => new GroupWithCount(g, counts[g.Id])).ToList();
+            var counts = await GroupTaskCounts.ForAsync(
+                db, all.Select(g => new GroupLink(g.Id, g.ParentId)).ToList(), groups.Select(g => g.Id).ToList(), ct);
+
+            var milestones = await GetMilestonesAsync(groups.Select(g => g.Id).ToList(), ct);
+
+            return groups.Select(g => new GroupWithCount(g, counts[g.Id]) { Milestones = milestones.GetValueOrDefault(g.Id) }).ToList();
+        }
+
+        // One query for all the groups: every Active milestone, and every Reached one that no other
+        // Reached milestone of its group beats (later ReachedAt, or the same moment and a higher id).
+        public async Task<Dictionary<int, GroupMilestones>> GetMilestonesAsync(IReadOnlyCollection<int> groupIds, CancellationToken ct = default)
+        {
+            var result = new Dictionary<int, GroupMilestones>();
+            if (groupIds.Count == 0) return result;
+
+            var ids = groupIds.ToArray();
+            var rows = await db.Milestones.AsNoTracking()
+                .Where(m => m.GroupId != null && ids.Contains(m.GroupId.Value))
+                .Where(m => m.Status == MilestoneStatus.Active
+                    || (m.Status == MilestoneStatus.Reached
+                        && !db.Milestones.Any(o => o.GroupId == m.GroupId && o.Status == MilestoneStatus.Reached
+                            && (o.ReachedAt > m.ReachedAt || (o.ReachedAt == m.ReachedAt && o.Id > m.Id)))))
+                .Select(m => new { GroupId = m.GroupId!.Value, m.Id, m.Status })
+                .ToListAsync(ct);
+
+            foreach (var row in rows)
+            {
+                var current = result.GetValueOrDefault(row.GroupId);
+                result[row.GroupId] = row.Status == MilestoneStatus.Active
+                    ? current with { ActiveId = row.Id }
+                    : current with { LastReachedId = row.Id };
+            }
+
+            return result;
         }
 
         public Task<Group?> GetAsync(int id, CancellationToken ct = default) =>
@@ -30,14 +62,23 @@ namespace TaskTracker.Api.Repositories
         public Task<Group?> GetForUpdateAsync(int id, CancellationToken ct = default) =>
             db.Groups.FirstOrDefaultAsync(g => g.Id == id, ct);
 
-        public async Task<GroupTaskCount> CountTasksAsync(int id, CancellationToken ct = default) =>
-            (await GroupTaskCounts.ForAsync(db, [id], ct)).GetValueOrDefault(id);
+        public async Task<GroupTaskCount> CountTasksAsync(int id, CancellationToken ct = default)
+        {
+            var links = await db.Groups.AsNoTracking()
+                .Select(g => new GroupLink(g.Id, g.ParentId))
+                .ToListAsync(ct);
+
+            return (await GroupTaskCounts.ForAsync(db, links, [id], ct)).GetValueOrDefault(id);
+        }
 
         public Task<bool> ExistsAsync(int id, CancellationToken ct = default) =>
             db.Groups.AnyAsync(g => g.Id == id, ct);
 
         public Task<bool> HasSubgroupsAsync(int id, CancellationToken ct = default) =>
             db.Groups.AnyAsync(g => g.ParentId == id, ct);
+
+        public Task<bool> HasMilestonesAsync(int id, CancellationToken ct = default) =>
+            db.Milestones.AnyAsync(m => m.GroupId == id, ct);
 
         public Task<bool> HasTasksAsync(int id, CancellationToken ct = default) =>
             db.TaskGroups.AnyAsync(m => m.GroupId == id, ct);

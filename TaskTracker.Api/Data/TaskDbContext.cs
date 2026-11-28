@@ -1,4 +1,8 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using TaskTracker.Api.Model;
 
 namespace TaskTracker.Api.Data
@@ -8,12 +12,40 @@ namespace TaskTracker.Api.Data
         public DbSet<TaskItem> Tasks => Set<TaskItem>();
         public DbSet<Group> Groups => Set<Group>();
         public DbSet<TaskGroup> TaskGroups => Set<TaskGroup>();
+        public DbSet<TaskNote> Notes => Set<TaskNote>();
+        public DbSet<TaskCompletion> Completions => Set<TaskCompletion>();
+        public DbSet<Milestone> Milestones => Set<Milestone>();
+        public DbSet<TaskDependency> Dependencies => Set<TaskDependency>();
+
+        // Reminders are written with the anchor as its name ("Due"), so the database can read it (see TaskRepository).
+        private static readonly JsonSerializerOptions ReminderJson = new() { Converters = { new JsonStringEnumConverter() } };
+
+        // Links and reminders are stored in the row as a JSON array. The comparer looks at the serialized form so
+        // EF notices an edited list.
+        private static void HasJsonListColumn<TItem>(PropertyBuilder<List<TItem>> property, JsonSerializerOptions? options) =>
+            property
+                .HasConversion(
+                    items => JsonSerializer.Serialize(items, options),
+                    json => JsonSerializer.Deserialize<List<TItem>>(json, options) ?? new List<TItem>(),
+                    new ValueComparer<List<TItem>>(
+                        (a, b) => JsonSerializer.Serialize(a, options) == JsonSerializer.Serialize(b, options),
+                        items => JsonSerializer.Serialize(items, options).GetHashCode(),
+                        items => JsonSerializer.Deserialize<List<TItem>>(JsonSerializer.Serialize(items, options), options)!))
+                .HasColumnType("nvarchar(max)")
+                .IsRequired();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             modelBuilder.Entity<TaskItem>(task =>
             {
-                task.ToTable("Tasks", t => t.HasCheckConstraint("CK_Tasks_Priority", "[Priority] IS NULL OR [Priority] BETWEEN 1 AND 10"));
+                task.ToTable("Tasks", t =>
+                {
+                    t.HasCheckConstraint("CK_Tasks_Priority", "[Priority] IS NULL OR [Priority] BETWEEN 1 AND 10");
+                    t.HasCheckConstraint("CK_Tasks_Progress", "[Progress] IS NULL OR [Progress] >= 0");
+                    t.HasCheckConstraint("CK_Tasks_ProgressTarget", "[ProgressTarget] IS NULL OR [ProgressTarget] > 0");
+                    // A unit measures a progress or a target, so it needs one of them.
+                    t.HasCheckConstraint("CK_Tasks_ProgressUnit", "[ProgressUnit] IS NULL OR [Progress] IS NOT NULL OR [ProgressTarget] IS NOT NULL");
+                });
 
                 task.HasKey(t => t.Id);
                 task.Property(t => t.Id).ValueGeneratedOnAdd();
@@ -23,10 +55,23 @@ namespace TaskTracker.Api.Data
 
                 // Enums as text so the table is readable and survives reordering the enum.
                 task.Property(t => t.Status).HasConversion<string>().HasMaxLength(20);
+
+                // Only set while the task is Waiting (the workflow clears them when it leaves).
+                task.Property(t => t.WaitingOn).HasMaxLength(TaskItem.MaxWaitingOnLength);
                 task.Property(t => t.RepeatFrom).HasConversion<string>().HasMaxLength(20);
 
                 // Stored in the row as a JSON array (EF Core primitive collection).
                 task.Property(t => t.Tags);
+
+                // Also JSON arrays in the row.
+                HasJsonListColumn(task.Property(t => t.Links), null);
+                HasJsonListColumn(task.Property(t => t.Reminders), ReminderJson);
+
+                // Progress is a decimal(18,4) measure; its unit and the assignee are short text.
+                task.Property(t => t.Progress).HasPrecision(18, 4);
+                task.Property(t => t.ProgressTarget).HasPrecision(18, 4);
+                task.Property(t => t.ProgressUnit).HasMaxLength(TaskItem.MaxProgressUnitLength);
+                task.Property(t => t.Assignee).HasMaxLength(TaskItem.MaxAssigneeLength);
 
                 // RRULE strings are short.
                 task.Property(t => t.Recurrence).HasMaxLength(500);
@@ -61,11 +106,22 @@ namespace TaskTracker.Api.Data
                 //     win, and an UpdatedAt index would be rewritten on every edit.
                 //   - Sorting by due date puts undated tasks last (a CASE sort key), which no index can serve.
                 // Revisit if lists of tens of thousands of tasks become normal.
+                // The milestone the task is aimed at. Restrict: a milestone that tasks still point at cannot be deleted.
+                task.HasOne<Milestone>()
+                    .WithMany()
+                    .HasForeignKey(t => t.MilestoneId)
+                    .OnDelete(DeleteBehavior.Restrict);
+
                 task.HasIndex(t => t.Status);
                 task.HasIndex(t => t.DueDate);
                 task.HasIndex(t => t.ScheduledDate);
                 task.HasIndex(t => t.ParentId);
+
+                // The manual order among siblings (Rank is a BIGINT, neighbours RankGap apart). This index
+                // serves "the siblings of X in order", which every move, create and reparent reads.
+                task.HasIndex(t => new { t.ParentId, t.Rank });
                 task.HasIndex(t => t.LinkedTaskId);
+                task.HasIndex(t => t.MilestoneId);
             });
 
             modelBuilder.Entity<Group>(group =>
@@ -78,6 +134,7 @@ namespace TaskTracker.Api.Data
                 group.Property(g => g.Name).HasMaxLength(100).IsRequired();
                 group.Property(g => g.Description).HasMaxLength(500);
                 group.Property(g => g.Color).HasMaxLength(7); // "#rrggbb"
+                HasJsonListColumn(group.Property(g => g.Links), null);
 
                 group.Property(g => g.RowVersion).IsRowVersion();
 
@@ -96,6 +153,41 @@ namespace TaskTracker.Api.Data
                 group.HasIndex(g => new { g.ParentId, g.Name })
                     .IsUnique()
                     .HasFilter(null);
+            });
+
+            // Milestones: targets that tasks are aimed at, in a group (project) or in none.
+            modelBuilder.Entity<Milestone>(milestone =>
+            {
+                milestone.ToTable("Milestones");
+
+                milestone.HasKey(m => m.Id);
+                milestone.Property(m => m.Id).ValueGeneratedOnAdd();
+
+                milestone.Property(m => m.Name).HasMaxLength(Milestone.MaxNameLength).IsRequired();
+                milestone.Property(m => m.Kind).HasMaxLength(Milestone.MaxKindLength);
+                milestone.Property(m => m.Description).HasMaxLength(Milestone.MaxDescriptionLength);
+                milestone.Property(m => m.Status).HasConversion<string>().HasMaxLength(20);
+
+                milestone.Property(m => m.RowVersion).IsRowVersion();
+
+                // No cascade: deleting a group never silently deletes its milestones.
+                milestone.HasOne<Group>()
+                    .WithMany()
+                    .HasForeignKey(m => m.GroupId)
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                // Names are unique within a group, ignoring case, null group included (the filter is
+                // switched off for the same reason as on the group names). Also serves lookups by GroupId.
+                milestone.HasIndex(m => new { m.GroupId, m.Name })
+                    .IsUnique()
+                    .HasFilter(null);
+
+                // At most one Active milestone per group, null group included (SQL Server treats NULLs
+                // as equal in a unique index). The workflow checks it first for a clear answer; this
+                // index is what holds when two requests race.
+                milestone.HasIndex(m => m.GroupId, "IX_Milestones_GroupId_Active")
+                    .IsUnique()
+                    .HasFilter("[Status] = N'Active'");
             });
 
             // Which tasks are directly in which groups. The rows go when the task goes; a group
@@ -117,6 +209,72 @@ namespace TaskTracker.Api.Data
                     .OnDelete(DeleteBehavior.Restrict);
 
                 link.HasIndex(m => m.GroupId);
+            });
+
+            // Which task is blocked by which. NO ACTION on both keys: SQL Server forbids two cascade
+            // paths from the same table, so deleting a task removes its rows (both directions) in code,
+            // in the same save as the delete. Being a blocker never stops a task being deleted.
+            modelBuilder.Entity<TaskDependency>(link =>
+            {
+                link.ToTable("TaskDependencies", t => t.HasCheckConstraint("CK_TaskDependencies_NotSelf", "[TaskId] <> [BlockedById]"));
+
+                link.HasKey(d => new { d.TaskId, d.BlockedById });
+
+                link.HasOne<TaskItem>()
+                    .WithMany(t => t.Dependencies)
+                    .HasForeignKey(d => d.TaskId)
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                link.HasOne<TaskItem>()
+                    .WithMany()
+                    .HasForeignKey(d => d.BlockedById)
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                // The key serves "what blocks this task"; this serves "what does this task block".
+                link.HasIndex(d => d.BlockedById);
+            });
+
+            // Append-only notes on a task. They live in their own table with no navigation from the
+            // task, so adding one never writes (or moves the rowversion of) the task row. They go
+            // when the task goes.
+            modelBuilder.Entity<TaskNote>(note =>
+            {
+                note.ToTable("TaskNotes");
+
+                note.HasKey(n => n.Id);
+                note.Property(n => n.Id).ValueGeneratedOnAdd();
+
+                note.Property(n => n.Body).HasMaxLength(4000).IsRequired();
+                note.Property(n => n.Kind).HasConversion<string>().HasMaxLength(20);
+
+                note.HasOne<TaskItem>()
+                    .WithMany()
+                    .HasForeignKey(n => n.TaskId)
+                    .OnDelete(DeleteBehavior.Cascade);
+
+                // Notes are listed per task, oldest first: this index is that filter and sort.
+                note.HasIndex(n => new { n.TaskId, n.CreatedAt });
+            });
+
+            // The completion log: one row per complete or skip. Like notes, no navigation from the
+            // task, so a row is written in the same save as the task change but never by itself
+            // writes the task row. The rows go when the task goes.
+            modelBuilder.Entity<TaskCompletion>(completion =>
+            {
+                completion.ToTable("TaskCompletions");
+
+                completion.HasKey(c => c.Id);
+                completion.Property(c => c.Id).ValueGeneratedOnAdd();
+
+                completion.Property(c => c.Note).HasMaxLength(TaskCompletion.MaxNoteLength);
+
+                completion.HasOne<TaskItem>()
+                    .WithMany()
+                    .HasForeignKey(c => c.TaskId)
+                    .OnDelete(DeleteBehavior.Cascade);
+
+                // Listed per task, newest first: this index is that filter and sort.
+                completion.HasIndex(c => new { c.TaskId, c.CompletedAt });
             });
         }
     }

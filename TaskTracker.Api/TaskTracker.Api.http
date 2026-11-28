@@ -8,7 +8,7 @@ Accept: application/json
 GET {{TaskTracker.Api_HostAddress}}/api/tasks?status=ToDo&status=InProgress&tag=home&tag=urgent&dueFrom=2026-11-01&dueTo=2026-11-30
 Accept: application/json
 
-### Tasks in group 1 or any group nested inside it (repeat groupId to require several)
+### Tasks in group 1, any group nested inside it, or subtasks of those tasks (repeat groupId to require several)
 GET {{TaskTracker.Api_HostAddress}}/api/tasks?groupId=1&groupId=2
 Accept: application/json
 
@@ -18,6 +18,14 @@ Accept: application/json
 
 ### What is overdue and still open
 GET {{TaskTracker.Api_HostAddress}}/api/tasks?overdue=true
+Accept: application/json
+
+### What I'm waiting on, and which waits are due a nudge by the end of the week (followUpFrom/followUpTo are whole days)
+GET {{TaskTracker.Api_HostAddress}}/api/tasks?status=Waiting&followUpTo=2026-11-29
+Accept: application/json
+
+### What others are checking for me
+GET {{TaskTracker.Api_HostAddress}}/api/tasks?status=InReview
 Accept: application/json
 
 ### Most important first (sort: DueDate, ScheduledDate, Priority, CreatedAt, UpdatedAt, Title; order: Asc, Desc)
@@ -94,6 +102,102 @@ Content-Type: application/json
   "linkedTaskId": 1
 }
 
+### Record finished work: create a task as Done. completedAt is optional (left out it stays empty, never "now") and gives the
+### completion log one entry; createdAt is optional too. completionCount is 1, and it is locked like any Done task. 400 for a repeating task
+POST {{TaskTracker.Api_HostAddress}}/api/tasks
+Content-Type: application/json
+
+{
+  "title": "Release v0.2",
+  "status": "Done",
+  "createdAt": "2025-02-01T10:00:00",
+  "completedAt": "2025-03-01T17:30:00"
+}
+
+### Create a task in any other status, e.g. Waiting with its wait
+POST {{TaskTracker.Api_HostAddress}}/api/tasks
+Content-Type: application/json
+
+{
+  "title": "Quote for the roof",
+  "status": "Waiting",
+  "waitingOn": "the roofer",
+  "followUpDate": "2026-12-01T09:00:00"
+}
+
+### Correct when a task was created and last completed. Works on Done tasks too; updatedAt stays, the version moves on.
+### Left out = kept, null clears completedAt (createdAt can't be cleared). The completion log is not rewritten. If-Match is optional
+PUT {{TaskTracker.Api_HostAddress}}/api/tasks/1/history
+Content-Type: application/json
+
+{
+  "createdAt": "2025-01-15T09:00:00",
+  "completedAt": "2025-03-02T09:00:00"
+}
+
+### Import a tree of tasks, all or nothing: groups and milestones by name (a path when a name is used twice), notes in order,
+### subtasks in order, and keys for blockedBy inside the import. createMissing creates missing groups (top-level or along the path)
+### and milestones (Planned). A milestone is "Group/name": naming the group by its whole path ("coding/TaskTracker/v0.2") stays
+### unambiguous whatever else exists ("TaskTracker/v0.2" is a 400 when two groups are called TaskTracker). A "/" always separates,
+### so group and milestone names can't contain one. 1 to 1000 tasks in all. One 400 lists every problem by its path, e.g. tasks[0].subtasks[1].title
+POST {{TaskTracker.Api_HostAddress}}/api/tasks/import
+Content-Type: application/json
+
+{
+  "createMissing": true,
+  "tasks": [
+    {
+      "title": "Release v0.2",
+      "status": "Done",
+      "completedAt": "2025-03-01T17:30:00",
+      "groups": ["coding/TaskTracker"],
+      "milestone": "coding/TaskTracker/v0.2",
+      "notes": [ { "body": "Shipped on time.", "kind": "Log" } ],
+      "subtasks": [
+        { "title": "Fix the login bug", "status": "Done", "key": "login" },
+        { "title": "Write release notes", "status": "Done", "blockedBy": ["login"] }
+      ]
+    },
+    {
+      "title": "Release v0.3",
+      "groups": ["coding/TaskTracker"],
+      "milestone": "coding/TaskTracker/v0.3",
+      "subtasks": [ { "title": "Dark mode" }, { "title": "Export to CSV", "priority": 6 } ]
+    }
+  ]
+}
+
+### Copy a task tree (a template: any ordinary task, with its subtasks) as new tasks, with the dates moved to a new anchor. The template's anchor is its
+### milestone's targetDate, or else its dueDate, or else its scheduledDate; the new anchor is anchorDate, or else the targetDate of milestoneId. Every
+### dueDate and scheduledDate moves by the difference, so "2 weeks before the release" stays that. All fields are optional (no body copies the tree as it is).
+### Backlog stays Backlog, every other status becomes ToDo; Cancelled subtasks are not copied. 201 with { root, items, tasksCopied } and the root's Location and ETag
+POST {{TaskTracker.Api_HostAddress}}/api/tasks/12/copy
+Content-Type: application/json
+
+{
+  "title": "Release v0.4 checklist",
+  "milestoneId": 4,
+  "groupIds": [1],
+  "includeSubtasks": true
+}
+
+### Copy a task tree as the last subtask of another task, with the dates moved to a day you pick (anchorDate wins over the milestone's targetDate)
+POST {{TaskTracker.Api_HostAddress}}/api/tasks/12/copy
+Content-Type: application/json
+
+{
+  "parentId": 30,
+  "anchorDate": "2027-03-10T00:00:00"
+}
+
+### Copy just the task itself, dates as they are
+POST {{TaskTracker.Api_HostAddress}}/api/tasks/12/copy
+Content-Type: application/json
+
+{
+  "includeSubtasks": false
+}
+
 ### Create a task that is in two groups at once (use real group ids)
 POST {{TaskTracker.Api_HostAddress}}/api/tasks
 Content-Type: application/json
@@ -109,6 +213,131 @@ Content-Type: application/json
 
 {
   "groupIds": [2]
+}
+
+### Replace a task's links. Works on Done tasks too; an empty list removes them all
+PUT {{TaskTracker.Api_HostAddress}}/api/tasks/1/links
+Content-Type: application/json
+
+{
+  "links": [
+    { "url": "https://github.com/BeetleBeast/TaskTracker/issues/3", "label": "Issue" },
+    { "url": "https://example.com/spec", "thumbnailUrl": "https://example.com/spec.png" }
+  ]
+}
+
+### Create a task with reminders (up to 5; minutesBefore counts back from dueDate, or from scheduledDate with of: Scheduled), a progress towards a target, and who it is for
+POST {{TaskTracker.Api_HostAddress}}/api/tasks
+Content-Type: application/json
+
+{
+  "title": "Write the thesis draft",
+  "dueDate": "2026-12-01T09:00:00",
+  "reminders": [
+    { "minutesBefore": 1440 },
+    { "minutesBefore": 60, "of": "Due" },
+    { "minutesBefore": 2880, "of": "Scheduled" }
+  ],
+  "progress": 120,
+  "progressTarget": 300,
+  "progressUnit": "pages",
+  "assignee": "Sam"
+}
+
+### Tasks with a reminder between two times (both inclusive; a notifier asks for the window since its last run). Done and Cancelled are never reminded
+GET {{TaskTracker.Api_HostAddress}}/api/tasks?remindFrom=2026-11-30T08:00:00&remindTo=2026-11-30T09:00:00
+Accept: application/json
+
+### Only the tasks Sam is for or did (exact match, ignoring case)
+GET {{TaskTracker.Api_HostAddress}}/api/tasks?assignee=Sam
+Accept: application/json
+
+### Set who a task is for or who did it. Works on Done tasks too; null (or blank text) clears it
+PUT {{TaskTracker.Api_HostAddress}}/api/tasks/1/assignee
+Content-Type: application/json
+
+{
+  "assignee": "Sam"
+}
+
+### Change only the progress of a task (a JSON merge patch: left out = kept, null = cleared). A unit left without a progress or a progressTarget is a 400
+PATCH {{TaskTracker.Api_HostAddress}}/api/tasks/1
+Content-Type: application/merge-patch+json
+
+{
+  "progress": 180,
+  "progressTarget": 300
+}
+
+### Aim a task at a milestone (use a real milestone id). Works on Done tasks too; null takes it off its milestone
+PUT {{TaskTracker.Api_HostAddress}}/api/tasks/1/milestone
+Content-Type: application/json
+
+{
+  "milestoneId": 1
+}
+
+### Tasks aimed at milestone 1
+GET {{TaskTracker.Api_HostAddress}}/api/tasks?milestoneId=1
+Accept: application/json
+
+### Move a task among its siblings (the tasks with the same parentId): put task 3 directly before sibling 2. Works on Done tasks too
+POST {{TaskTracker.Api_HostAddress}}/api/tasks/3/move
+Content-Type: application/json
+
+{
+  "before": 2
+}
+
+### Put it directly after a sibling instead
+POST {{TaskTracker.Api_HostAddress}}/api/tasks/3/move
+Content-Type: application/json
+
+{
+  "after": 2
+}
+
+### First or last among its siblings (an empty body, {}, means last)
+POST {{TaskTracker.Api_HostAddress}}/api/tasks/3/move
+Content-Type: application/json
+
+{
+  "position": "first"
+}
+
+### Move only if nobody changed the task since you read it (412 otherwise)
+POST {{TaskTracker.Api_HostAddress}}/api/tasks/3/move
+Content-Type: application/json
+If-Match: "00000000000007D1"
+
+{
+  "position": "last"
+}
+
+### One task's subtasks in their manual order (use topLevel=true instead of parentId for the top-level tasks)
+GET {{TaskTracker.Api_HostAddress}}/api/tasks?parentId=1&sort=Rank
+Accept: application/json
+
+
+### Make a task wait for others (use real task ids). While any is open it can't be started or completed (409). Works on Done tasks too; [] clears it
+PUT {{TaskTracker.Api_HostAddress}}/api/tasks/1/blocked-by
+Content-Type: application/json
+
+{
+  "blockedBy": [2, 3]
+}
+
+### Tasks that are blocked right now (blocked=false: the ones that are not). Each task also carries blockedBy, blocked and blocking
+GET {{TaskTracker.Api_HostAddress}}/api/tasks?blocked=true
+Accept: application/json
+
+### Create a task that is blocked by task 2 (blockedBy is also accepted by PUT and PATCH)
+POST {{TaskTracker.Api_HostAddress}}/api/tasks
+Content-Type: application/json
+
+{
+  "title": "Deploy",
+  "blockedBy": [2]
 }
 
 ### Get one task
@@ -137,17 +366,78 @@ Content-Type: application/merge-patch+json
   "tags": ["health", "urgent"]
 }
 
-### Start a task (Backlog/ToDo -> InProgress; 409 for Cancelled or Done)
+### Move to Waiting and say on whom in one patch (waitingOn and followUpDate need a Waiting task: 400 otherwise)
+PATCH {{TaskTracker.Api_HostAddress}}/api/tasks/1
+Content-Type: application/merge-patch+json
+
+{
+  "status": "Waiting",
+  "waitingOn": "The delivery of the new pump",
+  "followUpDate": "2026-12-02T09:00:00"
+}
+
+### Start a task (Backlog/ToDo/Waiting/InReview -> InProgress; 409 for Cancelled, for Done until it is reopened, or while an open task blocks it)
 POST {{TaskTracker.Api_HostAddress}}/api/tasks/1/start
 
-### Cancel a task (Backlog/ToDo/InProgress -> Cancelled; 409 for Done)
+### Set a task to Waiting: blocked by someone else (Backlog/ToDo/InProgress/InReview -> Waiting). The body is optional
+POST {{TaskTracker.Api_HostAddress}}/api/tasks/1/wait
+Content-Type: application/json
+
+{
+  "waitingOn": "Sam's reply about the quote",
+  "followUpDate": "2026-12-01T09:00:00"
+}
+
+### Change the wait of a Waiting task (left out = kept, null = cleared; the same values again change nothing)
+POST {{TaskTracker.Api_HostAddress}}/api/tasks/1/wait
+Content-Type: application/json
+
+{
+  "followUpDate": "2026-12-03T09:00:00"
+}
+
+### Send a task for review: done by me, checked by someone else (ToDo/InProgress/Waiting -> InReview; start it again if changes are asked for)
+POST {{TaskTracker.Api_HostAddress}}/api/tasks/1/review
+
+### Cancel a task (any open status -> Cancelled; 409 for Done until it is reopened)
 POST {{TaskTracker.Api_HostAddress}}/api/tasks/1/cancel
 
-### Reopen a task (Cancelled/Backlog -> ToDo; 409 for InProgress or Done)
+### Reopen a task (Cancelled/Backlog/Done -> ToDo; a Done task keeps completedAt, completionCount and its completion log; 409 for InProgress, Waiting or InReview, or for a subtask of a Done parent)
 POST {{TaskTracker.Api_HostAddress}}/api/tasks/1/reopen
 
-### Complete a task (Done, or next occurrence if it recurs; 409 while it has open subtasks)
+### Complete a task from any open status (Done, or next occurrence if it recurs; 409 while it has open subtasks). No body needed
 POST {{TaskTracker.Api_HostAddress}}/api/tasks/1/complete
+
+### Complete with a note for the completion log (optional, up to 4000 characters)
+POST {{TaskTracker.Api_HostAddress}}/api/tasks/1/complete
+Content-Type: application/json
+
+{
+  "note": "Took longer than planned: the filter was clogged."
+}
+
+### Complete several tasks at once, all or nothing (use real task ids; 1 to 100, duplicates merged). Each is completed exactly as complete would, and
+### its open subtasks and open blockers that are in the same list don't stop it (children go before parents, blockers before what they block).
+### The note is optional and goes on every completion-log entry. 400 for an unknown id; one 409 listing every task that can't be completed, and nothing is saved
+POST {{TaskTracker.Api_HostAddress}}/api/tasks/bulk/complete
+Content-Type: application/json
+
+{
+  "ids": [4, 5, 6],
+  "note": "Cleared out before the move."
+}
+
+### Skip the current occurrence of a repeating task (moves on like complete, but isn't counted; 409 for a one-off task). The note is optional
+POST {{TaskTracker.Api_HostAddress}}/api/tasks/1/skip
+Content-Type: application/json
+
+{
+  "note": "Away this week."
+}
+
+### The task's completion log, newest first: every complete and skip, with the occurrence's dates
+GET {{TaskTracker.Api_HostAddress}}/api/tasks/1/completions?limit=50&offset=0
+Accept: application/json
 
 ### Update only if nobody changed the task since you read it (412 otherwise).
 ### Put the ETag from "Get one task" (or the task's version field, in quotes) in If-Match.
@@ -160,19 +450,38 @@ If-Match: "00000000000007D1"
   "status": "InProgress"
 }
 
-### Patch or move only if nobody changed the task since you read it (PATCH, start, cancel and reopen take If-Match too)
+### Patch or move only if nobody changed the task since you read it (PATCH, start, wait, review, cancel and reopen take If-Match too)
 PATCH {{TaskTracker.Api_HostAddress}}/api/tasks/1
 Content-Type: application/merge-patch+json
 If-Match: "00000000000007D1"
 
 { "status": "InProgress" }
 
-### Complete only the occurrence you saw: a second click with the old ETag gets 412 instead of skipping another week
+### Complete only the occurrence you saw: a second click with the old ETag gets 412 instead of skipping another week (skip takes If-Match the same way)
 POST {{TaskTracker.Api_HostAddress}}/api/tasks/1/complete
 If-Match: "00000000000007D1"
 
 ### Delete (409 while it still has subtasks or other tasks link to it)
 DELETE {{TaskTracker.Api_HostAddress}}/api/tasks/1
+
+### ---- Notes (append-only; allowed on Done and Cancelled tasks; the task's version and updatedAt don't change) ----
+
+### Add a note (kind is optional: Feedback, Decision or Log)
+POST {{TaskTracker.Api_HostAddress}}/api/tasks/1/notes
+Content-Type: application/json
+
+{
+  "body": "Sam prefers option B: cheaper and quicker to roll back.",
+  "kind": "Decision"
+}
+
+### List a task's notes, oldest first (limit and offset page through them)
+GET {{TaskTracker.Api_HostAddress}}/api/tasks/1/notes?limit=50&offset=0
+Accept: application/json
+
+### Get one note (use a real note id)
+GET {{TaskTracker.Api_HostAddress}}/api/tasks/1/notes/1
+Accept: application/json
 
 ### ---- Groups ----
 
@@ -187,7 +496,8 @@ Content-Type: application/json
 {
   "name": "coding",
   "description": "Everything to do with code",
-  "color": "#3366cc"
+  "color": "#3366cc",
+  "links": [{ "url": "https://example.com/coding", "label": "Wiki" }]
 }
 
 ### Create a group inside another (use a real parent id). Names are unique among siblings
@@ -214,5 +524,58 @@ Content-Type: application/json
   "archived": true
 }
 
-### Delete a group (409 while it has subgroups or tasks; archive it instead)
+### Delete a group (409 while it has subgroups, milestones or tasks; archive it instead)
 DELETE {{TaskTracker.Api_HostAddress}}/api/groups/1
+
+### ---- Milestones (targets that tasks are aimed at: a release, an event day, a deadline) ----
+
+### List milestones by target date (undated last). groupId and status (repeatable) filter
+GET {{TaskTracker.Api_HostAddress}}/api/milestones?groupId=1&status=Planned&status=Active
+Accept: application/json
+
+### Create a milestone in a project (a group; use a real group id). Names are unique within the group
+POST {{TaskTracker.Api_HostAddress}}/api/milestones
+Content-Type: application/json
+
+{
+  "name": "v0.29.1",
+  "kind": "release",
+  "description": "Bug fixes only",
+  "targetDate": "2026-12-01T00:00:00",
+  "status": "Active",
+  "groupId": 1
+}
+
+### Get one milestone (with an ETag header)
+GET {{TaskTracker.Api_HostAddress}}/api/milestones/1
+Accept: application/json
+
+### Update a milestone (PUT replaces every editable field; Planned or Active only, Reached is set by reach)
+PUT {{TaskTracker.Api_HostAddress}}/api/milestones/1
+Content-Type: application/json
+
+{
+  "name": "v0.29.1",
+  "kind": "release",
+  "targetDate": "2026-12-08T00:00:00",
+  "status": "Active",
+  "groupId": 1
+}
+
+### Reach a milestone: its open tasks move to the next milestone of the group (or to moveOpenTasksTo) and get a note. 409 with open tasks and no next milestone
+POST {{TaskTracker.Api_HostAddress}}/api/milestones/1/reach
+Content-Type: application/json
+
+{
+  "moveOpenTasksTo": 2
+}
+
+### Reach a milestone, moving open tasks to the next one (no body needed)
+POST {{TaskTracker.Api_HostAddress}}/api/milestones/1/reach
+
+### Reach only if nobody changed the milestone since you read it (412 otherwise; update and delete take If-Match too)
+POST {{TaskTracker.Api_HostAddress}}/api/milestones/1/reach
+If-Match: "00000000000007D1"
+
+### Delete a milestone (409 while any task points at it)
+DELETE {{TaskTracker.Api_HostAddress}}/api/milestones/1

@@ -64,6 +64,57 @@ public class TaskServiceTests
         Assert.Null(ServiceAt(Today).NextOccurrence(NewTask(due: Today)));
     }
 
+    // ---- Skip ----------------------------------------------------------------------
+
+    [Fact]
+    public void Skipping_a_completion_mode_task_early_moves_past_the_skipped_occurrence()
+    {
+        // Due tomorrow at 09:00, skipped today: the next date is the day after tomorrow, not tomorrow again.
+        var task = NewTask(due: Today.AddDays(1).AddHours(9), rule: "FREQ=DAILY;COUNT=5", repeatFrom: RepeatFrom.Completion);
+
+        var finished = ServiceAt(Today.AddHours(10)).Skip(task);
+
+        Assert.False(finished);
+        Assert.Equal(Today.AddDays(2).AddHours(9), task.DueDate);
+        Assert.Equal("FREQ=DAILY;COUNT=4", task.Recurrence);
+        Assert.Equal(0, task.CompletionCount);
+        Assert.Null(task.History.CompletedAt);
+    }
+
+    [Fact]
+    public void Skipping_a_weekly_completion_mode_task_early_never_moves_it_back()
+    {
+        var due = Today.AddDays(16); // 2026-12-10
+        var task = NewTask(due: due, rule: "FREQ=WEEKLY", repeatFrom: RepeatFrom.Completion);
+
+        ServiceAt(Today).Skip(task);
+
+        Assert.Equal(due.AddDays(7), task.DueDate);
+    }
+
+    [Fact]
+    public void Skipping_a_completion_mode_task_late_counts_from_now_like_a_completion()
+    {
+        var task = NewTask(due: Today.AddDays(-3).AddHours(9), rule: "FREQ=DAILY", repeatFrom: RepeatFrom.Completion);
+
+        ServiceAt(Today.AddHours(10)).Skip(task);
+
+        Assert.Equal(Today.AddDays(1).AddHours(9), task.DueDate);
+    }
+
+    [Fact]
+    public void Skipping_past_UNTIL_finishes_the_task_without_counting_a_completion()
+    {
+        var task = NewTask(due: Today, rule: "FREQ=DAILY;UNTIL=20261124T235959");
+
+        var finished = ServiceAt(Today.AddHours(10)).Skip(task);
+
+        Assert.True(finished);
+        Assert.Equal(StatusType.Done, task.Status);
+        Assert.Equal(0, task.CompletionCount);
+        Assert.Null(task.History.CompletedAt);
+    }
+
     // ---- Schedule mode -------------------------------------------------------------
 
     [Fact]

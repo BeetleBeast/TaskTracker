@@ -20,7 +20,7 @@ public class TagsController(ITaskRepository tasks) : ControllerBase
     public async Task<ActionResult<List<TagResponse>>> GetAll(
         [FromQuery, Description("Only count tasks with one of these statuses. Add the parameter once per status to allow several, e.g. status=ToDo&status=InProgress.")]
         StatusType[]? status,
-        [FromQuery, Description("Only count tasks in this group or in any group nested inside it. Add the parameter once per group to require several: groupId=1&groupId=2 counts tasks that match both.")]
+        [FromQuery, Description("Only count tasks in this group, in any group nested inside it, or subtasks of those tasks. Add the parameter once per group to require several: groupId=1&groupId=2 counts tasks that match both.")]
         int[]? groupId,
         CancellationToken ct)
     {

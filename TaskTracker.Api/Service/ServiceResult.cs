@@ -37,12 +37,19 @@ public sealed record ServiceProblem
     /// <summary>What to do about a conflict.</summary>
     public string? Detail { get; }
 
-    /// <summary>For a validation problem: the messages for each field, in the order they were found.</summary>
+    /// <summary>For a validation problem: the messages for each field, in the order they were found. A conflict may list them too.</summary>
     public IReadOnlyDictionary<string, string[]> Errors { get; }
 
     public static ServiceProblem NotFound() => new(ProblemKind.NotFound, null, null, NoErrors);
 
     public static ServiceProblem Conflict(string title, string detail) => new(ProblemKind.Conflict, title, detail, NoErrors);
+
+    /// <summary>
+    /// A conflict that also says what clashed, by key (e.g. each refused task id and why). The answer carries
+    /// them as an <c>errors</c> extension, shaped like the one a 400 has.
+    /// </summary>
+    public static ServiceProblem Conflict(string title, string detail, IReadOnlyDictionary<string, string[]> errors) =>
+        new(ProblemKind.Conflict, title, detail, errors);
 
     /// <summary>The caller's If-Match version is stale, or went stale while the change was being saved.</summary>
     public static ServiceProblem PreconditionFailed(string what) => new(
@@ -69,6 +76,10 @@ public sealed class ValidationErrors
     // Keeps the order fields were first reported in, so responses list them the same way every time.
     private readonly List<KeyValuePair<string, List<string>>> fields = [];
 
+    // Where each field is in `fields`, so adding to a field is a lookup, not a search (an import of a thousand
+    // tasks can report thousands of fields).
+    private readonly Dictionary<string, List<string>> byField = new(StringComparer.Ordinal);
+
     public bool IsEmpty => fields.Count == 0;
 
     /// <summary>Every message, in the order the fields were first reported.</summary>
@@ -76,11 +87,15 @@ public sealed class ValidationErrors
 
     public void Add(string field, string message)
     {
-        var entry = fields.Find(f => f.Key == field);
-        if (entry.Key is null)
-            fields.Add(new(field, [message]));
-        else
-            entry.Value.Add(message);
+        if (byField.TryGetValue(field, out var messages))
+        {
+            messages.Add(message);
+            return;
+        }
+
+        messages = [message];
+        byField[field] = messages;
+        fields.Add(new(field, messages));
     }
 
     public ServiceProblem ToProblem() =>

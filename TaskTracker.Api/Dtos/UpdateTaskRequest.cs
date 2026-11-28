@@ -11,7 +11,7 @@ namespace TaskTracker.Api.Dtos
     public class UpdateTaskRequest : TaskInput
     {
         [EnumDataType(typeof(StatusType))]
-        [Description("The task's new status. Required. Done can't be set here: use the complete endpoint. A task that is already Done cannot be updated at all.")]
+        [Description("The task's new status. Required. Done can't be set here: use the complete endpoint. Any status other than Waiting clears waitingOn and followUpDate, and sending either with another status is a 400. A task that is Done is locked: it cannot be updated at all until it is reopened (POST /api/tasks/{id}/reopen).")]
         public required StatusType Status { get; set; }
 
         public override IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
@@ -23,6 +23,9 @@ namespace TaskTracker.Api.Dtos
             // POST /api/tasks/{id}/complete rather than a plain field edit.
             if (Status == StatusType.Done)
                 yield return new ValidationResult("Use POST /api/tasks/{id}/complete to complete a task.", [nameof(Status)]);
+
+            foreach (var result in ValidateWait(Status, "Set status to Waiting in the same request, or use POST /api/tasks/{id}/wait."))
+                yield return result;
         }
     }
 }
