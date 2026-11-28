@@ -54,6 +54,21 @@ namespace TaskTracker.Api.Dtos
         [Description("Web links, as on create. Optional.")]
         public List<LinkDto>? Links { get; set; }
 
+        [Description("Reminders, as on create: up to 5 of { minutesBefore, of? }, counted back from the task's dueDate or scheduledDate. Optional.")]
+        public List<ReminderDto>? Reminders { get; set; }
+
+        [Description("How far along the task is, as on create: a number of 0 or more. Optional.")]
+        public decimal? Progress { get; set; }
+
+        [Description("The measure to reach, as on create: a number above 0. Optional.")]
+        public decimal? ProgressTarget { get; set; }
+
+        [Description("What the progress is counted in, as on create: up to 20 characters, and needs a progress or a progressTarget. Optional.")]
+        public string? ProgressUnit { get; set; }
+
+        [Description("Who the task is for, or who did it, as on create: up to 100 characters. Optional.")]
+        public string? Assignee { get; set; }
+
         [Description("A wall-clock time, as on create. Optional.")]
         public DateTime? DueDate { get; set; }
 
@@ -108,6 +123,11 @@ namespace TaskTracker.Api.Dtos
             Priority = Priority,
             Tags = Tags,
             Links = Links,
+            Reminders = Reminders,
+            Progress = Progress,
+            ProgressTarget = ProgressTarget,
+            ProgressUnit = ProgressUnit,
+            Assignee = Assignee,
             DueDate = DueDate,
             ScheduledDate = ScheduledDate,
             Recurrence = Recurrence,

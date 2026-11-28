@@ -226,6 +226,49 @@ Content-Type: application/json
   ]
 }
 
+### Create a task with reminders (up to 5; minutesBefore counts back from dueDate, or from scheduledDate with of: Scheduled), a progress towards a target, and who it is for
+POST {{TaskTracker.Api_HostAddress}}/api/tasks
+Content-Type: application/json
+
+{
+  "title": "Write the thesis draft",
+  "dueDate": "2026-12-01T09:00:00",
+  "reminders": [
+    { "minutesBefore": 1440 },
+    { "minutesBefore": 60, "of": "Due" },
+    { "minutesBefore": 2880, "of": "Scheduled" }
+  ],
+  "progress": 120,
+  "progressTarget": 300,
+  "progressUnit": "pages",
+  "assignee": "Sam"
+}
+
+### Tasks with a reminder between two times (both inclusive; a notifier asks for the window since its last run). Done and Cancelled are never reminded
+GET {{TaskTracker.Api_HostAddress}}/api/tasks?remindFrom=2026-11-30T08:00:00&remindTo=2026-11-30T09:00:00
+Accept: application/json
+
+### Only the tasks Sam is for or did (exact match, ignoring case)
+GET {{TaskTracker.Api_HostAddress}}/api/tasks?assignee=Sam
+Accept: application/json
+
+### Set who a task is for or who did it. Works on Done tasks too; null (or blank text) clears it
+PUT {{TaskTracker.Api_HostAddress}}/api/tasks/1/assignee
+Content-Type: application/json
+
+{
+  "assignee": "Sam"
+}
+
+### Change only the progress of a task (a JSON merge patch: left out = kept, null = cleared). A unit left without a progress or a progressTarget is a 400
+PATCH {{TaskTracker.Api_HostAddress}}/api/tasks/1
+Content-Type: application/merge-patch+json
+
+{
+  "progress": 180,
+  "progressTarget": 300
+}
+
 ### Aim a task at a milestone (use a real milestone id). Works on Done tasks too; null takes it off its milestone
 PUT {{TaskTracker.Api_HostAddress}}/api/tasks/1/milestone
 Content-Type: application/json

@@ -90,6 +90,11 @@ CREATE TABLE [dbo].[Tasks] (
     [Priority]            INT            NULL,       -- 1 to 10
     [Tags]                NVARCHAR(MAX)  NOT NULL,   -- JSON array of strings
     [Links]               NVARCHAR(MAX)  NOT NULL,   -- JSON array of objects with url, label, thumbnailUrl
+    [Reminders]           NVARCHAR(MAX)  NOT NULL,   -- JSON array of objects with MinutesBefore and Of (Due or Scheduled)
+    [Progress]            DECIMAL(18, 4) NULL,       -- how far along, in ProgressUnit; a counter when there is no target
+    [ProgressTarget]      DECIMAL(18, 4) NULL,       -- the measure to reach, above 0
+    [ProgressUnit]        NVARCHAR(20)   NULL,       -- what Progress is counted in, e.g. words, pages, EUR
+    [Assignee]            NVARCHAR(100)  NULL,       -- who the task is for, or who did it (free text)
     [ParentId]            INT            NULL,
     [LinkedTaskId]        INT            NULL,
     [Rank]                BIGINT         NOT NULL,   -- manual order among siblings (same ParentId, top level is one list); neighbours 1024 apart
@@ -106,6 +111,10 @@ CREATE TABLE [dbo].[Tasks] (
 
     CONSTRAINT [PK_Tasks] PRIMARY KEY ([Id]),
     CONSTRAINT [CK_Tasks_Priority] CHECK ([Priority] IS NULL OR [Priority] BETWEEN 1 AND 10),
+    CONSTRAINT [CK_Tasks_Progress] CHECK ([Progress] IS NULL OR [Progress] >= 0),
+    CONSTRAINT [CK_Tasks_ProgressTarget] CHECK ([ProgressTarget] IS NULL OR [ProgressTarget] > 0),
+    -- A unit measures a progress or a target, so it needs one of them.
+    CONSTRAINT [CK_Tasks_ProgressUnit] CHECK ([ProgressUnit] IS NULL OR [Progress] IS NOT NULL OR [ProgressTarget] IS NOT NULL),
 
     -- No cascade on either: SQL Server forbids cascade cycles on a self reference, and
     -- deleting a task never silently touches other tasks.

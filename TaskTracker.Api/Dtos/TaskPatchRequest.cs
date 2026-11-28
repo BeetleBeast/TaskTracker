@@ -8,7 +8,7 @@ namespace TaskTracker.Api.Dtos
     /// <summary>
     /// A JSON merge patch (RFC 7396) for a task (PATCH /api/tasks/{id}). A field that is left out
     /// keeps its current value; a field sent as null is cleared; any other value replaces it.
-    /// Lists (tags, links, groupIds, blockedBy) are replaced as a whole, never merged item by item.
+    /// Lists (tags, links, reminders, groupIds, blockedBy) are replaced as a whole, never merged item by item.
     /// </summary>
     /// <remarks>
     /// "Left out" and "null" both arrive as a null property value, so each setter records that it
@@ -29,6 +29,11 @@ namespace TaskTracker.Api.Dtos
         private int? _priority;
         private List<string>? _tags;
         private List<LinkDto>? _links;
+        private List<ReminderDto>? _reminders;
+        private decimal? _progress;
+        private decimal? _progressTarget;
+        private string? _progressUnit;
+        private string? _assignee;
         private List<int>? _groupIds;
         private int? _parentId;
         private int? _linkedTaskId;
@@ -62,6 +67,21 @@ namespace TaskTracker.Api.Dtos
 
         [Description("The complete new list of links (up to 20 of { url, label?, thumbnailUrl? }). Replaces the current links; null or [] clears them.")]
         public List<LinkDto>? Links { get => _links; set => Set(ref _links, value); }
+
+        [Description("The complete new list of reminders (up to 5 of { minutesBefore, of? }). Replaces the current reminders; null or [] clears them.")]
+        public List<ReminderDto>? Reminders { get => _reminders; set => Set(ref _reminders, value); }
+
+        [Description("New progress, 0 or more. null clears it.")]
+        public decimal? Progress { get => _progress; set => Set(ref _progress, value); }
+
+        [Description("New progress target, above 0. null clears it (the progress then counts on its own).")]
+        public decimal? ProgressTarget { get => _progressTarget; set => Set(ref _progressTarget, value); }
+
+        [Description("New unit of the progress, up to 20 characters. null clears it. Needs a progress or a progressTarget once merged (400 otherwise).")]
+        public string? ProgressUnit { get => _progressUnit; set => Set(ref _progressUnit, value); }
+
+        [Description("New assignee, up to 100 characters (after trimming). null clears it.")]
+        public string? Assignee { get => _assignee; set => Set(ref _assignee, value); }
 
         [Description("The complete new list of group ids (up to 20). Replaces the current groups; null or [] takes the task out of all of them.")]
         public List<int>? GroupIds { get => _groupIds; set => Set(ref _groupIds, value); }

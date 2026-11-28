@@ -105,6 +105,9 @@ namespace TaskTracker.Api.Service
             if (task.ScheduledDate is { } scheduled) task.ScheduledDate = scheduled + delta;
 
             task.Recurrence = next.Recurrence;
+            // Each occurrence starts its progress over, when there is a target to measure it against. The target
+            // and the unit are kept. Without a target the progress is just a counter, and it keeps counting.
+            if (task.ProgressTarget is not null) task.Progress = 0;
             task.Status = StatusType.ToDo;
             // Subtasks live in other TaskItems, so resetting them is the caller's job
             // (it needs the repository).

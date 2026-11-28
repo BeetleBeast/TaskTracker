@@ -5,7 +5,10 @@ namespace TaskTracker.Api.Repositories
     /// <summary>
     /// Optional filters for listing tasks. Filters that are set combine with AND.
     /// Every tag and every group given must match; a group matches its own tasks, those of all its subgroups, and the subtasks (at any depth) of all of those.
-    /// Date ranges (due, scheduled, follow-up) are whole days, inclusive. <c>OverdueAt</c> is "now": when set, only tasks due before it that are
+    /// Date ranges (due, scheduled, follow-up) are whole days, inclusive. <c>RemindFrom</c>/<c>RemindTo</c> match a task with any
+    /// reminder time (its date minus the reminder's minutes) in that range of wall-clock times, both ends inclusive, and an open
+    /// end is open; Done and Cancelled tasks never match. <c>Assignee</c> is an exact match ignoring case (blank: no filter).
+    /// <c>OverdueAt</c> is "now": when set, only tasks due before it that are
     /// not Done or Cancelled are returned (the caller supplies it so the repository needs no clock).
     /// The default sort (DueDate, Asc) is soonest due first with undated tasks last. Whatever the sort, tasks that lack
     /// the sorted field (no due date, no scheduled date, no priority) come last in either direction, and ties are
@@ -34,7 +37,10 @@ namespace TaskTracker.Api.Repositories
         DateOnly? FollowUpFrom = null,
         DateOnly? FollowUpTo = null,
         int? MilestoneId = null,
-        bool? Blocked = null);
+        bool? Blocked = null,
+        DateTime? RemindFrom = null,
+        DateTime? RemindTo = null,
+        string? Assignee = null);
 
     /// <summary>One page of tasks plus how many tasks match the filter in all.</summary>
     public sealed record TaskPage(List<TaskItem> Items, int Total);

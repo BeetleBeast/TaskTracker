@@ -175,3 +175,43 @@ GO
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_TaskDependencies_BlockedById' AND object_id = OBJECT_ID(N'dbo.TaskDependencies'))
     CREATE INDEX [IX_TaskDependencies_BlockedById] ON [dbo].[TaskDependencies] ([BlockedById]);
 GO
+
+-- Reminders on tasks: a JSON array, empty for the rows that are already there. The default only fills those rows
+-- (the API always writes the list itself), so it is dropped again straight after.
+IF COL_LENGTH(N'dbo.Tasks', N'Reminders') IS NULL
+BEGIN
+    ALTER TABLE [dbo].[Tasks] ADD [Reminders] NVARCHAR(MAX) NOT NULL
+        CONSTRAINT [DF_Tasks_Reminders_Upgrade] DEFAULT N'[]';
+    ALTER TABLE [dbo].[Tasks] DROP CONSTRAINT [DF_Tasks_Reminders_Upgrade];
+END
+GO
+
+-- Progress, its target and unit, and the assignee: empty for the rows that are already there.
+IF COL_LENGTH(N'dbo.Tasks', N'Progress') IS NULL
+    ALTER TABLE [dbo].[Tasks] ADD [Progress] DECIMAL(18, 4) NULL;
+GO
+
+IF COL_LENGTH(N'dbo.Tasks', N'ProgressTarget') IS NULL
+    ALTER TABLE [dbo].[Tasks] ADD [ProgressTarget] DECIMAL(18, 4) NULL;
+GO
+
+IF COL_LENGTH(N'dbo.Tasks', N'ProgressUnit') IS NULL
+    ALTER TABLE [dbo].[Tasks] ADD [ProgressUnit] NVARCHAR(20) NULL;
+GO
+
+IF COL_LENGTH(N'dbo.Tasks', N'Assignee') IS NULL
+    ALTER TABLE [dbo].[Tasks] ADD [Assignee] NVARCHAR(100) NULL;
+GO
+
+-- The checks on the new columns (same definitions as in schema.sql).
+IF NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = N'CK_Tasks_Progress' AND parent_object_id = OBJECT_ID(N'dbo.Tasks'))
+    ALTER TABLE [dbo].[Tasks] ADD CONSTRAINT [CK_Tasks_Progress] CHECK ([Progress] IS NULL OR [Progress] >= 0);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = N'CK_Tasks_ProgressTarget' AND parent_object_id = OBJECT_ID(N'dbo.Tasks'))
+    ALTER TABLE [dbo].[Tasks] ADD CONSTRAINT [CK_Tasks_ProgressTarget] CHECK ([ProgressTarget] IS NULL OR [ProgressTarget] > 0);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = N'CK_Tasks_ProgressUnit' AND parent_object_id = OBJECT_ID(N'dbo.Tasks'))
+    ALTER TABLE [dbo].[Tasks] ADD CONSTRAINT [CK_Tasks_ProgressUnit] CHECK ([ProgressUnit] IS NULL OR [Progress] IS NOT NULL OR [ProgressTarget] IS NOT NULL);
+GO

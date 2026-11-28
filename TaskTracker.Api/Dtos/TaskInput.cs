@@ -37,6 +37,21 @@ namespace TaskTracker.Api.Dtos
         [Description("Web links, e.g. a ticket or a document: up to 20 of { url, label?, thumbnailUrl? }. url (and thumbnailUrl) must be absolute http/https URLs up to 2000 characters, label up to 200. Replaced as a whole list. Optional.")]
         public List<LinkDto>? Links { get; set; }
 
+        [Description("Reminders: up to 5 of { minutesBefore, of? }. Each fires minutesBefore minutes before the task's dueDate (of Due, the default) or its scheduledDate (of Scheduled). minutesBefore is 0 to 525600 (one year). Duplicates are merged, and the list comes back sorted. Replaced as a whole list, so leaving it out clears it. A reminder whose date the task doesn't have has no time (it is left out of reminderTimes). Optional.")]
+        public List<ReminderDto>? Reminders { get; set; }
+
+        [Description("How far along the task is, in progressUnit, e.g. 120 of 300 words: a number of 0 or more, up to 4 decimal places. With no progressTarget it is just a counter. Optional. Locked while the task is Done, like the other fields.")]
+        public decimal? Progress { get; set; }
+
+        [Description("The measure to reach, e.g. 300 (words) or 1000 (EUR): a number above 0. progressPercent is progress as a share of it. Optional; a recurring task starts its progress again at 0 each occurrence, keeping this target.")]
+        public decimal? ProgressTarget { get; set; }
+
+        [Description("What progress and progressTarget are counted in, e.g. words, pages or EUR: up to 20 characters after trimming. It needs a progress or a progressTarget (400 otherwise). Optional.")]
+        public string? ProgressUnit { get; set; }
+
+        [Description("Who the task is for, or who did it, e.g. Sam: free text, up to 100 characters after trimming; blank clears it. There are no accounts, so it grants nothing. Changeable on a Done task with PUT /api/tasks/{id}/assignee. Optional.")]
+        public string? Assignee { get; set; }
+
         [Description("Ids of existing groups this task belongs to, e.g. a project and a general direction at once. Up to 20; duplicates are merged. Optional. A task in a subgroup also counts as being in the groups above it, and a subtask counts as being in every group its parent is in (and the groups above those), so list only the most specific one.")]
         public List<int>? GroupIds { get; set; }
 
@@ -98,6 +113,16 @@ namespace TaskTracker.Api.Dtos
             foreach (var result in LinkMappings.Validate(Links, nameof(Links)))
                 yield return result;
 
+            foreach (var result in ReminderMappings.Validate(Reminders, nameof(Reminders)))
+                yield return result;
+
+            foreach (var result in ValidateProgress())
+                yield return result;
+
+            if (Assignee is { } assignee && assignee.Trim().Length > TaskItem.MaxAssigneeLength)
+                yield return new ValidationResult(
+                    $"The Assignee field can be at most {TaskItem.MaxAssigneeLength} characters (after trimming spaces).", [nameof(Assignee)]);
+
             if (GroupIds is { } groupIds && TooManyGroups(groupIds.Distinct().Count()) is { } groupsProblem)
                 yield return new ValidationResult(groupsProblem, [nameof(GroupIds)]);
 
@@ -107,6 +132,42 @@ namespace TaskTracker.Api.Dtos
             if (WaitingOn is { } waitingOn && waitingOn.Trim().Length > TaskItem.MaxWaitingOnLength)
                 yield return new ValidationResult(
                     $"The WaitingOn field can be at most {TaskItem.MaxWaitingOnLength} characters (after trimming spaces).", [nameof(WaitingOn)]);
+        }
+
+        /// <summary>
+        /// The rules for the progress fields: a progress of 0 or more, a target above 0, both within the decimal(18,4)
+        /// columns, and a unit (after trimming, at most 20 characters) only when there is a progress or a target to measure.
+        /// </summary>
+        private IEnumerable<ValidationResult> ValidateProgress()
+        {
+            // Checked as they will be stored (rounded to 4 decimals), so a target like 0.00004 is a 400 here
+            // rather than a value the database refuses on save.
+            if (TaskMappings.AsProgress(Progress) is { } progress)
+            {
+                if (progress < 0)
+                    yield return new ValidationResult("Progress can't be negative.", [nameof(Progress)]);
+                else if (progress > TaskItem.MaxProgressValue)
+                    yield return new ValidationResult($"Progress can be at most {TaskItem.MaxProgressValue}.", [nameof(Progress)]);
+            }
+
+            if (TaskMappings.AsProgress(ProgressTarget) is { } target)
+            {
+                if (target <= 0)
+                    yield return new ValidationResult("ProgressTarget must be greater than 0 (it is kept to 4 decimal places). Leave it out for a plain counter.", [nameof(ProgressTarget)]);
+                else if (target > TaskItem.MaxProgressValue)
+                    yield return new ValidationResult($"ProgressTarget can be at most {TaskItem.MaxProgressValue}.", [nameof(ProgressTarget)]);
+            }
+
+            if (ProgressUnit is { } unit && !string.IsNullOrWhiteSpace(unit))
+            {
+                if (unit.Trim().Length > TaskItem.MaxProgressUnitLength)
+                    yield return new ValidationResult(
+                        $"The ProgressUnit field can be at most {TaskItem.MaxProgressUnitLength} characters (after trimming spaces).", [nameof(ProgressUnit)]);
+
+                if (Progress is null && ProgressTarget is null)
+                    yield return new ValidationResult(
+                        "ProgressUnit needs a progress or a progressTarget to measure. Send one of them with it, or leave the unit out.", [nameof(ProgressUnit)]);
+            }
         }
 
         /// <summary>The problem with a task in this many distinct groups, or null when it is allowed (an import names them instead of using ids).</summary>

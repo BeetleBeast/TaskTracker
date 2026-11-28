@@ -1,6 +1,8 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using TaskTracker.Api.Model;
 
 namespace TaskTracker.Api.Data
@@ -15,17 +17,20 @@ namespace TaskTracker.Api.Data
         public DbSet<Milestone> Milestones => Set<Milestone>();
         public DbSet<TaskDependency> Dependencies => Set<TaskDependency>();
 
-        // Links are stored in the row as a JSON array of { url, label, thumbnailUrl }. The
-        // comparer looks at the serialized form so EF notices an edited list.
-        private static void HasLinksColumn(Microsoft.EntityFrameworkCore.Metadata.Builders.PropertyBuilder<List<Link>> property) =>
+        // Reminders are written with the anchor as its name ("Due"), so the database can read it (see TaskRepository).
+        private static readonly JsonSerializerOptions ReminderJson = new() { Converters = { new JsonStringEnumConverter() } };
+
+        // Links and reminders are stored in the row as a JSON array. The comparer looks at the serialized form so
+        // EF notices an edited list.
+        private static void HasJsonListColumn<TItem>(PropertyBuilder<List<TItem>> property, JsonSerializerOptions? options) =>
             property
                 .HasConversion(
-                    links => JsonSerializer.Serialize(links, (JsonSerializerOptions?)null),
-                    json => JsonSerializer.Deserialize<List<Link>>(json, (JsonSerializerOptions?)null) ?? new List<Link>(),
-                    new ValueComparer<List<Link>>(
-                        (a, b) => JsonSerializer.Serialize(a, (JsonSerializerOptions?)null) == JsonSerializer.Serialize(b, (JsonSerializerOptions?)null),
-                        links => JsonSerializer.Serialize(links, (JsonSerializerOptions?)null).GetHashCode(),
-                        links => JsonSerializer.Deserialize<List<Link>>(JsonSerializer.Serialize(links, (JsonSerializerOptions?)null), (JsonSerializerOptions?)null)!))
+                    items => JsonSerializer.Serialize(items, options),
+                    json => JsonSerializer.Deserialize<List<TItem>>(json, options) ?? new List<TItem>(),
+                    new ValueComparer<List<TItem>>(
+                        (a, b) => JsonSerializer.Serialize(a, options) == JsonSerializer.Serialize(b, options),
+                        items => JsonSerializer.Serialize(items, options).GetHashCode(),
+                        items => JsonSerializer.Deserialize<List<TItem>>(JsonSerializer.Serialize(items, options), options)!))
                 .HasColumnType("nvarchar(max)")
                 .IsRequired();
 
@@ -33,7 +38,14 @@ namespace TaskTracker.Api.Data
         {
             modelBuilder.Entity<TaskItem>(task =>
             {
-                task.ToTable("Tasks", t => t.HasCheckConstraint("CK_Tasks_Priority", "[Priority] IS NULL OR [Priority] BETWEEN 1 AND 10"));
+                task.ToTable("Tasks", t =>
+                {
+                    t.HasCheckConstraint("CK_Tasks_Priority", "[Priority] IS NULL OR [Priority] BETWEEN 1 AND 10");
+                    t.HasCheckConstraint("CK_Tasks_Progress", "[Progress] IS NULL OR [Progress] >= 0");
+                    t.HasCheckConstraint("CK_Tasks_ProgressTarget", "[ProgressTarget] IS NULL OR [ProgressTarget] > 0");
+                    // A unit measures a progress or a target, so it needs one of them.
+                    t.HasCheckConstraint("CK_Tasks_ProgressUnit", "[ProgressUnit] IS NULL OR [Progress] IS NOT NULL OR [ProgressTarget] IS NOT NULL");
+                });
 
                 task.HasKey(t => t.Id);
                 task.Property(t => t.Id).ValueGeneratedOnAdd();
@@ -51,8 +63,15 @@ namespace TaskTracker.Api.Data
                 // Stored in the row as a JSON array (EF Core primitive collection).
                 task.Property(t => t.Tags);
 
-                // Also a JSON array in the row.
-                HasLinksColumn(task.Property(t => t.Links));
+                // Also JSON arrays in the row.
+                HasJsonListColumn(task.Property(t => t.Links), null);
+                HasJsonListColumn(task.Property(t => t.Reminders), ReminderJson);
+
+                // Progress is a decimal(18,4) measure; its unit and the assignee are short text.
+                task.Property(t => t.Progress).HasPrecision(18, 4);
+                task.Property(t => t.ProgressTarget).HasPrecision(18, 4);
+                task.Property(t => t.ProgressUnit).HasMaxLength(TaskItem.MaxProgressUnitLength);
+                task.Property(t => t.Assignee).HasMaxLength(TaskItem.MaxAssigneeLength);
 
                 // RRULE strings are short.
                 task.Property(t => t.Recurrence).HasMaxLength(500);
@@ -115,7 +134,7 @@ namespace TaskTracker.Api.Data
                 group.Property(g => g.Name).HasMaxLength(100).IsRequired();
                 group.Property(g => g.Description).HasMaxLength(500);
                 group.Property(g => g.Color).HasMaxLength(7); // "#rrggbb"
-                HasLinksColumn(group.Property(g => g.Links));
+                HasJsonListColumn(group.Property(g => g.Links), null);
 
                 group.Property(g => g.RowVersion).IsRowVersion();
 

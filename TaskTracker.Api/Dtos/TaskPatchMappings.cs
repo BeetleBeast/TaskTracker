@@ -25,6 +25,11 @@ namespace TaskTracker.Api.Dtos
                 Priority = task.Priority,
                 Tags = [.. task.Tags],
                 Links = task.Links.ToDtos(),
+                Reminders = task.Reminders.ToDtos(),
+                Progress = task.Progress,
+                ProgressTarget = task.ProgressTarget,
+                ProgressUnit = task.ProgressUnit,
+                Assignee = task.Assignee,
                 GroupIds = [.. task.Memberships.Select(m => m.GroupId).Order()],
                 ParentId = task.ParentId,
                 LinkedTaskId = task.LinkedTaskId,
@@ -54,6 +59,11 @@ namespace TaskTracker.Api.Dtos
             if (patch.IsSet(nameof(TaskPatchRequest.Priority))) target.Priority = patch.Priority;
             if (patch.IsSet(nameof(TaskPatchRequest.Tags))) target.Tags = patch.Tags;
             if (patch.IsSet(nameof(TaskPatchRequest.Links))) target.Links = patch.Links;
+            if (patch.IsSet(nameof(TaskPatchRequest.Reminders))) target.Reminders = patch.Reminders;
+            if (patch.IsSet(nameof(TaskPatchRequest.Progress))) target.Progress = patch.Progress;
+            if (patch.IsSet(nameof(TaskPatchRequest.ProgressTarget))) target.ProgressTarget = patch.ProgressTarget;
+            if (patch.IsSet(nameof(TaskPatchRequest.ProgressUnit))) target.ProgressUnit = patch.ProgressUnit;
+            if (patch.IsSet(nameof(TaskPatchRequest.Assignee))) target.Assignee = patch.Assignee;
             if (patch.IsSet(nameof(TaskPatchRequest.GroupIds))) target.GroupIds = patch.GroupIds;
             if (patch.IsSet(nameof(TaskPatchRequest.ParentId))) target.ParentId = patch.ParentId;
             if (patch.IsSet(nameof(TaskPatchRequest.LinkedTaskId))) target.LinkedTaskId = patch.LinkedTaskId;

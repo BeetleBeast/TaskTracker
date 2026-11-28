@@ -34,6 +34,21 @@ namespace TaskTracker.Api.Repositories
                     ? query.Where(t => db.Dependencies.Any(d => d.TaskId == t.Id && db.Tasks.Any(b => b.Id == d.BlockedById && b.Status != StatusType.Done && b.Status != StatusType.Cancelled)))
                     : query.Where(t => !db.Dependencies.Any(d => d.TaskId == t.Id && db.Tasks.Any(b => b.Id == d.BlockedById && b.Status != StatusType.Done && b.Status != StatusType.Cancelled)));
 
+            // Reminded: a task with a reminder time in the range. The times are worked out in SQL (see RemindedIds), so the
+            // rest of the query, its paging and its total, apply to them as to any other filter.
+            if (filter.RemindFrom is not null || filter.RemindTo is not null)
+            {
+                var reminded = RemindedIds(filter.RemindFrom ?? DateTime.MinValue, filter.RemindTo ?? DateTime.MaxValue);
+                query = query.Where(t => reminded.Contains(t.Id));
+            }
+
+            // Who it is for or who did it: an exact match, ignoring case (the database's collation ignores the case). Blank: no filter.
+            if (!string.IsNullOrWhiteSpace(filter.Assignee))
+            {
+                var assignee = filter.Assignee.Trim();
+                query = query.Where(t => t.Assignee == assignee);
+            }
+
             if (filter.TopLevelOnly)
                 query = query.Where(t => t.ParentId == null);
 
@@ -105,6 +120,26 @@ namespace TaskTracker.Api.Repositories
 
             return new TaskPage(items, total);
         }
+
+        // The ids of the tasks with a reminder time from `from` to `to` (both ends inclusive), as one SQL statement that
+        // the list query uses as a subquery. Each reminder is a row of its task's JSON array (OPENJSON), and its time is
+        // the task's dueDate or scheduledDate moved back by its minutesBefore. Done and Cancelled tasks are never reminded.
+        // The date is only moved back when that stays after the year 1 (DATEADD would fail there, and such a time doesn't
+        // exist: TimesOf leaves it out too).
+        private IQueryable<int> RemindedIds(DateTime from, DateTime to) => db.Database.SqlQuery<int>($"""
+            SELECT x.[Id] AS [Value]
+            FROM (
+                SELECT t.[Id],
+                       CASE WHEN r.[Of] = N'Scheduled' THEN t.[ScheduledDate] ELSE t.[DueDate] END AS [Date],
+                       r.[MinutesBefore] AS [Minutes]
+                FROM [dbo].[Tasks] AS t
+                CROSS APPLY OPENJSON(t.[Reminders]) WITH ([MinutesBefore] INT '$.MinutesBefore', [Of] NVARCHAR(20) '$.Of') AS r
+                WHERE t.[Status] NOT IN (N'Done', N'Cancelled')
+            ) AS x
+            WHERE CASE WHEN x.[Date] >= DATEADD(MINUTE, x.[Minutes], CAST('0001-01-01' AS DATETIME2))
+                       THEN DATEADD(MINUTE, -x.[Minutes], x.[Date]) END
+                  BETWEEN {from} AND {to}
+            """);
 
         // The tags are a JSON array inside the Tasks row (an NVARCHAR(MAX) column), so there is no
         // tag table to count over. Three ways to count them:

@@ -194,6 +194,13 @@ public partial class TaskWorkflow
             ScheduledDate = Shift(source.ScheduledDate),
             Recurrence = ShiftRule(source.Recurrence),
             RepeatFrom = source.RepeatFrom,
+            Reminders = source.Reminders.ToDtos(),
+            // Each copy is a fresh start: the progress is 0, with the target and unit kept. Without either there is
+            // nothing to measure, so none is kept (a unit without a progress or a target would be refused).
+            Progress = source.ProgressTarget is null && source.ProgressUnit is null ? null : 0m,
+            ProgressTarget = source.ProgressTarget,
+            ProgressUnit = source.ProgressUnit,
+            Assignee = source.Assignee,
         };
     }
 

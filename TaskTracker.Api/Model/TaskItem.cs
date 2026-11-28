@@ -48,6 +48,27 @@ namespace TaskTracker.Api.Model
         // The milestone (a release, an event day, a deadline) this task is aimed at.
         public int? MilestoneId { get; set; }
 
+        // Reminders: each is a time MinutesBefore one of the task's dates (see Dtos/ReminderDto.cs). Only the
+        // data is kept here; notifying is the consumer's job. Relative to the dates, so a recurring task's
+        // reminders move with it. Stored as a JSON array in the row, like Links.
+        public List<Reminder> Reminders { get; set; } = [];
+
+        // Progress towards a measure, e.g. 120 of 300 words. Progress is a counter (a target is not needed); the
+        // target, when there is one, is above 0; the unit is a short label. Stored as decimal(18,4).
+        public decimal? Progress { get; set; }
+        public decimal? ProgressTarget { get; set; }
+        public string? ProgressUnit { get; set; }
+
+        public const int MaxProgressUnitLength = 20;
+
+        // The largest value the decimal(18,4) columns hold.
+        public const decimal MaxProgressValue = 99999999999999.9999m;
+
+        // Who the task is for, or who did it. Free text: there are no accounts, so no permissions hang on it.
+        public string? Assignee { get; set; }
+
+        public const int MaxAssigneeLength = 100;
+
         public DateTime? DueDate { get; set; }
         public DateTime? ScheduledDate { get; set; }
 

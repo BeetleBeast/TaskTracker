@@ -77,6 +77,13 @@ namespace TaskTracker.Api.Dtos
             task.ScheduledDate,
             task.Recurrence,
             task.RepeatFrom,
+            task.Reminders.ToDtos(),
+            ReminderMappings.TimesOf(task),
+            task.Progress,
+            task.ProgressTarget,
+            task.ProgressUnit,
+            ProgressPercent(task.Progress, task.ProgressTarget),
+            task.Assignee,
             task.CompletionCount,
             task.History.CreatedAt,
             task.History.UpdatedAt,
@@ -106,11 +113,32 @@ namespace TaskTracker.Api.Dtos
             // Validation has made sure these are empty unless the task is (becoming) Waiting.
             task.WaitingOn = CleanWaitingOn(input.WaitingOn);
             task.FollowUpDate = AsFloating(input.FollowUpDate);
+            task.Reminders = input.Reminders.ToReminders();
+            task.Progress = AsProgress(input.Progress);
+            task.ProgressTarget = AsProgress(input.ProgressTarget);
+            task.ProgressUnit = CleanText(input.ProgressUnit);
+            task.Assignee = CleanText(input.Assignee);
         }
 
         /// <summary>Trims the text and turns blank into null, as stored.</summary>
-        public static string? CleanWaitingOn(string? waitingOn) =>
-            string.IsNullOrWhiteSpace(waitingOn) ? null : waitingOn.Trim();
+        public static string? CleanWaitingOn(string? waitingOn) => CleanText(waitingOn);
+
+        /// <summary>Trims the text and turns blank into null, as stored.</summary>
+        public static string? CleanText(string? text) =>
+            string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+
+        /// <summary>A progress as stored: rounded to the 4 decimal places the column keeps.</summary>
+        public static decimal? AsProgress(decimal? value) =>
+            value is { } v ? Math.Round(v, 4, MidpointRounding.AwayFromZero) : null;
+
+        /// <summary>
+        /// progress as a percentage of its target, rounded to 1 decimal place (it can go over 100). Null when either
+        /// is missing.
+        /// </summary>
+        public static decimal? ProgressPercent(decimal? progress, decimal? target) =>
+            progress is { } p && target is { } t
+                ? Math.Round(p / t * 100, 1, MidpointRounding.AwayFromZero)
+                : null;
 
         /// <summary>
         /// Makes the task's memberships exactly these groups: drops the others and adds the

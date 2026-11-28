@@ -412,6 +412,29 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
     }
 
     /// <summary>
+    /// Sets who the task is for or who did it. Works on Done tasks too, and leaves UpdatedAt alone, exactly like
+    /// <see cref="SetMilestoneAsync"/>: it records who the task is for, not the finished work. Its length is checked
+    /// by the request's own validation (400 before this runs).
+    /// </summary>
+    public async Task<ServiceResult<TaskItem>> SetAssigneeAsync(
+        int id, SetTaskAssigneeRequest request, string? ifMatch = null, CancellationToken ct = default)
+    {
+        var task = await tasks.GetForUpdateAsync(id, withGroups: true, ct: ct);
+        if (task is null) return ServiceProblem.NotFound();
+
+        if (!ETags.IfMatchAllows(ifMatch, task.RowVersion))
+            return ServiceProblem.PreconditionFailed(What);
+
+        task.Assignee = TaskMappings.CleanText(request.Assignee);
+        tasks.MarkChanged(task);
+
+        if (await SaveGuard.SaveAsync(() => tasks.SaveChangesAsync(ct), ifMatch, What) is { } failed)
+            return failed;
+
+        return task;
+    }
+
+    /// <summary>
     /// Corrects when the task was created and when it was last completed (a merge patch of the two, see
     /// <see cref="HistoryRequest"/>). Works on Done tasks too, and leaves UpdatedAt alone, like
     /// <see cref="SetMilestoneAsync"/>: it organises the record, not the finished work. CompletedAt can only be
