@@ -10,8 +10,8 @@ namespace TaskTracker.Api.Dtos
     /// </summary>
     public class MilestoneRequest
     {
-        [Required, StringLength(Milestone.MaxNameLength)]
-        [Description("The milestone's name, e.g. v0.29.1. Required, up to 100 characters. Must be unique among the milestones of the same group (ignoring upper/lower case).")]
+        [Required, StringLength(Milestone.MaxNameLength), NoPathSeparator("milestone")]
+        [Description("The milestone's name, e.g. v0.29.1. Required, up to 100 characters, and it can't contain '/' (an import reads Group/name as a group and a milestone). Must be unique among the milestones of the same group (ignoring upper/lower case).")]
         public required string Name { get; set; }
 
         [StringLength(Milestone.MaxKindLength)]

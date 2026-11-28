@@ -87,7 +87,19 @@ public class TaskWorkflowTests
 
         var problem = AssertProblem(await workflow.CreateAsync(NewRequest(parentId: parent.Id)), ProblemKind.Validation);
 
-        Assert.Equal($"Task {parent.Id} is Done, so it can't take new subtasks.", SingleError(problem, "ParentId"));
+        Assert.Equal($"Task {parent.Id} is Done, so it can't take new open subtasks.", SingleError(problem, "ParentId"));
+    }
+
+    [Fact]
+    public async Task A_Done_subtask_may_go_under_a_Done_parent()
+    {
+        var grandparent = repo.Seed("finished", StatusType.Done);
+        var parent = repo.Seed("also finished", StatusType.Done, parentId: grandparent.Id);
+
+        var result = await workflow.CreateAsync(NewRequest(parentId: parent.Id, status: StatusType.Done));
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(parent.Id, result.Value!.ParentId);
     }
 
     [Fact]

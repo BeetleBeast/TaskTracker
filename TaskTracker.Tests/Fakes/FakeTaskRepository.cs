@@ -8,6 +8,8 @@ namespace TaskTracker.Tests.Fakes;
 /// In-memory <see cref="ITaskRepository"/> for unit tests. Tasks are kept by reference, so a
 /// "tracked" task is simply the stored object. Add, Remove and AddCompletion are staged until
 /// <see cref="SaveChangesAsync"/>, like the real one, and <see cref="Saves"/> counts the saves.
+/// New rows staged with a negative (temporary) id get a real one at the save, and every staged
+/// reference to the temporary id is changed to it, as EF does.
 /// </summary>
 public sealed class FakeTaskRepository : ITaskRepository
 {
@@ -17,6 +19,10 @@ public sealed class FakeTaskRepository : ITaskRepository
     private readonly List<int> removedDependenciesOf = [];
     private readonly List<TaskCompletion> completions = [];
     private readonly List<TaskCompletion> addedCompletions = [];
+    private readonly List<Group> addedGroups = [];
+    private readonly List<Milestone> addedMilestones = [];
+    private readonly List<TaskNote> addedNotes = [];
+    private readonly List<TaskNote> notes = [];
     private int nextId = 1;
     private int nextCompletionId = 1;
 
@@ -25,6 +31,15 @@ public sealed class FakeTaskRepository : ITaskRepository
 
     /// <summary>Ids of the milestones that exist, for <see cref="MilestoneExistsAsync"/>.</summary>
     public HashSet<int> MilestoneIds { get; } = [];
+
+    /// <summary>The groups whose names <see cref="GetGroupNamesAsync"/> returns (their ids are added to <see cref="GroupIds"/> too).</summary>
+    public List<Group> Groups { get; } = [];
+
+    /// <summary>The milestones whose names <see cref="GetMilestoneNamesAsync"/> returns (their ids are added to <see cref="MilestoneIds"/> too).</summary>
+    public List<Milestone> Milestones { get; } = [];
+
+    /// <summary>The saved notes, in the order they were saved.</summary>
+    public IReadOnlyList<TaskNote> Notes => notes;
 
     public int Saves { get; private set; }
 
@@ -137,6 +152,12 @@ public sealed class FakeTaskRepository : ITaskRepository
     public Task<List<int>> GetExistingGroupIdsAsync(IReadOnlyCollection<int> groupIds, CancellationToken ct = default) =>
         Task.FromResult(groupIds.Where(GroupIds.Contains).ToList());
 
+    public Task<List<GroupName>> GetGroupNamesAsync(CancellationToken ct = default) =>
+        Task.FromResult(Groups.Select(g => new GroupName(g.Id, g.ParentId, g.Name)).ToList());
+
+    public Task<List<MilestoneName>> GetMilestoneNamesAsync(CancellationToken ct = default) =>
+        Task.FromResult(Milestones.Select(m => new MilestoneName(m.Id, m.GroupId, m.Name)).ToList());
+
     public Task<long> NextRankAsync(int? parentId, CancellationToken ct = default) =>
         Task.FromResult(Ranks.Last(stored.Values.Where(t => t.ParentId == parentId).Select(t => (long?)t.Rank).Max()));
 
@@ -157,6 +178,12 @@ public sealed class FakeTaskRepository : ITaskRepository
 
     public void Add(TaskItem task) => added.Add(task);
 
+    public void AddGroup(Group group) => addedGroups.Add(group);
+
+    public void AddMilestone(Milestone milestone) => addedMilestones.Add(milestone);
+
+    public void AddNote(TaskNote note) => addedNotes.Add(note);
+
     public void Remove(TaskItem task) => removed.Add(task);
 
     // Staged until the save, like the real one: the rows that name the task go with it.
@@ -174,13 +201,71 @@ public sealed class FakeTaskRepository : ITaskRepository
         return Task.FromResult(new CompletionPage(mine.Skip(offset).Take(limit).ToList(), mine.Count));
     }
 
+    public Task<DateTime?> GetEarliestCompletionAsync(int taskId, CancellationToken ct = default) =>
+        Task.FromResult(completions.Where(c => c.TaskId == taskId).Select(c => (DateTime?)c.CompletedAt).Min());
+
     public void MarkChanged(TaskItem task)
     {
     }
 
     public Task SaveChangesAsync(CancellationToken ct = default)
     {
-        foreach (var task in added) Seed(task);
+        // Real ids for the new rows, and every staged reference to a temporary (negative) id changed to the real one.
+        var groupIds = new Dictionary<int, int>();
+        foreach (var group in addedGroups)
+        {
+            var id = Math.Max(GroupIds.DefaultIfEmpty(0).Max(), Groups.Select(g => g.Id).DefaultIfEmpty(0).Max()) + 1;
+            if (group.Id < 0) groupIds[group.Id] = id;
+            group.Id = id;
+            Groups.Add(group);
+            GroupIds.Add(id);
+        }
+        foreach (var group in addedGroups)
+            group.ParentId = Real(groupIds, group.ParentId);
+
+        var milestoneIds = new Dictionary<int, int>();
+        foreach (var milestone in addedMilestones)
+        {
+            var id = Math.Max(MilestoneIds.DefaultIfEmpty(0).Max(), Milestones.Select(m => m.Id).DefaultIfEmpty(0).Max()) + 1;
+            if (milestone.Id < 0) milestoneIds[milestone.Id] = id;
+            milestone.Id = id;
+            milestone.GroupId = Real(groupIds, milestone.GroupId);
+            Milestones.Add(milestone);
+            MilestoneIds.Add(id);
+        }
+
+        var taskIds = new Dictionary<int, int>();
+        foreach (var task in added.Where(t => t.Id < 0))
+        {
+            taskIds[task.Id] = nextId;
+            task.Id = 0;
+            Seed(task);
+        }
+        foreach (var task in added)
+        {
+            Seed(task);
+            task.ParentId = Real(taskIds, task.ParentId);
+            task.LinkedTaskId = Real(taskIds, task.LinkedTaskId);
+            task.MilestoneId = Real(milestoneIds, task.MilestoneId);
+            foreach (var row in task.Dependencies)
+            {
+                row.TaskId = task.Id;
+                row.BlockedById = Real(taskIds, row.BlockedById)!.Value;
+            }
+            foreach (var row in task.Memberships)
+            {
+                row.TaskId = task.Id;
+                row.GroupId = Real(groupIds, row.GroupId)!.Value;
+            }
+        }
+        foreach (var completion in addedCompletions)
+            completion.TaskId = Real(taskIds, completion.TaskId)!.Value;
+        foreach (var note in addedNotes)
+        {
+            note.TaskId = Real(taskIds, note.TaskId)!.Value;
+            note.Id = notes.Count + 1;
+            notes.Add(note);
+        }
         foreach (var id in removedDependenciesOf)
             foreach (var task in stored.Values)
                 task.Dependencies.RemoveAll(d => d.TaskId == id || d.BlockedById == id);
@@ -194,7 +279,12 @@ public sealed class FakeTaskRepository : ITaskRepository
         added.Clear();
         removed.Clear();
         addedCompletions.Clear();
+        addedGroups.Clear();
+        addedMilestones.Clear();
+        addedNotes.Clear();
         Saves++;
         return Task.CompletedTask;
     }
+
+    private static int? Real(Dictionary<int, int> ids, int? id) => id is { } value && ids.TryGetValue(value, out var real) ? real : id;
 }

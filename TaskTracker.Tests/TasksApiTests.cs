@@ -141,6 +141,26 @@ public class TasksApiTests : IClassFixture<ApiFixture>
         Assert.True(HasErrorOn(await Errors(response), "ParentId"));
     }
 
+    // A 400 the service makes (not MVC's own validation of the body) has the shape of the 400s MVC makes.
+    [Fact]
+    public async Task A_validation_problem_from_the_service_is_a_problem_json_400_with_the_field_in_PascalCase()
+    {
+        var task = await Create(new { title = "to edit" });
+
+        var response = await Put(task.Id, new { title = "to edit", status = "ToDo", parentId = 987654 });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("One or more validation errors occurred.", problem.GetProperty("title").GetString());
+        Assert.Equal(400, problem.GetProperty("status").GetInt32());
+        Assert.False(string.IsNullOrWhiteSpace(problem.GetProperty("traceId").GetString()));
+        var errors = problem.GetProperty("errors");
+        var field = Assert.Single(errors.EnumerateObject());
+        Assert.Equal("ParentId", field.Name);
+        Assert.Equal("Task 987654 does not exist.", Assert.Single(field.Value.EnumerateArray()).GetString());
+    }
+
     [Fact]
     public async Task Get_unknown_id_returns_404()
     {

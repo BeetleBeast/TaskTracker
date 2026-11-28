@@ -63,7 +63,8 @@ The concurrency tests (`ConcurrencyApiTests`) make requests race for real: an EF
 | `scheduledDate` | When you plan to work on it (must not be after `dueDate`) |
 | `recurrence` | Optional repeat rule (see below) |
 | `repeatFrom` | `Schedule` (default) or `Completion` |
-| `completionCount`, `createdAt`, `updatedAt`, `completedAt` | Maintained by the server. `completedAt` is when it was last completed; each completion and skip is also kept in the task's completion log (see "Completion log") |
+| `completionCount`, `updatedAt` | Maintained by the server |
+| `createdAt`, `completedAt` | Set by the server, and correctable: both can be sent when creating a task (see "Creating a Done task") and changed later with `PUT /api/tasks/{id}/history`, also on a `Done` task. `completedAt` is when it was last completed; each completion and skip is also kept in the task's completion log (see "Completion log") |
 | `version` | Maintained by the server: changes on every write to the task, group changes included. Same value as the `ETag` header (see "Concurrent changes") |
 
 Enums are sent and returned by name (`"InProgress"`), never as numbers. Dates are wall-clock values: send them without a timezone offset (`2026-11-27T17:00:00`), and "Friday 17:00" stays 17:00.
@@ -75,7 +76,8 @@ Enums are sent and returned by name (`"InProgress"`), never as numbers. Dates ar
 | `GET /api/tasks` | List. Returns `{ "items": [...], "total": n }`, where `total` is how many tasks match in all, ignoring `limit` and `offset`. Filters: `status` (repeatable), `tag` (repeatable: `tag=home&tag=urgent` needs both), `groupId` (repeatable, needs all; includes subgroups and subtasks, see "Groups"), `parentId`, `linkedTaskId`, `milestoneId`, `topLevel`, `dueFrom`, `dueTo`, `scheduledFrom`, `scheduledTo`, `followUpFrom`, `followUpTo` (all whole days, inclusive; tasks without that date never match, so the follow-up filters only find `Waiting` tasks), `minPriority`, `maxPriority` (1 to 10, inclusive; tasks without a priority never match), `overdue` (see below), `blocked` (`true`: tasks with an open blocker, `false`: tasks without one, see "Dependencies"), `search` (title or description), `searchIn` (`TitleAndDescription`, the default, or `Title`), `sort`, `order` (see below), `limit` (1 to 500, default 100), `offset`. Soonest due first; undated last, unless you sort. |
 | `GET /api/tags` | The tags in use, as `[{ "tag": "home", "count": 3 }]`: most used first, then alphabetical. Counts tasks (each once), and by default every task, `Done` and `Cancelled` included; `status` (repeatable) and `groupId` (repeatable, needs all, includes subgroups and subtasks) narrow it exactly as on the task list. Tags are matched ignoring case, so `Home` and `home` are one tag, returned in lower case; pass the returned tag as `tag=` on the list to get those tasks. A tag no task has any more is not listed. |
 | `GET /api/tasks/{id}` | One task (with an `ETag` header), or 404 |
-| `POST /api/tasks` | Create (201 with `Location` and `ETag` headers). New tasks start as `ToDo` or `Backlog`. |
+| `POST /api/tasks` | Create (201 with `Location` and `ETag` headers). A new task can start in any status, `ToDo` by default; `Done` records finished work, with its own `completedAt` and `createdAt` (see "Creating a Done task"). |
+| `POST /api/tasks/import` | Create a whole tree of tasks, **all or nothing** (see "Import"): groups and milestones by name, notes, nested subtasks, dependencies by key. 201 with `{ "items": [...], "keys": {...}, "tasksCreated": n, "groupsCreated": n, "milestonesCreated": n }`; one 400 listing every problem by its path in the body. No `If-Match`. |
 | `PUT /api/tasks/{id}` | Replace every editable field. Anything left out is cleared. Cannot set `Done`, and a task that is `Done` cannot be updated until it is reopened (409). Optional `If-Match`. |
 | `PATCH /api/tasks/{id}` | Change only the fields you send (a JSON merge patch, see "Changing part of a task"). Same rules as `PUT`. Optional `If-Match`. |
 | `POST /api/tasks/{id}/start` | `Backlog`, `ToDo`, `Waiting` or `InReview` → `InProgress` (see "Status moves"); 409 while an open task blocks it (see "Dependencies"). Optional `If-Match`. |
@@ -88,6 +90,7 @@ Enums are sent and returned by name (`"InProgress"`), never as numbers. Dates ar
 | `PUT /api/tasks/{id}/groups` | Replace which groups the task is in, **Done tasks included**. Body `{ "groupIds": [1, 2] }`; an empty list clears them. Nothing else changes, not even `updatedAt` (only `version` moves on). 404 for an unknown task, 400 for an unknown group. Optional `If-Match`. |
 | `PUT /api/tasks/{id}/milestone` | Set which milestone the task is aimed at, **Done tasks included**. Body `{ "milestoneId": 3 }`, or `{ "milestoneId": null }` to take it off its milestone. Nothing else changes, not even `updatedAt` (only `version` moves on). 404 for an unknown task, 400 for an unknown milestone. Optional `If-Match`. |
 | `POST /api/tasks/{id}/move` | Place the task among its siblings, **Done tasks included** (see "Order"). Body `{ "before": 7 }`, `{ "after": 7 }`, `{ "position": "first" }` or `{ "position": "last" }`: exactly one of them; `{}` or no body at all means last. Nothing else changes, not even `updatedAt` (only `version` moves on). 400 when the task named is not a sibling, is the task itself, or more than one place is given; 404 for an unknown task. Already in that place: 200, nothing changes. Optional `If-Match`. |
+| `PUT /api/tasks/{id}/history` | Correct when the task was created and last completed, **Done tasks included** (see "Creating a Done task"). Body `{ "createdAt": "...", "completedAt": "..." }`, a merge patch: left out keeps, `null` clears `completedAt` (`createdAt` can't be cleared). Nothing else changes, not even `updatedAt` (only `version` moves on), and the completion log is not rewritten. 404 for an unknown task, 400 when the dates break the rules. Optional `If-Match`. |
 | `PUT /api/tasks/{id}/blocked-by` | Replace which tasks block this one, **Done tasks included**. Body `{ "blockedBy": [2, 3] }`; an empty list removes them all. Nothing else changes, not even `updatedAt` (only `version` moves on). 404 for an unknown task, 400 on `BlockedBy` for an unknown task, the task itself, a loop or more than 20 ids (see "Dependencies"). Optional `If-Match`. |
 | `POST /api/tasks/{id}/complete` | Complete the task (see below), from any open status, `Waiting` and `InReview` included; 409 if it is already `Done` or `Cancelled`, is blocked by an open task, or still has open subtasks. Optional body `{ "note": "..." }` for the completion log; no body works too. Optional `If-Match`. |
 | `POST /api/tasks/{id}/skip` | Skip the current occurrence of a repeating task (see "Skipping an occurrence"): it moves on as `complete` would, but isn't counted. 409 for a one-off task. Same optional `{ "note": "..." }` body. Optional `If-Match`. |
@@ -101,7 +104,7 @@ Enums are sent and returned by name (`"InProgress"`), never as numbers. Dates ar
 
 **Sorting.** `sort` is one of `DueDate` (the default), `ScheduledDate`, `Priority`, `CreatedAt`, `UpdatedAt`, `Title`, `Rank`, and `order` is `Asc` (the default) or `Desc`; both ignore case (`sort=dueDate&order=desc` works). Without either, the list is soonest due first with undated tasks last, exactly as it always was. Tasks that lack the field you sort by (no due date, scheduled date or priority) come last in both directions, so `sort=priority&order=desc` is "most important first, unprioritised at the end". Ties are broken by `id`, in the same direction as `order`, so paging through a sorted list never repeats or skips a task. `Rank` is the manual order among siblings (see "Order"): every task has one, so none comes last, and it is most useful with `parentId=` (one task's subtasks) or `topLevel=true` (the top-level tasks), which is one sibling list. Without either it sorts by rank across all the lists, which mixes them (every list counts from the same start), so the result is rarely meaningful. `order=desc` reverses it, ids included. An unknown `sort` or `order` (including an empty one) is a 400 listing the allowed values, and the OpenAPI document lists them as enums.
 
-Invalid requests get a 400 listing each problem by field. A `parentId` must point at an existing task that is not `Done` (reopen it first), unless the subtask is `Cancelled`, and cannot create a loop. `waitingOn` and `followUpDate` can only be set on a task that is (or with the same request becomes) `Waiting`: anything else is a 400 on that field, and a new task, which starts as `Backlog` or `ToDo`, can't have them. A `linkedTaskId` must point at an existing task other than the task itself. A `milestoneId` must point at an existing milestone. Every id in `groupIds` must be an existing group. Every id in `blockedBy` must be an existing task other than the task itself, and the dependencies cannot form a loop (see "Dependencies").
+Invalid requests get a 400 listing each problem by field. A `parentId` must point at an existing task that is not `Done` (reopen it first), unless the subtask is `Cancelled` or itself `Done`, and cannot create a loop. `waitingOn` and `followUpDate` can only be set on a task that is (or with the same request becomes) `Waiting`: anything else is a 400 on that field, so a new task can have them only when it is created as `Waiting`. A `linkedTaskId` must point at an existing task other than the task itself. A `milestoneId` must point at an existing milestone. Every id in `groupIds` must be an existing group. Every id in `blockedBy` must be an existing task other than the task itself, and the dependencies cannot form a loop (see "Dependencies").
 
 ## Changing part of a task
 
@@ -125,9 +128,9 @@ That moves task 5 to `InProgress`, clears its priority, makes `urgent` its only 
 - `tags`, `links`, `groupIds` and `blockedBy` are replaced as whole lists, never merged item by item. Send the full new list, or `null` or `[]` to clear it. Leaving `links` out keeps the current links.
 - `title` and `status` cannot be cleared: sending them as `null` is a 400.
 - `waitingOn` and `followUpDate` belong to a `Waiting` task. Left out, they are kept while the task stays `Waiting` and cleared when the patch moves it to another status. Sent with a value, the result must be `Waiting` (400 otherwise), so `{ "status": "Waiting", "waitingOn": "Sam" }` works on any open task. `null` clears them on any task.
-- Fields the server maintains (`id`, `completionCount`, the timestamps) are ignored, as with `PUT`.
+- Fields the server maintains (`id`, `completionCount`, the timestamps) are ignored, as with `PUT`. (`createdAt` and `completedAt` are corrected with `PUT /api/tasks/{id}/history`.)
 - **The result must be a valid task.** The patch is laid over the task's current state, and the outcome goes through exactly the same checks as a `PUT`: no `Done` (use `complete`), `scheduledDate` not after `dueDate`, a recurring task needs a date, and `parentId`, `linkedTaskId`, `milestoneId`, `groupIds` and `blockedBy` must point at things that exist. A problem can come from a field you did not send: patching only `dueDate` to a day before the task's `scheduledDate` is a 400 on `ScheduledDate`. Nothing is saved unless the whole result is valid.
-- A `Done` task cannot be patched at all (409), not even with an empty body, until it is reopened (`POST /api/tasks/{id}/reopen`). Use `PUT /api/tasks/{id}/groups` to change its groups, `PUT /api/tasks/{id}/links` to change its links, `PUT /api/tasks/{id}/milestone` to change its milestone, `PUT /api/tasks/{id}/blocked-by` to change what blocks it and `POST /api/tasks/{id}/move` to change its place among its siblings.
+- A `Done` task cannot be patched at all (409), not even with an empty body, until it is reopened (`POST /api/tasks/{id}/reopen`). Use `PUT /api/tasks/{id}/groups` to change its groups, `PUT /api/tasks/{id}/links` to change its links, `PUT /api/tasks/{id}/milestone` to change its milestone, `PUT /api/tasks/{id}/blocked-by` to change what blocks it, `POST /api/tasks/{id}/move` to change its place among its siblings and `PUT /api/tasks/{id}/history` to correct when it was created and completed.
 - Every successful patch sets `updatedAt`, even one that changes nothing, as `PUT` does.
 
 ## Statuses
@@ -139,7 +142,7 @@ That moves task 5 to `InProgress`, clears its priority, makes `urgent` its only 
 | `InProgress` | Being worked on | yes |
 | `Waiting` | Blocked by someone or something outside: a client, a reply, a delivery. `waitingOn` and `followUpDate` say on whom and when to chase it up | yes |
 | `InReview` | Done by you, being checked by someone else | yes |
-| `Done` | Finished, through `complete` (or the last `skip`). Locked until reopened | no |
+| `Done` | Finished, through `complete` (or the last `skip`), or created as `Done` to record finished work. Locked until reopened | no |
 | `Cancelled` | Dropped on purpose | no |
 
 "Open" means everything but `Done` and `Cancelled`. Open subtasks block completing their parent, open tasks can be overdue, a recurring completion puts open subtasks (except `Backlog` ones) back to `ToDo`, and a `Done` task can't take open subtasks. `GET /api/tasks?status=Waiting` lists what you are waiting on, and `followUpTo=<today>` the waits that are due a nudge.
@@ -242,7 +245,7 @@ Content-Type: application/json
 
 ## A Done task is locked until reopened
 
-A `Done` task cannot be edited or moved: `PUT`, `PATCH`, `start`, `wait`, `review` and `cancel` all return 409, so what was finished isn't changed by accident. To work on it again, reopen it:
+A `Done` task cannot be edited or moved: `PUT`, `PATCH`, `start`, `wait`, `review` and `cancel` all return 409, and so do `complete` and `skip` (it is finished already; a bulk complete lists it as refused), so what was finished isn't changed by accident. To work on it again, reopen it:
 
 ```http
 POST /api/tasks/1/reopen
@@ -251,7 +254,7 @@ POST /api/tasks/1/reopen
 - It goes back to `ToDo`, and from then on it is an ordinary open task: it can be edited, started, set to `Waiting`, sent for review, cancelled and completed again.
 - Its history stays: `completedAt` (when it was last completed) and `completionCount` are left as they are, and so is its completion log (see "Completion log"). Completing it again adds to the count and the log.
 - It moves `version` and `updatedAt` like any status move, and takes `If-Match` with the same rules (412 for a stale ETag, 409 when it loses a race without one).
-- **Subtasks.** Reopening a `Done` parent leaves its subtasks as they are. Reopening a `Done` (or `Cancelled`) subtask is 409 while any ancestor is `Done`, because a `Done` task cannot take on open work: reopen the topmost `Done` ancestor first (a `Cancelled` parent in between does not help). For the same reason a `parentId` can't point at a `Done` task.
+- **Subtasks.** Reopening a `Done` parent leaves its subtasks as they are. Reopening a `Done` (or `Cancelled`) subtask is 409 while any ancestor is `Done`, because a `Done` task cannot take on open work: reopen the topmost `Done` ancestor first (a `Cancelled` parent in between does not help). For the same reason a `parentId` can't point at a `Done` task (or at a task with a `Done` ancestor), unless the new task is `Done` or `Cancelled` itself.
 - **A repeating task** that is `Done` because its series ran out (`COUNT` used up or `UNTIL` passed) comes back as `ToDo` with its last dates and its rule as they were. The series has still run out, so completing it again simply finishes it once more (and counts it). To make it repeat again, change its `recurrence` after reopening it, e.g. raise its `COUNT` or move its `UNTIL`.
 
 If the task was ticked too early, reopen it. If the work was finished but led to new work, a new task that links back is clearer than reopening the old one:
@@ -262,7 +265,118 @@ If the task was ticked too early, reopen it. If the work was finished but led to
 
 The link lives on the new task and points back, so the `Done` task is never touched. A task that other tasks link to cannot be deleted until they are.
 
-Some things may change on a `Done` task without reopening it, because they organise it rather than alter the finished work: its groups (`PUT /api/tasks/{id}/groups`), its web links (`PUT /api/tasks/{id}/links`), its milestone (`PUT /api/tasks/{id}/milestone`), what blocked it (`PUT /api/tasks/{id}/blocked-by`) and its place among its siblings (`POST /api/tasks/{id}/move`, see "Order"). All five leave `updatedAt` alone, and only `version` moves on. (Reaching a milestone moves its open tasks the same way, but never a `Done` one: see "Milestones".) Notes can also be added to a `Done` task (see "Notes"); they don't touch the task at all.
+A task can also be **created** `Done`, to record work that was finished before it was tracked here (see "Creating a Done task"). It is locked from the start, exactly like a task that was completed.
+
+Some things may change on a `Done` task without reopening it, because they organise it rather than alter the finished work: its groups (`PUT /api/tasks/{id}/groups`), its web links (`PUT /api/tasks/{id}/links`), its milestone (`PUT /api/tasks/{id}/milestone`), what blocked it (`PUT /api/tasks/{id}/blocked-by`), its place among its siblings (`POST /api/tasks/{id}/move`, see "Order") and when it was created and completed (`PUT /api/tasks/{id}/history`, see "Creating a Done task"). All six leave `updatedAt` alone, and only `version` moves on. (Reaching a milestone moves its open tasks the same way, but never a `Done` one: see "Milestones".) Notes can also be added to a `Done` task (see "Notes"); they don't touch the task at all. And a `Done` task can be deleted like any other (refused only while it has subtasks or other tasks link to it).
+
+## Creating a Done task
+
+Finished work can be recorded as it was, everywhere a task is created (`POST /api/tasks` and each task of an import): `status` can be any status, `Done` included.
+
+```http
+POST /api/tasks
+Content-Type: application/json
+
+{ "title": "Release v0.2", "status": "Done", "createdAt": "2025-02-01T10:00:00", "completedAt": "2025-03-01T17:30:00" }
+```
+
+- **`completedAt`** is optional and only allowed with `Done` (a 400 on `CompletedAt` otherwise). It is a wall-clock value like the other dates. Left out, it stays `null`: it is never set to "now", because an old changelog may have versions but no dates.
+- **`completionCount`** is 1.
+- **The completion log** gets one entry (not skipped, no note, the task's `dueDate` and `scheduledDate`) when `completedAt` is given, with that time. Without a date there is nothing to log (an entry's time can't be empty), so the log starts empty, as it does for tasks completed before V0.1.0 (see "Completion log").
+- **`createdAt`** may be sent on any new task, in any status. Left out, it is now, or, for a `Done` task with a `completedAt`, that time (a task isn't completed before it exists). `updatedAt` is always now.
+- **The dates** must not be in the future, and `createdAt` must not be after `completedAt` (400 on the field). They are wall-clock values with no time zone, so the server can't tell a date in the future from "just now" in a zone east of its own: it accepts up to **14 hours past its own clock** (UTC+14 is the largest offset in use; `TaskWorkflow.FutureTolerance`) and refuses only what is later. The same margin applies to `PUT /api/tasks/{id}/history` and to an imported note's `createdAt`.
+- **A repeating task can't be created as `Done`** (400 on `Status`): its series hasn't run. Create it open and complete it, or leave out `recurrence`.
+- **The usual `Done` rules apply.** It is locked from the start (see "A Done task is locked until reopened"). A `Done` task may go under a `Done` parent, but an open one may not (a `Done` task can't have open work), and in an import a `Done` task's subtasks, at every depth, must be `Done` or `Cancelled` too.
+- **Blockers.** A `Done` task may be created blocked by an open task, as history: it was finished whatever its `blockedBy` says now, and it simply reads `blocked: true`, as a `Done` task does when a blocker is reopened. A task created `InProgress` is a 400 on `Status` while a task in its `blockedBy` is open, since starting it would be refused (409) the same way.
+- The other statuses can be created too: `InProgress`, `InReview` and `Cancelled` start as they are, and `Waiting` takes `waitingOn` and `followUpDate` in the same request.
+
+**Correcting the dates later.** `PUT /api/tasks/{id}/history` changes `createdAt` and `completedAt` of any task, `Done` ones included, since it corrects the record rather than the work:
+
+```http
+PUT /api/tasks/5/history
+Content-Type: application/json
+
+{ "completedAt": "2025-03-02T09:00:00" }
+```
+
+- The body is a merge patch of the two fields: a field left out keeps its value, `null` clears `completedAt`, a value replaces it. `createdAt` can't be cleared (400). An empty `{}` changes nothing but is still a write (its `version` moves on).
+- `completedAt` can only get a value on a task that has been completed (`completionCount` above 0, or `Done`); 400 otherwise. Clearing it works on any task.
+- The same rules as on create: neither date in the future (with the same 14 hours of margin), `createdAt` not after `completedAt`. A problem can come from the field you left out (a new `createdAt` after the `completedAt` it keeps).
+- **A new `createdAt` can't be later than the earliest entry of the task's completion log** either (400 on `CreatedAt`): no completion or skip can be older than the task. It is one extra query, the oldest entry's time, and only made when the request sets `createdAt`, so correcting `completedAt` alone is never refused over an old `createdAt`. A task with an empty log has no such limit.
+- Like `PUT /api/tasks/{id}/milestone`, it leaves `updatedAt` alone, moves `version` on and takes `If-Match` (412 for a stale ETag, 409 when it loses a race without one).
+- **The completion log is history and is not rewritten.** Changing or clearing `completedAt` adds, moves or removes no entry, so the task's `completedAt` and its newest entry can differ after a correction.
+
+## Import
+
+`POST /api/tasks/import` creates a tree of tasks in one request, **all or nothing**: every task is created, or none is and nothing at all is saved (no task, group, milestone, note or log entry).
+
+```http
+POST /api/tasks/import
+Content-Type: application/json
+
+{
+  "createMissing": true,
+  "tasks": [
+    {
+      "title": "Release v0.2",
+      "status": "Done",
+      "completedAt": "2025-03-01T17:30:00",
+      "groups": ["coding/TaskTracker"],
+      "milestone": "coding/TaskTracker/v0.2",
+      "notes": [ { "body": "Shipped on time.", "kind": "Log", "createdAt": "2025-03-01T18:00:00" } ],
+      "subtasks": [
+        { "title": "Fix the login bug", "status": "Done", "key": "login" },
+        { "title": "Write release notes", "status": "Done", "blockedBy": ["login"] }
+      ]
+    }
+  ]
+}
+```
+
+- **Each task** has the fields of a create: `title`, `description`, `status` (any, `Done` included), `priority`, `tags`, `links`, `dueDate`, `scheduledDate`, `recurrence`, `repeatFrom`, `waitingOn` and `followUpDate` (for a `Waiting` task), and `createdAt` and `completedAt` as in "Creating a Done task". Every task is checked exactly as `POST /api/tasks` checks one: it is the same code. In place of ids it has:
+  - `groups`: up to 20 groups by name (see below), counted once resolved: two spellings of one group count once;
+  - `milestone`: its milestone by name (see below);
+  - `notes`: up to 100 notes, `{ "body", "kind", "createdAt" }`, added in the order sent. `body` and `kind` follow the rules of `POST /api/tasks/{id}/notes`; `createdAt` is optional (now when left out) and can't be in the future (up to 14 hours past the server's clock is allowed, as for a task's own dates). They are inserted in the order sent, so notes with the same `createdAt` (listed by id) keep that order;
+  - `subtasks`: its subtasks, in order, each an import task like this one, up to 32 levels below a top-level task;
+  - `key` and `blockedBy`: a name for the task inside the import (up to 100 characters, unique in the import, compared exactly, not stored) and the keys of the tasks of the import that block it (up to 20). A key must name another task of the import, and the keys can't form a loop. A task created `InProgress` can't be blocked by an open task of the import; a `Done` one can, as history.
+- **There is no `parentId`, `groupIds`, `milestoneId`, `linkedTaskId` or blocker id**: the top-level tasks of an import are top-level tasks, subtasks get their parent from the nesting, and the rest is named. Use the single endpoints afterwards to link the new tasks to existing ones.
+- **The `Done` rules** hold across the tree: a `Done` task can't have open subtasks at any depth (a 400 on the open subtask's `status`, naming the `Done` task above it), and a repeating task can't be `Done`.
+- **Order.** Subtasks keep the order sent, through their `rank`. The top-level tasks go last in the top-level list, in the order sent, after every task that is already there.
+- **Limits.** At least 1 and at most 1000 tasks in all, counting subtasks at every level (400 on `tasks` otherwise; the body is not checked task by task then).
+
+**Groups by name.** Names are compared ignoring case, as the group names themselves are.
+
+- A path (`"coding/TaskTracker"`) is followed from the top level down, one group per part. Spaces around the parts are ignored, and an empty part (`"coding//x"`, `"/coding"`) is a 400.
+- A plain name (`"home"`) must match exactly one group, at any level of the tree: one that exists, **or one this import creates** along a path. A name that several groups have (`TaskTracker` under both `coding` and `work`) is a 400 that lists their paths: use the path.
+- A name that matches nothing is a 400, unless **`createMissing`** is `true`. Then a missing plain name is created as a top-level group, and each missing part of a path is created under the part before it. Each missing group is created once, however many tasks name it, so `"garden"` and `"garden/beds"` share the new `garden`.
+- **The outcome never depends on the order of the tasks or of the names.** It is worked out in two passes: first every path (including the group part of a milestone's `"Group/name"`) and the groups it creates, then the plain names, matched against the groups that exist **and** the ones the first pass created. So `"groups": ["coding/TaskTracker"]` in one task and `"milestone": "TaskTracker/v0.2"` in another mean one `TaskTracker` group, under `coding`, and not a second, top-level one. The same goes for `"kitchen"` next to `"home/kitchen"`: both are `home/kitchen`. The catch is that a plain name that an existing group and a group created by a path both have (`"project"` next to `"area/project"` when a `project` exists) is ambiguous, whatever the order. Use the path when it matters, as the example at the top does (`"coding/TaskTracker/v0.2"` stays unambiguous whatever else exists).
+- **A name with a `/` in it.** Group and milestone names can't contain `/` any more (a 400 on `Name` on create and update, see "Groups" and "Milestones"), because an import reads it as a separator: `"Ops/2025/Q1"` would otherwise be group `Ops`, subgroup `2025`, milestone `Q1`, and never the milestone `2025/Q1` of group `Ops`. A group or milestone that already has one in its name (made before this rule) is **refused, not split**: when the whole text, trimmed and ignoring case, is exactly the name of an existing group (or, for a milestone, of an existing milestone, or the group part of `"Group/name"` is), it is a 400 that says it can't be named in an import, and no group is created from its parts. Rename it with `PUT` to a name without `/` (the only change a `PUT` will take for it), or file tasks under it afterwards with `PUT /api/tasks/{id}/groups` or `.../milestone`. Only a whole-name match is noticed: `"Ops/2025/Q1"` is still read as a path when no group or milestone is named exactly that.
+
+**Milestones by name.** A plain name (`"v0.29.1"`) must match exactly one milestone, ignoring case, whatever group it is in. When milestones of several groups share the name it is a 400 listing them; put the group in front, `"TaskTracker/v0.29.1"`: the part before the last `/` is a group name or path, found as above (so it sees the groups this import creates too, and `"coding/TaskTracker/v0.29.1"` is the unambiguous spelling). (A milestone without a group that shares its name with one in a group can't be told apart this way: rename one.) With **`createMissing`**, a missing milestone is created as `Planned`: without a group for a plain name, or in the named group for `"Group/name"` (creating that group too if it is missing). Only the groups are matched against what the import creates: a plain milestone name matches the milestones that existed before it (or the one without a group of that name that it creates), never `"Group/name"` ones, so the outcome still doesn't depend on order. A milestone name with a `/` in it can't be named, as for groups above.
+
+**Errors.** Every problem of every task is collected into **one 400**, each under the path of the offending field in the body, written as the JSON is: `tasks[2].subtasks[0].title`, `tasks[0].groups`, `tasks[1].notes[3].body`. A problem with the body as a whole is on `tasks`. Nothing is saved.
+
+```json
+{
+  "title": "One or more validation errors occurred.",
+  "status": 400,
+  "errors": {
+    "tasks[1].subtasks[0].title": [ "The Title field is required." ],
+    "tasks[2].groups": [ "Group 'TaskTracker' is ambiguous: it matches coding/TaskTracker, work/TaskTracker. Name it by its path." ],
+    "tasks[3].blockedBy": [ "No task of this import has the key 'build'." ]
+  }
+}
+```
+
+**Response.** `201` with:
+
+- `items`: every task created, as it is now (with `blockedBy`, `blocked` and `blocking` filled in), as a flat list: the top-level tasks first, in the order sent, then the subtasks of each top-level task in turn, depth first (a task, then its own subtasks). Build the tree from `parentId`.
+- `keys`: the id each key was given, `{ "login": 41 }`.
+- `tasksCreated`, `groupsCreated`, `milestonesCreated`: what the import added.
+
+There is no `Location` or `ETag` header (it is not one resource): use each item's `version`.
+
+**Saving and cost.** Every task is checked and staged in memory, like a bulk complete, and everything is saved in one save, with a fixed number of reads whatever the size: one for the groups (when any group or milestone is named), one for the milestones (when any milestone is named), one for the last top-level rank, and two for the response. The save itself is sent in batches of statements, so a larger import takes a few more commands, never one per task. No `If-Match`: nothing that exists is changed. If another request creates or deletes a group or milestone the import uses at the moment it saves, the save fails and nothing is saved: the names are looked up again and the answer is the 400 they give now, or, when they are all fine now (say the other request created the same missing group), 409 "Conflicting change": retry it.
 
 ## Links
 
@@ -280,7 +394,7 @@ A group is a project or a general direction: `TaskTracker`, `coding`, `home`. A 
 | Field | Notes |
 |---|---|
 | `id` | Assigned by the server |
-| `name` | Required, up to 100 characters. Unique among the groups with the same parent, ignoring case (409 otherwise); the same name is fine under different parents |
+| `name` | Required, up to 100 characters, and it can't contain `/` (400 on `Name`, on create and on update): an import names groups by path (`coding/TaskTracker`), so a name with a `/` could never be told from one. A group that already has a `/` in its name from before this rule keeps working, but an import can't name it (it is refused, not split into groups), and a `PUT` for it has to rename it. Unique among the groups with the same parent, ignoring case (409 otherwise); the same name is fine under different parents |
 | `description` | Optional, up to 500 characters |
 | `color` | Optional, `#rrggbb` (stored in lower case), for a UI |
 | `archived` | `false` by default. Hides a group you are done with without deleting it; its tasks stay in it |
@@ -315,7 +429,7 @@ A milestone is a target that tasks are aimed at: a release (`v0.29.1`), an event
 | Field | Notes |
 |---|---|
 | `id` | Assigned by the server |
-| `name` | Required, up to 100 characters. Unique within its group, ignoring case (409 otherwise); the same name is fine in different groups. Milestones without a group count as one group |
+| `name` | Required, up to 100 characters, and it can't contain `/` (400 on `Name`, on create and on update): an import names a milestone as `name` or `Group/name`, so a name with a `/` could never be told from a group and a name. A milestone that already has a `/` in its name from before this rule keeps working, but an import can't name it (it is refused), and a `PUT` for it has to rename it. Unique within its group, ignoring case (409 otherwise); the same name is fine in different groups. Milestones without a group count as one group |
 | `kind` | Optional free-text label, up to 50 characters: `release`, `event`, `delivery`, `deadline`, anything |
 | `description` | Optional, up to 500 characters |
 | `targetDate` | Optional, when the target is. A wall-clock value without a timezone offset, like a task's `dueDate` |
@@ -427,6 +541,8 @@ Content-Type: application/json
 - `GET /api/tasks/{id}/completions` lists the entries newest first (ties by `id`), as `{ "items": [...], "total": n }`, with `limit` (1 to 500, default 100) and `offset`. 404 for an unknown task.
 - The log never changes the task by itself: the task's `version` and `updatedAt` move exactly as `complete` and `skip` move them, and reading the log changes nothing. Entries are not edited or deleted on their own; they go when their task is deleted, and reopening a `Done` task keeps them.
 - **Older tasks.** Tasks completed before V0.1.0 keep their `completionCount` and `completedAt`, but their log starts empty, since that history was never kept. So `completionCount` and the number of entries need not agree: don't work one out from the other. (Skips aren't counted in `completionCount` either.)
+- **Tasks created as `Done`** (see "Creating a Done task") get one entry when their `completedAt` is given, at that time, and none without one.
+- **The log is history.** Correcting a task's `completedAt` with `PUT /api/tasks/{id}/history` doesn't add, move or remove an entry.
 
 ## Recurrence
 
@@ -513,13 +629,13 @@ Two clients (or two clicks) can change the same thing at the same time. The API 
 
 ### Versions and ETags
 
-Every task, group and milestone has a `version`, e.g. `00000000000007D1`. It is an opaque token (a SQL Server `rowversion`) that changes on every write. The single-item responses (`GET`, `POST`, `PUT`, `PATCH`, `start`, `wait`, `review`, `cancel`, `reopen`, `PUT .../groups`, `PUT .../links`, `PUT .../milestone`, `PUT .../blocked-by`, `move`, `complete`, `skip`) also carry it as a strong `ETag` header, in quotes: `ETag: "00000000000007D1"`. List responses have no per-item headers, so use each item's `version` field.
+Every task, group and milestone has a `version`, e.g. `00000000000007D1`. It is an opaque token (a SQL Server `rowversion`) that changes on every write. The single-item responses (`GET`, `POST`, `PUT`, `PATCH`, `start`, `wait`, `review`, `cancel`, `reopen`, `PUT .../groups`, `PUT .../links`, `PUT .../milestone`, `PUT .../blocked-by`, `PUT .../history`, `move`, `complete`, `skip`) also carry it as a strong `ETag` header, in quotes: `ETag: "00000000000007D1"`. List responses have no per-item headers, so use each item's `version` field.
 
-A task's version also moves on when only its groups, milestone, blockers or place in its list change (`PUT /api/tasks/{id}/groups`, `PUT /api/tasks/{id}/milestone`, `PUT /api/tasks/{id}/blocked-by`, its milestone being reached, `POST /api/tasks/{id}/move`, or its sibling list being renumbered, see "Order"), since `groupIds`, `milestoneId`, `blockedBy` and `rank` are part of the task. Another task's status changing (a blocker finishing) or a blocker being deleted does not move it: `blocked` is worked out from the blockers whenever the task is read. A group's version covers its own fields only, not `taskCount` or its milestone ids. A milestone's version covers its own fields only, not the tasks assigned to it, with one exception: a reach that moves tasks onto it moves its version on (see "Reaching a milestone").
+A task's version also moves on when only its groups, milestone, blockers, created and completed times or place in its list change (`PUT /api/tasks/{id}/groups`, `PUT /api/tasks/{id}/milestone`, `PUT /api/tasks/{id}/blocked-by`, `PUT /api/tasks/{id}/history`, its milestone being reached, `POST /api/tasks/{id}/move`, or its sibling list being renumbered, see "Order"), since `groupIds`, `milestoneId`, `blockedBy` and `rank` are part of the task. Another task's status changing (a blocker finishing) or a blocker being deleted does not move it: `blocked` is worked out from the blockers whenever the task is read. A group's version covers its own fields only, not `taskCount` or its milestone ids. A milestone's version covers its own fields only, not the tasks assigned to it, with one exception: a reach that moves tasks onto it moves its version on (see "Reaching a milestone").
 
 ### If-Match
 
-`POST /api/tasks/bulk/complete` takes no `If-Match`: it is not one resource (see "Bulk operations"). These accept an `If-Match` header: `PUT /api/tasks/{id}`, `PATCH /api/tasks/{id}`, `POST /api/tasks/{id}/start`, `wait`, `review`, `cancel` and `reopen`, `PUT /api/tasks/{id}/groups`, `PUT /api/tasks/{id}/links`, `PUT /api/tasks/{id}/milestone`, `PUT /api/tasks/{id}/blocked-by`, `POST /api/tasks/{id}/move`, `POST /api/tasks/{id}/complete` and `skip`, `DELETE /api/tasks/{id}`, `PUT /api/groups/{id}`, `DELETE /api/groups/{id}`, `PUT /api/milestones/{id}`, `POST /api/milestones/{id}/reach` and `DELETE /api/milestones/{id}`. Send back the ETag you read:
+`POST /api/tasks/bulk/complete` and `POST /api/tasks/import` take no `If-Match`: neither is one resource (see "Bulk operations" and "Import"). These accept an `If-Match` header: `PUT /api/tasks/{id}`, `PATCH /api/tasks/{id}`, `POST /api/tasks/{id}/start`, `wait`, `review`, `cancel` and `reopen`, `PUT /api/tasks/{id}/groups`, `PUT /api/tasks/{id}/links`, `PUT /api/tasks/{id}/milestone`, `PUT /api/tasks/{id}/blocked-by`, `PUT /api/tasks/{id}/history`, `POST /api/tasks/{id}/move`, `POST /api/tasks/{id}/complete` and `skip`, `DELETE /api/tasks/{id}`, `PUT /api/groups/{id}`, `DELETE /api/groups/{id}`, `PUT /api/milestones/{id}`, `POST /api/milestones/{id}/reach` and `DELETE /api/milestones/{id}`. Send back the ETag you read:
 
 ```http
 PUT /api/tasks/1

@@ -76,6 +76,10 @@ public sealed class ValidationErrors
     // Keeps the order fields were first reported in, so responses list them the same way every time.
     private readonly List<KeyValuePair<string, List<string>>> fields = [];
 
+    // Where each field is in `fields`, so adding to a field is a lookup, not a search (an import of a thousand
+    // tasks can report thousands of fields).
+    private readonly Dictionary<string, List<string>> byField = new(StringComparer.Ordinal);
+
     public bool IsEmpty => fields.Count == 0;
 
     /// <summary>Every message, in the order the fields were first reported.</summary>
@@ -83,11 +87,15 @@ public sealed class ValidationErrors
 
     public void Add(string field, string message)
     {
-        var entry = fields.Find(f => f.Key == field);
-        if (entry.Key is null)
-            fields.Add(new(field, [message]));
-        else
-            entry.Value.Add(message);
+        if (byField.TryGetValue(field, out var messages))
+        {
+            messages.Add(message);
+            return;
+        }
+
+        messages = [message];
+        byField[field] = messages;
+        fields.Add(new(field, messages));
     }
 
     public ServiceProblem ToProblem() =>

@@ -10,15 +10,27 @@ namespace TaskTracker.Api.Dtos
     /// </summary>
     public static class TaskMappings
     {
-        /// <summary>Builds a new entity from a create request. The server sets Id and history.</summary>
+        /// <summary>
+        /// Builds a new entity from a create request. The server sets Id and UpdatedAt (now). A task created as
+        /// Done counts as completed once, with the request's CompletedAt (which may be empty); any other task has
+        /// never been completed. CreatedAt is the request's; left out, it is the CompletedAt of a Done task when
+        /// that is known (a task isn't completed before it exists), otherwise now.
+        /// </summary>
         public static TaskItem ToEntity(this CreateTaskRequest request, DateTime now)
         {
+            var done = request.Status == StatusType.Done;
+            var completedAt = done ? AsFloating(request.CompletedAt) : null;
             var task = new TaskItem
             {
                 Title = request.Title.Trim(),
                 Status = request.Status,
-                CompletionCount = 0,
-                History = new HistoryModel { CreatedAt = now, UpdatedAt = now },
+                CompletionCount = done ? 1 : 0,
+                History = new HistoryModel
+                {
+                    CreatedAt = AsFloating(request.CreatedAt) ?? completedAt ?? now,
+                    UpdatedAt = now,
+                    CompletedAt = completedAt,
+                },
             };
             CopyInputFields(request, task);
             return task;

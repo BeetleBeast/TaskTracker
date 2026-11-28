@@ -116,7 +116,7 @@ public partial class TasksController(ITaskRepository tasks, TaskWorkflow workflo
     // POST /api/tasks
     [HttpPost]
     [EndpointSummary("Create a task")]
-    [EndpointDescription("Creates a task and returns it, with its new id, in the response body, its URL in the Location header and its version in the ETag header. Only title is required. status can be ToDo (the default) or Backlog. To make a repeating task, fill in recurrence together with dueDate or scheduledDate. To make a subtask, set parentId. To follow up on an earlier task (e.g. one marked Done that led to more work), set linkedTaskId to its id. To file it under projects or areas, set groupIds to the ids of existing groups. To aim it at a release, event day or deadline, set milestoneId to the id of an existing milestone. To make it wait for other tasks, set blockedBy to their ids: it can't be started or completed while any of them is open.")]
+    [EndpointDescription("Creates a task and returns it, with its new id, in the response body, its URL in the Location header and its version in the ETag header. Only title is required. status can be any status: ToDo (the default), Backlog, InProgress (a 400 while a task in blockedBy is open, as starting it would be refused), Waiting (with waitingOn and followUpDate), InReview, Cancelled or Done. Done records finished work: completionCount is 1, completedAt is the one you send or stays empty (it is never set to now), the completion log gets an entry only when completedAt is given, and the task is locked like any Done task; a repeating task can't be created as Done (400). createdAt may be sent for older work (not in the future, not after completedAt); left out it is now, or completedAt for a Done task that has one. To make a repeating task, fill in recurrence together with dueDate or scheduledDate. To make a subtask, set parentId. To follow up on an earlier task (e.g. one marked Done that led to more work), set linkedTaskId to its id. To file it under projects or areas, set groupIds to the ids of existing groups. To aim it at a release, event day or deadline, set milestoneId to the id of an existing milestone. To make it wait for other tasks, set blockedBy to their ids: it can't be started or completed while any of them is open.")]
     [ProducesResponseType<TaskResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
@@ -133,7 +133,7 @@ public partial class TasksController(ITaskRepository tasks, TaskWorkflow workflo
     // PUT /api/tasks/5 - replaces every editable field; to complete a task use /complete instead.
     [HttpPut("{id:int}")]
     [EndpointSummary("Update a task")]
-    [EndpointDescription("Replaces every editable field with what you send, so include all the fields you want to keep: anything left out is cleared. Status is required. You can't set Done here; use the complete endpoint. Id, completion count and the created/completed times can't be changed. A task that is Done is locked until it is reopened (POST /api/tasks/{id}/reopen): updating it is a 409. (Which groups it is in, its links and its milestone are the exception: change those with PUT /api/tasks/{id}/groups, PUT /api/tasks/{id}/links, PUT /api/tasks/{id}/milestone and PUT /api/tasks/{id}/blocked-by.) Like the other fields, groupIds replaces the task's groups, so leaving it out takes the task out of all of them, and blockedBy does the same with the tasks that block it. Setting the status to InProgress is a 409 while a blocker is open, as the start endpoint is. Send If-Match with the ETag you read to update only if nobody has changed the task since (412 otherwise); without it, an update that races another write to the same task gets 409 and nothing is saved. The new ETag comes back in the response header.")]
+    [EndpointDescription("Replaces every editable field with what you send, so include all the fields you want to keep: anything left out is cleared. Status is required. You can't set Done here; use the complete endpoint. Id, completion count and the created/completed times can't be changed. A task that is Done is locked until it is reopened (POST /api/tasks/{id}/reopen): updating it is a 409. (Which groups it is in, its links, its milestone, its blockers and its created and completed times are the exception: change those with PUT /api/tasks/{id}/groups, PUT /api/tasks/{id}/links, PUT /api/tasks/{id}/milestone, PUT /api/tasks/{id}/blocked-by and PUT /api/tasks/{id}/history.) Like the other fields, groupIds replaces the task's groups, so leaving it out takes the task out of all of them, and blockedBy does the same with the tasks that block it. Setting the status to InProgress is a 409 while a blocker is open, as the start endpoint is. Send If-Match with the ETag you read to update only if nobody has changed the task since (412 otherwise); without it, an update that races another write to the same task gets 409 and nothing is saved. The new ETag comes back in the response header.")]
     [ProducesResponseType<TaskResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -147,6 +147,31 @@ public partial class TasksController(ITaskRepository tasks, TaskWorkflow workflo
     {
         var result = await workflow.UpdateAsync(id, request, ifMatch, ct);
         return await RespondAsync(result, ct);
+    }
+
+    // POST /api/tasks/import   { "createMissing": false, "tasks": [ { "title": "...", "subtasks": [ ... ] } ] }
+    // Creates a whole tree of tasks, or none of them.
+    [HttpPost("import")]
+    [EndpointSummary("Import tasks, all or nothing")]
+    [EndpointDescription("Creates every task in tasks, with their subtasks at every level, in one save: either all of them are created or none is. Each task takes the fields of a create (title, description, status, priority, tags, links, dueDate, scheduledDate, recurrence, repeatFrom, waitingOn and followUpDate for a Waiting task, createdAt, and completedAt for a Done one) and is checked exactly as POST /api/tasks checks it; in place of ids it names its groups (groups: [\"home\", \"coding/TaskTracker\"]) and its milestone (milestone: \"v0.29.1\" or \"TaskTracker/v0.29.1\"), carries notes ([{ body, kind, createdAt }], kept in order), nests its subtasks (kept in order) and may have a key that other tasks of the import list in their blockedBy. A plain group or milestone name must match exactly one, ignoring case (a plain group name also matches the groups this import creates along a path); a path is followed from the top level down; a name that holds a \"/\" can't be named. With createMissing: true, missing groups are created (top-level, or along their path) and missing milestones are created as Planned (without a group, or in the group of their path). Between 1 and 1000 tasks in all. The top-level tasks go last in the top-level list, in order. Returns 201 with { items, keys, tasksCreated, groupsCreated, milestonesCreated }: items are the created tasks, the top-level ones first, then the subtasks of each in turn, depth first; keys gives the id of each key. Any problem with any task is a 400 that lists every problem by its path in the body, e.g. tasks[2].subtasks[0].title, and nothing is saved. There is no If-Match: nothing that exists is changed.")]
+    [ProducesResponseType<ImportResponse>(StatusCodes.Status201Created)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<ImportResponse>> Import(ImportRequest request, CancellationToken ct)
+    {
+        var result = await workflow.ImportAsync(request, ct);
+        if (result.Problem is { } problem) return this.ToActionResult(problem);
+
+        // What the new tasks are blocked by and block, for all of them together: the same cost for one task or a thousand.
+        var outcome = result.Value!;
+        var dependencies = await tasks.GetDependencyViewsAsync(outcome.Tasks.Select(t => t.Id).ToList(), ct);
+        var body = new ImportResponse(
+            outcome.Tasks.Select(t => t.ToResponse(dependencies.GetValueOrDefault(t.Id))).ToList(),
+            outcome.Keys.ToDictionary(k => k.Key, k => k.Value.Id),
+            outcome.Tasks.Count,
+            outcome.GroupsCreated,
+            outcome.MilestonesCreated);
+        return StatusCode(StatusCodes.Status201Created, body);
     }
 
     // DELETE /api/tasks/5 - refuses while the task still has subtasks or other tasks link to it.
@@ -220,6 +245,26 @@ public partial class TasksController(ITaskRepository tasks, TaskWorkflow workflo
         CancellationToken ct)
     {
         var result = await workflow.SetMilestoneAsync(id, request, ifMatch, ct);
+        return await RespondAsync(result, ct);
+    }
+
+    // PUT /api/tasks/5/history   { "createdAt": "2025-03-01T09:00:00", "completedAt": null }
+    // Corrects when the task was created and last completed; works on Done tasks too.
+    [HttpPut("{id:int}/history")]
+    [EndpointSummary("Correct a task's created and completed times")]
+    [EndpointDescription("Changes when the task was created (createdAt) and when it was last completed (completedAt), e.g. for work recorded after the fact. It works like a merge patch of those two fields: a field left out keeps its value, null clears completedAt (createdAt can't be cleared), a value replaces it. completedAt can only be given a value on a task that has been completed (completionCount above 0, or Done). Both are wall-clock times; neither may be in the future (up to 14 hours past the server's clock is allowed, as they carry no time zone), and createdAt must not be after completedAt. Unlike the normal update this also works on a Done task: it corrects the record, not the finished work. Nothing else about the task changes, and its updatedAt time is left as it was, though its version (ETag) does move on. The completion log is history and is not changed: no entry is added, moved or removed. A new createdAt can't be later than the earliest entry of the completion log either. Returns the task. Returns 404 for an unknown task and 400 for a date that breaks these rules. Send If-Match with the ETag you read to change it only if nobody has changed the task since (412 otherwise); without it, racing another write to the same task gets 409 and nothing is saved.")]
+    [ProducesResponseType<TaskResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status412PreconditionFailed)]
+    public async Task<ActionResult<TaskResponse>> SetHistory(
+        int id,
+        HistoryRequest request,
+        [FromHeader(Name = IfMatchHeader), Description(IfMatchDescription)] string? ifMatch,
+        CancellationToken ct)
+    {
+        var result = await workflow.SetHistoryAsync(id, request, ifMatch, ct);
         return await RespondAsync(result, ct);
     }
 

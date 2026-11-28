@@ -318,6 +318,16 @@ namespace TaskTracker.Api.Repositories
                 .Select(g => g.Id)
                 .ToListAsync(ct);
 
+        public Task<List<GroupName>> GetGroupNamesAsync(CancellationToken ct = default) =>
+            db.Groups.AsNoTracking()
+                .Select(g => new GroupName(g.Id, g.ParentId, g.Name))
+                .ToListAsync(ct);
+
+        public Task<List<MilestoneName>> GetMilestoneNamesAsync(CancellationToken ct = default) =>
+            db.Milestones.AsNoTracking()
+                .Select(m => new MilestoneName(m.Id, m.GroupId, m.Name))
+                .ToListAsync(ct);
+
         public async Task<long> NextRankAsync(int? parentId, CancellationToken ct = default) =>
             Ranks.Last(await db.Tasks.Where(t => t.ParentId == parentId).MaxAsync(t => (long?)t.Rank, ct));
 
@@ -334,7 +344,22 @@ namespace TaskTracker.Api.Repositories
                 .OrderBy(t => t.Rank).ThenBy(t => t.Id)
                 .ToListAsync(ct);
 
-        public void Add(TaskItem task) => db.Tasks.Add(task);
+        public void Add(TaskItem task) => Stage(db.Tasks.Add(task), task.Id);
+
+        public void AddGroup(Group group) => Stage(db.Groups.Add(group), group.Id);
+
+        public void AddMilestone(Milestone milestone) => Stage(db.Milestones.Add(milestone), milestone.Id);
+
+        public void AddNote(TaskNote note) => db.Notes.Add(note);
+
+        // A negative id is a stand-in that other new rows point at: marked temporary, EF doesn't send it
+        // (the identity column gives the real one) and, once it has the real id, writes that into every
+        // tracked row whose foreign key holds the stand-in. Real ids start at 1, so a stand-in never clashes.
+        private static void Stage<T>(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry<T> entry, int id) where T : class
+        {
+            if (id < 0)
+                entry.Property("Id").IsTemporary = true;
+        }
 
         public void Remove(TaskItem task) => db.Tasks.Remove(task);
 
@@ -363,6 +388,11 @@ namespace TaskTracker.Api.Repositories
 
             return new CompletionPage(items, total);
         }
+
+        public Task<DateTime?> GetEarliestCompletionAsync(int taskId, CancellationToken ct = default) =>
+            db.Completions.AsNoTracking()
+                .Where(c => c.TaskId == taskId)
+                .MinAsync(c => (DateTime?)c.CompletedAt, ct);
 
         public void MarkChanged(TaskItem task)
         {

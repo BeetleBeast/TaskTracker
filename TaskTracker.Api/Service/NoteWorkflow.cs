@@ -18,11 +18,8 @@ public class NoteWorkflow(INoteRepository notes, TimeProvider time)
         if (!await notes.TaskExistsAsync(taskId, ct))
             return ServiceProblem.NotFound();
 
-        var body = request.Body.Trim();
-        if (body.Length == 0)
-            return ServiceProblem.Validation(nameof(NoteRequest.Body), "The Body field is required and cannot be empty.");
-        if (body.Length > TaskNote.MaxBodyLength)
-            return ServiceProblem.Validation(nameof(NoteRequest.Body), $"The Body field can be at most {TaskNote.MaxBodyLength} characters (after trimming spaces).");
+        if (BodyProblem(request.Body, out var body) is { } problem)
+            return ServiceProblem.Validation(nameof(NoteRequest.Body), problem);
 
         var note = new TaskNote
         {
@@ -39,5 +36,19 @@ public class NoteWorkflow(INoteRepository notes, TimeProvider time)
             return failed;
 
         return note;
+    }
+
+    /// <summary>
+    /// The rule for a note's text, shared by this endpoint and an import's notes: trimmed, not empty, at most
+    /// <see cref="TaskNote.MaxBodyLength"/> characters. Returns the problem, or null with the text to store in <paramref name="body"/>.
+    /// </summary>
+    public static string? BodyProblem(string? text, out string body)
+    {
+        body = text?.Trim() ?? string.Empty;
+        if (body.Length == 0)
+            return "The Body field is required and cannot be empty.";
+        if (body.Length > TaskNote.MaxBodyLength)
+            return $"The Body field can be at most {TaskNote.MaxBodyLength} characters (after trimming spaces).";
+        return null;
     }
 }

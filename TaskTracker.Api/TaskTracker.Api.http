@@ -102,6 +102,71 @@ Content-Type: application/json
   "linkedTaskId": 1
 }
 
+### Record finished work: create a task as Done. completedAt is optional (left out it stays empty, never "now") and gives the
+### completion log one entry; createdAt is optional too. completionCount is 1, and it is locked like any Done task. 400 for a repeating task
+POST {{TaskTracker.Api_HostAddress}}/api/tasks
+Content-Type: application/json
+
+{
+  "title": "Release v0.2",
+  "status": "Done",
+  "createdAt": "2025-02-01T10:00:00",
+  "completedAt": "2025-03-01T17:30:00"
+}
+
+### Create a task in any other status, e.g. Waiting with its wait
+POST {{TaskTracker.Api_HostAddress}}/api/tasks
+Content-Type: application/json
+
+{
+  "title": "Quote for the roof",
+  "status": "Waiting",
+  "waitingOn": "the roofer",
+  "followUpDate": "2026-12-01T09:00:00"
+}
+
+### Correct when a task was created and last completed. Works on Done tasks too; updatedAt stays, the version moves on.
+### Left out = kept, null clears completedAt (createdAt can't be cleared). The completion log is not rewritten. If-Match is optional
+PUT {{TaskTracker.Api_HostAddress}}/api/tasks/1/history
+Content-Type: application/json
+
+{
+  "createdAt": "2025-01-15T09:00:00",
+  "completedAt": "2025-03-02T09:00:00"
+}
+
+### Import a tree of tasks, all or nothing: groups and milestones by name (a path when a name is used twice), notes in order,
+### subtasks in order, and keys for blockedBy inside the import. createMissing creates missing groups (top-level or along the path)
+### and milestones (Planned). A milestone is "Group/name": naming the group by its whole path ("coding/TaskTracker/v0.2") stays
+### unambiguous whatever else exists ("TaskTracker/v0.2" is a 400 when two groups are called TaskTracker). A "/" always separates,
+### so group and milestone names can't contain one. 1 to 1000 tasks in all. One 400 lists every problem by its path, e.g. tasks[0].subtasks[1].title
+POST {{TaskTracker.Api_HostAddress}}/api/tasks/import
+Content-Type: application/json
+
+{
+  "createMissing": true,
+  "tasks": [
+    {
+      "title": "Release v0.2",
+      "status": "Done",
+      "completedAt": "2025-03-01T17:30:00",
+      "groups": ["coding/TaskTracker"],
+      "milestone": "coding/TaskTracker/v0.2",
+      "notes": [ { "body": "Shipped on time.", "kind": "Log" } ],
+      "subtasks": [
+        { "title": "Fix the login bug", "status": "Done", "key": "login" },
+        { "title": "Write release notes", "status": "Done", "blockedBy": ["login"] }
+      ]
+    },
+    {
+      "title": "Release v0.3",
+      "groups": ["coding/TaskTracker"],
+      "milestone": "coding/TaskTracker/v0.3",
+      "subtasks": [ { "title": "Dark mode" }, { "title": "Export to CSV", "priority": 6 } ]
+    }
+  ]
+}
+
 ### Create a task that is in two groups at once (use real group ids)
 POST {{TaskTracker.Api_HostAddress}}/api/tasks
 Content-Type: application/json

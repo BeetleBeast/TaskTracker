@@ -98,16 +98,24 @@ namespace TaskTracker.Api.Dtos
             foreach (var result in LinkMappings.Validate(Links, nameof(Links)))
                 yield return result;
 
-            if (GroupIds is { } groupIds && groupIds.Distinct().Count() > MaxGroups)
-                yield return new ValidationResult($"A task can be in at most {MaxGroups} groups.", [nameof(GroupIds)]);
+            if (GroupIds is { } groupIds && TooManyGroups(groupIds.Distinct().Count()) is { } groupsProblem)
+                yield return new ValidationResult(groupsProblem, [nameof(GroupIds)]);
 
-            if (BlockedBy is { } blockedBy && blockedBy.Distinct().Count() > MaxBlockedBy)
-                yield return new ValidationResult($"A task can be blocked by at most {MaxBlockedBy} tasks.", [nameof(BlockedBy)]);
+            if (BlockedBy is { } blockedBy && TooManyBlockers(blockedBy.Distinct().Count()) is { } blockersProblem)
+                yield return new ValidationResult(blockersProblem, [nameof(BlockedBy)]);
 
             if (WaitingOn is { } waitingOn && waitingOn.Trim().Length > TaskItem.MaxWaitingOnLength)
                 yield return new ValidationResult(
                     $"The WaitingOn field can be at most {TaskItem.MaxWaitingOnLength} characters (after trimming spaces).", [nameof(WaitingOn)]);
         }
+
+        /// <summary>The problem with a task in this many distinct groups, or null when it is allowed (an import names them instead of using ids).</summary>
+        public static string? TooManyGroups(int distinct) =>
+            distinct > MaxGroups ? $"A task can be in at most {MaxGroups} groups." : null;
+
+        /// <summary>The problem with a task blocked by this many distinct tasks, or null when it is allowed (an import names them by key).</summary>
+        public static string? TooManyBlockers(int distinct) =>
+            distinct > MaxBlockedBy ? $"A task can be blocked by at most {MaxBlockedBy} tasks." : null;
 
         /// <summary>
         /// WaitingOn and FollowUpDate describe a wait, so a task that ends up with any other

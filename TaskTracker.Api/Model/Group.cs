@@ -6,6 +6,8 @@ namespace TaskTracker.Api.Model
     /// </summary>
     public class Group
     {
+        public const int MaxNameLength = 100;
+
         public int Id { get; set; }
 
         public required string Name { get; set; }

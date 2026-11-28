@@ -112,15 +112,59 @@ public class TaskDtoTests
         AssertInvalid(Create(r => r.Tags = Enumerable.Range(0, 21).Select(i => $"t{i}").ToList()), nameof(TaskInput.Tags));
 
     [Theory]
-    [InlineData(StatusType.Backlog, true)]
-    [InlineData(StatusType.ToDo, true)]
-    [InlineData(StatusType.InProgress, false)]
-    [InlineData(StatusType.Done, false)]
-    [InlineData(StatusType.Cancelled, false)]
-    public void A_new_task_may_only_start_as_Backlog_or_ToDo(StatusType status, bool allowed)
+    [InlineData(StatusType.Backlog)]
+    [InlineData(StatusType.ToDo)]
+    [InlineData(StatusType.InProgress)]
+    [InlineData(StatusType.Waiting)]
+    [InlineData(StatusType.InReview)]
+    [InlineData(StatusType.Done)]
+    [InlineData(StatusType.Cancelled)]
+    public void A_new_task_may_start_in_any_status(StatusType status) =>
+        Assert.Empty(Validate(Create(r => r.Status = status)));
+
+    [Fact]
+    public void A_repeating_task_cannot_be_created_as_Done() =>
+        AssertInvalid(Create(r => { r.Status = StatusType.Done; r.DueDate = Now; r.Recurrence = "FREQ=WEEKLY"; }), "Status");
+
+    [Theory]
+    [InlineData(StatusType.ToDo)]
+    [InlineData(StatusType.Cancelled)]
+    public void CompletedAt_is_only_for_a_task_created_as_Done(StatusType status) =>
+        AssertInvalid(Create(r => { r.Status = status; r.CompletedAt = Now.AddDays(-1); }), "CompletedAt");
+
+    [Fact]
+    public void A_wait_is_only_for_a_task_created_as_Waiting()
     {
-        var results = Validate(Create(r => r.Status = status));
-        Assert.Equal(allowed, results.Count == 0);
+        AssertInvalid(Create(r => r.WaitingOn = "Sam"), "WaitingOn");
+        Assert.Empty(Validate(Create(r => { r.Status = StatusType.Waiting; r.WaitingOn = "Sam"; r.FollowUpDate = Now; })));
+    }
+
+    [Fact]
+    public void ToEntity_of_a_Done_task_counts_one_completion_with_its_own_dates()
+    {
+        var completedAt = new DateTime(2025, 3, 1, 12, 0, 0, DateTimeKind.Utc);
+        var withDate = Create(r => { r.Status = StatusType.Done; r.CompletedAt = completedAt; }).ToEntity(Now);
+        var withoutDate = Create(r => r.Status = StatusType.Done).ToEntity(Now);
+
+        Assert.Equal(1, withDate.CompletionCount);
+        Assert.Equal(new DateTime(2025, 3, 1, 12, 0, 0), withDate.History.CompletedAt);
+        Assert.Equal(DateTimeKind.Unspecified, withDate.History.CompletedAt!.Value.Kind);
+        Assert.Equal(withDate.History.CompletedAt, withDate.History.CreatedAt); // not created after it was completed
+        Assert.Equal(Now, withDate.History.UpdatedAt);
+
+        Assert.Equal(1, withoutDate.CompletionCount);
+        Assert.Null(withoutDate.History.CompletedAt); // never "now": the date isn't known
+        Assert.Equal(Now, withoutDate.History.CreatedAt);
+    }
+
+    [Fact]
+    public void ToEntity_keeps_a_createdAt_sent_with_the_request()
+    {
+        var task = Create(r => r.CreatedAt = new DateTime(2024, 1, 2, 3, 4, 5)).ToEntity(Now);
+
+        Assert.Equal(new DateTime(2024, 1, 2, 3, 4, 5), task.History.CreatedAt);
+        Assert.Equal(Now, task.History.UpdatedAt);
+        Assert.Equal(0, task.CompletionCount);
     }
 
     [Theory]

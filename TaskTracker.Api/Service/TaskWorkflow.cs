@@ -19,24 +19,113 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
 
     private const string What = "Task";
 
+    /// <summary>
+    /// How far past the server's clock a "not in the future" date may be. The dates are wall-clock values with no
+    /// zone (a user's "just now" can be up to 14 hours ahead of the server's, UTC+14 being the largest offset in
+    /// use), so the server can't tell a date in the future from one in a zone east of its own: it refuses only
+    /// what is later than this.
+    /// </summary>
+    public static readonly TimeSpan FutureTolerance = TimeSpan.FromHours(14);
+
     private DateTime Now => time.GetLocalNow().DateTime;
 
+    /// <summary>
+    /// Creates a task, in any status (see <see cref="CreateTaskRequest"/>). The body's own rules have been
+    /// checked by MVC; this checks the rest (<see cref="CheckCreateAsync"/>) and stages the task exactly as
+    /// an import stages each of its tasks (<see cref="StageNew"/>), last among its siblings.
+    /// </summary>
     public async Task<ServiceResult<TaskItem>> CreateAsync(CreateTaskRequest request, CancellationToken ct = default)
     {
-        if (await CheckReferencesAsync(null, request, request.Status, ct) is { } problem)
+        if (await CheckCreateAsync(request, ct) is { } problem)
             return problem;
 
-        var task = request.ToEntity(Now);
+        var task = StageNew(request, -1, Now);
         task.Rank = await tasks.NextRankAsync(task.ParentId, ct);
-        tasks.Add(task);
 
         // A parent, linked task or group deleted since the check above: the same validation problem it gives now.
         if (await SaveGuard.SaveAsync(() => tasks.SaveChangesAsync(ct), null, What,
-                recheck: () => CheckReferencesAsync(null, request, request.Status, ct)) is { } failed)
+                recheck: () => CheckCreateAsync(request, ct)) is { } failed)
             return failed;
 
         return task;
     }
+
+    // What a create is checked for beyond the body's own rules: its dates against the clock, what its ids
+    // point at, and that a task starting InProgress isn't blocked (as starting it would be).
+    private async Task<ServiceProblem?> CheckCreateAsync(CreateTaskRequest request, CancellationToken ct)
+    {
+        var errors = new ValidationErrors();
+
+        CheckNewTaskDates(request, Now, errors.Add);
+
+        await AddReferenceErrorsAsync(null, request, request.Status, errors, ct);
+
+        if (request.Status == StatusType.InProgress && request.BlockedBy is { Count: > 0 } blockedBy
+            && await tasks.GetOpenTaskIdsAsync(blockedBy.Distinct().ToList(), ct) is { Count: > 0 } open)
+            errors.Add(nameof(CreateTaskRequest.Status), StartsBlocked(open.Select(id => id.ToString())));
+
+        return errors.IsEmpty ? null : errors.ToProblem();
+    }
+
+    /// <summary>
+    /// Builds the new task for a create (single or imported) and stages it, with the id <paramref name="tempId"/>
+    /// (negative: the save gives it its real one, see <see cref="ITaskRepository"/>) that other rows staged with
+    /// it may point at. A task created as Done with a known completedAt also gets its completion-log entry,
+    /// the only record of when it was done. Without a date there is nothing to log (an entry's time can't be
+    /// empty), so its log starts empty, as for tasks completed before the log existed. The caller sets Rank.
+    /// </summary>
+    private TaskItem StageNew(CreateTaskRequest request, int tempId, DateTime now)
+    {
+        var task = request.ToEntity(now);
+        task.Id = tempId;
+        tasks.Add(task);
+
+        if (task.Status == StatusType.Done && task.History.CompletedAt is { } completedAt)
+            tasks.AddCompletion(new TaskCompletion
+            {
+                TaskId = tempId,
+                CompletedAt = completedAt,
+                Skipped = false,
+                DueDate = task.DueDate,
+                ScheduledDate = task.ScheduledDate,
+            });
+
+        return task;
+    }
+
+    /// <summary>
+    /// The rules for when a task was created and completed, shared by create, import and
+    /// PUT /api/tasks/{id}/history: neither in the future (more than <see cref="FutureTolerance"/> past the server's
+    /// clock, see there), and not completed before it was created.
+    /// A null value is not checked. Problems go to <paramref name="add"/> on CreatedAt or CompletedAt.
+    /// </summary>
+    private static void CheckHistoryDates(DateTime? createdAt, DateTime? completedAt, DateTime now, Action<string, string> add)
+    {
+        var latest = now + FutureTolerance;
+
+        if (createdAt > latest)
+            add(nameof(CreateTaskRequest.CreatedAt), "CreatedAt can't be in the future.");
+
+        if (completedAt > latest)
+            add(nameof(CreateTaskRequest.CompletedAt), "CompletedAt can't be in the future.");
+
+        if (createdAt > completedAt)
+            add(nameof(CreateTaskRequest.CreatedAt), "CreatedAt must be on or before CompletedAt: a task can't be completed before it was created.");
+    }
+
+    // The dates of a create as CheckHistoryDates sees them. CompletedAt only counts on a Done task (the body's
+    // own rules refuse it on any other).
+    private static void CheckNewTaskDates(CreateTaskRequest request, DateTime now, Action<string, string> add) =>
+        CheckHistoryDates(request.CreatedAt, request.Status == StatusType.Done ? request.CompletedAt : null, now, add);
+
+    // Why a new task can't start as InProgress: starting it would be refused while these (ids, or an import's paths) are open.
+    private static string StartsBlocked(IEnumerable<string> openBlockers) =>
+        $"It is blocked by open tasks: {string.Join(", ", openBlockers)}, so it can't start as InProgress. " +
+        "Create it as ToDo, or finish or cancel its blockers first.";
+
+    // Whether a task with this status can't sit under a Done task (its parent, or any task above that): a Done
+    // task can't have open work. A Done or Cancelled one can.
+    private static bool CannotBeUnderDone(StatusType status) => StatusMoves.IsOpen(status);
 
     /// <summary>
     /// Replaces every editable field. With <paramref name="ifMatch"/>, only if the task still has that
@@ -306,6 +395,66 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
         // A milestone deleted since the check above: the same validation problem it gives now.
         if (await SaveGuard.SaveAsync(() => tasks.SaveChangesAsync(ct), ifMatch, What,
                 recheck: () => CheckMilestoneAsync(request.MilestoneId, ct)) is { } failed)
+            return failed;
+
+        return task;
+    }
+
+    /// <summary>
+    /// Corrects when the task was created and when it was last completed (a merge patch of the two, see
+    /// <see cref="HistoryRequest"/>). Works on Done tasks too, and leaves UpdatedAt alone, like
+    /// <see cref="SetMilestoneAsync"/>: it organises the record, not the finished work. CompletedAt can only be
+    /// set on a task that has been completed. The completion log is left as it is: it records each
+    /// completion as it happened, and is not rewritten to match. A new CreatedAt may not be later than the log's
+    /// earliest entry, though (one extra query, MIN of the entries' times).
+    /// </summary>
+    public async Task<ServiceResult<TaskItem>> SetHistoryAsync(
+        int id, HistoryRequest request, string? ifMatch = null, CancellationToken ct = default)
+    {
+        var task = await tasks.GetForUpdateAsync(id, withGroups: true, ct: ct);
+        if (task is null) return ServiceProblem.NotFound();
+
+        if (!ETags.IfMatchAllows(ifMatch, task.RowVersion))
+            return ServiceProblem.PreconditionFailed(What);
+
+        var errors = new ValidationErrors();
+        var createdAt = task.History.CreatedAt;
+        var completedAt = task.History.CompletedAt;
+
+        if (request.IsSet(nameof(HistoryRequest.CreatedAt)))
+        {
+            if (TaskMappings.AsFloating(request.CreatedAt) is { } newCreatedAt)
+                createdAt = newCreatedAt;
+            else
+                errors.Add(nameof(HistoryRequest.CreatedAt), "CreatedAt can't be cleared: every task was created at some point. Leave it out to keep it.");
+        }
+
+        if (request.IsSet(nameof(HistoryRequest.CompletedAt)))
+        {
+            completedAt = TaskMappings.AsFloating(request.CompletedAt);
+            if (completedAt is not null && task.CompletionCount == 0 && task.Status != StatusType.Done)
+                errors.Add(nameof(HistoryRequest.CompletedAt),
+                    $"Task {id} has never been completed, so it can't have a completedAt. Complete it instead.");
+        }
+
+        if (errors.IsEmpty)
+            CheckHistoryDates(createdAt, completedAt, Now, errors.Add);
+
+        // A new createdAt can't come after what the completion log already says happened: no entry is older than the task.
+        // (Only a createdAt being set is checked, so correcting completedAt is never refused over an old createdAt.)
+        if (errors.IsEmpty && request.IsSet(nameof(HistoryRequest.CreatedAt))
+            && await tasks.GetEarliestCompletionAsync(id, ct) is { } firstEntry && createdAt > firstEntry)
+            errors.Add(nameof(HistoryRequest.CreatedAt),
+                $"CreatedAt must be on or before the first entry of the task's completion log ({firstEntry:yyyy-MM-ddTHH:mm:ss}): a task can't be completed before it was created.");
+
+        if (!errors.IsEmpty)
+            return errors.ToProblem();
+
+        task.History.CreatedAt = createdAt;
+        task.History.CompletedAt = completedAt;
+        tasks.MarkChanged(task);
+
+        if (await SaveGuard.SaveAsync(() => tasks.SaveChangesAsync(ct), ifMatch, What) is { } failed)
             return failed;
 
         return task;
@@ -636,18 +785,27 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
     private async Task<ServiceProblem?> CheckMergedUpdateAsync(int id, UpdateTaskRequest merged, CancellationToken ct,
         IReadOnlySet<int>? keptBlockers = null)
     {
-        var results = new List<ValidationResult>();
-        if (!Validator.TryValidateObject(merged, new ValidationContext(merged), results, validateAllProperties: true))
-        {
-            var errors = new ValidationErrors();
-            foreach (var result in results)
-                foreach (var member in result.MemberNames.DefaultIfEmpty(string.Empty))
-                    errors.Add(member, result.ErrorMessage ?? "Invalid value.");
-
+        var errors = new ValidationErrors();
+        if (!ValidateBody(merged, errors.Add))
             return errors.ToProblem();
-        }
 
         return await CheckReferencesAsync(id, merged, merged.Status, ct, keptBlockers);
+    }
+
+    // The checks MVC runs on a request body (the attributes, then IValidatableObject), for a body the server
+    // built itself: a merged update, or a task of an import. Each problem goes to `add` by member name (empty
+    // when the rule names none). Returns whether the body is valid.
+    private static bool ValidateBody(object body, Action<string, string> add)
+    {
+        var results = new List<ValidationResult>();
+        if (Validator.TryValidateObject(body, new ValidationContext(body), results, validateAllProperties: true))
+            return true;
+
+        foreach (var result in results)
+            foreach (var member in result.MemberNames.DefaultIfEmpty(string.Empty))
+                add(member, result.ErrorMessage ?? "Invalid value.");
+
+        return false;
     }
 
     // The ids of the blockers a tracked task has now (its Dependencies must be loaded), taken before a
@@ -683,7 +841,14 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
         IReadOnlySet<int>? keptBlockers = null)
     {
         var errors = new ValidationErrors();
+        await AddReferenceErrorsAsync(taskId, input, status, errors, ct, keptBlockers);
+        return errors.IsEmpty ? null : errors.ToProblem();
+    }
 
+    // CheckReferencesAsync, adding to `errors`, so a create reports them together with its other problems.
+    private async Task AddReferenceErrorsAsync(int? taskId, TaskInput input, StatusType status, ValidationErrors errors, CancellationToken ct,
+        IReadOnlySet<int>? keptBlockers = null)
+    {
         if (input.ParentId is { } parentId && await CheckParentAsync(taskId, parentId, status, ct) is { } parentProblem)
             errors.Add(nameof(TaskInput.ParentId), parentProblem);
 
@@ -700,8 +865,6 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
         await CheckGroupsExistAsync(input.GroupIds, errors, ct);
 
         await CheckBlockersAsync(taskId, input.BlockedBy, errors, ct, keptBlockers);
-
-        return errors.IsEmpty ? null : errors.ToProblem();
     }
 
     // Checks just the blocked-by list of a request (SetBlockedBy). Returns null when it is fine.
@@ -806,10 +969,10 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
 
             // A Done task can't take on new open work until it is reopened, and that goes for the whole
             // chain above: a Done grandparent can't have open work under a Cancelled parent either.
-            // (A Cancelled subtask is fine.)
-            if (row.Status == StatusType.Done && status != StatusType.Cancelled)
+            // (A Cancelled or Done subtask is fine: it isn't open work.)
+            if (row.Status == StatusType.Done && CannotBeUnderDone(status))
                 return depth == 0
-                    ? $"Task {parentId} is Done, so it can't take new subtasks."
+                    ? $"Task {parentId} is Done, so it can't take new open subtasks."
                     : $"Task {id}, above this task, is Done, so it can't take on open work. Reopen it first.";
 
             current = row.ParentId;

@@ -9,8 +9,8 @@ namespace TaskTracker.Api.Dtos
     /// </summary>
     public class GroupRequest : IValidatableObject
     {
-        [Required, StringLength(100)]
-        [Description("The group's name. Required, up to 100 characters. Must be unique among the groups under the same parent (ignoring upper/lower case).")]
+        [Required, StringLength(Model.Group.MaxNameLength), NoPathSeparator("group")]
+        [Description("The group's name. Required, up to 100 characters, and it can't contain '/' (an import reads that as the separator in a group path such as coding/TaskTracker). Must be unique among the groups under the same parent (ignoring upper/lower case).")]
         public required string Name { get; set; }
 
         [StringLength(500)]

@@ -65,9 +65,21 @@ namespace TaskTracker.Api.Repositories
     /// <summary>Just enough of a task to walk up the parent chain without loading it all.</summary>
     public sealed record ParentLink(int? ParentId, StatusType Status);
 
+    /// <summary>A group's id, parent and name: enough to find a group by name or path.</summary>
+    public sealed record GroupName(int Id, int? ParentId, string Name);
+
+    /// <summary>A milestone's id, group and name: enough to find a milestone by name.</summary>
+    public sealed record MilestoneName(int Id, int? GroupId, string Name);
+
     /// <summary>
     /// Storage for <see cref="TaskItem"/>s. Add and Remove only stage a change; nothing is
     /// written until <see cref="SaveChangesAsync"/>, so several changes can be saved together.
+    /// <para>
+    /// A new task, group or milestone staged with a negative id has a temporary id: rows staged in the same
+    /// save may point at it by that id (a subtask's ParentId, a blocked-by row, a note, a completion-log entry,
+    /// a membership, a task's MilestoneId, a group's ParentId), and the save gives it its real id and fixes
+    /// those references, so a whole tree of new rows goes in one save.
+    /// </para>
     /// </summary>
     public interface ITaskRepository
     {
@@ -148,6 +160,12 @@ namespace TaskTracker.Api.Repositories
         /// <summary>Which of the given group ids exist.</summary>
         Task<List<int>> GetExistingGroupIdsAsync(IReadOnlyCollection<int> groupIds, CancellationToken ct = default);
 
+        /// <summary>Every group's id, parent and name, in one query (for finding groups by name).</summary>
+        Task<List<GroupName>> GetGroupNamesAsync(CancellationToken ct = default);
+
+        /// <summary>Every milestone's id, group and name, in one query (for finding milestones by name).</summary>
+        Task<List<MilestoneName>> GetMilestoneNamesAsync(CancellationToken ct = default);
+
         /// <summary>The rank for a task that goes last among the tasks with this parent (null: the top-level tasks).</summary>
         Task<long> NextRankAsync(int? parentId, CancellationToken ct = default);
 
@@ -157,7 +175,17 @@ namespace TaskTracker.Api.Repositories
         /// <summary>The tracked tasks with this parent (null: the top-level tasks), in order: by rank, then id.</summary>
         Task<List<TaskItem>> GetSiblingsForUpdateAsync(int? parentId, CancellationToken ct = default);
 
+        /// <summary>Stages a new task. A negative <see cref="TaskItem.Id"/> is a temporary id (see above).</summary>
         void Add(TaskItem task);
+
+        /// <summary>Stages a new group (an import creating a missing one). A negative id is a temporary id.</summary>
+        void AddGroup(Group group);
+
+        /// <summary>Stages a new milestone (an import creating a missing one). A negative id is a temporary id.</summary>
+        void AddMilestone(Milestone milestone);
+
+        /// <summary>Stages a note, saved with the next <see cref="SaveChangesAsync"/>.</summary>
+        void AddNote(TaskNote note);
 
         void Remove(TaskItem task);
 
@@ -172,6 +200,9 @@ namespace TaskTracker.Api.Repositories
 
         /// <summary>A page of the task's completion log, newest first (ties by id, newest first). Not tracked.</summary>
         Task<CompletionPage> ListCompletionsAsync(int taskId, int limit, int offset, CancellationToken ct = default);
+
+        /// <summary>The time of the oldest entry in the task's completion log (a completion or a skip), or null when it has none. One query.</summary>
+        Task<DateTime?> GetEarliestCompletionAsync(int taskId, CancellationToken ct = default);
 
         /// <summary>
         /// Makes the next save write the task's own row even if none of its columns changed (e.g. only
