@@ -91,6 +91,12 @@ namespace TaskTracker.Api.Repositories
         /// </summary>
         Task<TaskItem?> GetForUpdateAsync(int id, bool withGroups = false, bool withBlockers = false, CancellationToken ct = default);
 
+        /// <summary>
+        /// The tracked tasks with these ids (the ones that exist, in no particular order), in one query.
+        /// <paramref name="withGroups"/> and <paramref name="withBlockers"/> are as for <see cref="GetForUpdateAsync"/>.
+        /// </summary>
+        Task<List<TaskItem>> GetManyForUpdateAsync(IReadOnlyCollection<int> ids, bool withGroups = false, bool withBlockers = false, CancellationToken ct = default);
+
         /// <summary>Tracked direct children of any of the given tasks.</summary>
         Task<List<TaskItem>> GetChildrenForUpdateAsync(IReadOnlyCollection<int> parentIds, CancellationToken ct = default);
 
@@ -106,6 +112,12 @@ namespace TaskTracker.Api.Repositories
 
         /// <summary>Ids of the direct subtasks that are still open (neither Done nor Cancelled), lowest first.</summary>
         Task<List<int>> GetOpenSubtaskIdsAsync(int id, CancellationToken ct = default);
+
+        /// <summary>
+        /// The ids of the direct subtasks that are still open (neither Done nor Cancelled), lowest first, of each of
+        /// the given tasks, in one query. A task without open subtasks has no entry.
+        /// </summary>
+        Task<Dictionary<int, List<int>>> GetOpenSubtaskIdsByParentAsync(IReadOnlyCollection<int> parentIds, CancellationToken ct = default);
 
         /// <summary>Which of the given task ids exist.</summary>
         Task<List<int>> GetExistingTaskIdsAsync(IReadOnlyCollection<int> ids, CancellationToken ct = default);

@@ -277,6 +277,17 @@ Content-Type: application/json
   "note": "Took longer than planned: the filter was clogged."
 }
 
+### Complete several tasks at once, all or nothing (use real task ids; 1 to 100, duplicates merged). Each is completed exactly as complete would, and
+### its open subtasks and open blockers that are in the same list don't stop it (children go before parents, blockers before what they block).
+### The note is optional and goes on every completion-log entry. 400 for an unknown id; one 409 listing every task that can't be completed, and nothing is saved
+POST {{TaskTracker.Api_HostAddress}}/api/tasks/bulk/complete
+Content-Type: application/json
+
+{
+  "ids": [4, 5, 6],
+  "note": "Cleared out before the move."
+}
+
 ### Skip the current occurrence of a repeating task (moves on like complete, but isn't counted; 409 for a one-off task). The note is optional
 POST {{TaskTracker.Api_HostAddress}}/api/tasks/1/skip
 Content-Type: application/json

@@ -179,6 +179,20 @@ namespace TaskTracker.Api.Repositories
             return query.FirstOrDefaultAsync(t => t.Id == id, ct);
         }
 
+        public Task<List<TaskItem>> GetManyForUpdateAsync(
+            IReadOnlyCollection<int> ids, bool withGroups = false, bool withBlockers = false, CancellationToken ct = default)
+        {
+            IQueryable<TaskItem> query = db.Tasks;
+            if (withGroups)
+                query = query.Include(t => t.Memberships);
+            if (withBlockers)
+                query = query.Include(t => t.Dependencies);
+
+            // Split, so a batch of tasks with several groups and blockers each doesn't fetch every
+            // group-blocker combination: one query per collection, still a fixed number whatever the size.
+            return query.Where(t => ids.Contains(t.Id)).AsSplitQuery().ToListAsync(ct);
+        }
+
         public Task<List<TaskItem>> GetChildrenForUpdateAsync(IReadOnlyCollection<int> parentIds, CancellationToken ct = default) =>
             db.Tasks
                 .Where(t => t.ParentId != null && parentIds.Contains(t.ParentId.Value))
@@ -205,6 +219,17 @@ namespace TaskTracker.Api.Repositories
                 .OrderBy(t => t.Id)
                 .Select(t => t.Id)
                 .ToListAsync(ct);
+
+        public async Task<Dictionary<int, List<int>>> GetOpenSubtaskIdsByParentAsync(IReadOnlyCollection<int> parentIds, CancellationToken ct = default)
+        {
+            var rows = await db.Tasks.AsNoTracking()
+                .Where(t => t.ParentId != null && parentIds.Contains(t.ParentId.Value) && t.Status != StatusType.Done && t.Status != StatusType.Cancelled)
+                .OrderBy(t => t.Id)
+                .Select(t => new { ParentId = t.ParentId!.Value, t.Id })
+                .ToListAsync(ct);
+
+            return rows.GroupBy(r => r.ParentId).ToDictionary(g => g.Key, g => g.Select(r => r.Id).ToList());
+        }
 
         public Task<List<int>> GetExistingTaskIdsAsync(IReadOnlyCollection<int> ids, CancellationToken ct = default) =>
             db.Tasks.AsNoTracking()

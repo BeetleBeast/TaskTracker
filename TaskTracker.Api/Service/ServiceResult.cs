@@ -37,12 +37,19 @@ public sealed record ServiceProblem
     /// <summary>What to do about a conflict.</summary>
     public string? Detail { get; }
 
-    /// <summary>For a validation problem: the messages for each field, in the order they were found.</summary>
+    /// <summary>For a validation problem: the messages for each field, in the order they were found. A conflict may list them too.</summary>
     public IReadOnlyDictionary<string, string[]> Errors { get; }
 
     public static ServiceProblem NotFound() => new(ProblemKind.NotFound, null, null, NoErrors);
 
     public static ServiceProblem Conflict(string title, string detail) => new(ProblemKind.Conflict, title, detail, NoErrors);
+
+    /// <summary>
+    /// A conflict that also says what clashed, by key (e.g. each refused task id and why). The answer carries
+    /// them as an <c>errors</c> extension, shaped like the one a 400 has.
+    /// </summary>
+    public static ServiceProblem Conflict(string title, string detail, IReadOnlyDictionary<string, string[]> errors) =>
+        new(ProblemKind.Conflict, title, detail, errors);
 
     /// <summary>The caller's If-Match version is stale, or went stale while the change was being saved.</summary>
     public static ServiceProblem PreconditionFailed(string what) => new(

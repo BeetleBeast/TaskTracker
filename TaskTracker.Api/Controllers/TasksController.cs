@@ -283,6 +283,20 @@ public partial class TasksController(ITaskRepository tasks, TaskWorkflow workflo
         return await RespondAsync(result, ct);
     }
 
+    // POST /api/tasks/bulk/complete   { "ids": [4, 5, 6], "note": "..." }
+    // Completes every task in the list, or none of them.
+    [HttpPost("bulk/complete")]
+    [EndpointSummary("Complete several tasks, all or nothing")]
+    [EndpointDescription("Completes every task in ids (1 to 100; duplicates are merged), each exactly as POST /api/tasks/{id}/complete would complete it, all in one save: either every task is completed or none is. The optional note (up to 4000 characters) goes on the completion-log entry of every task. A task's open subtasks and open blockers that are in the same list don't stop it: the list is worked through children before parents and blockers before the tasks they block, so a parent can be completed together with its whole checklist, and a blocker together with what it blocks. Only a task that becomes Done counts: a repeating subtask or blocker in the list moves on and is open again, so it still holds back its parent and what it blocks. A repeating task moves to its next occurrence and resets its subtasks after everything in the list has been completed, so a subtask completed in the same call goes back to ToDo (its completion-log entry stays). Returns { \"items\": [...] }: the tasks as they are now, in the order the ids were sent. Returns 400 if ids is missing, empty, longer than 100 or names a task that does not exist (all such ids are listed together, e.g. \"Tasks 9, 12 do not exist.\"), or the note is too long. Returns 409 titled \"Some tasks cannot be completed\" and saves nothing if any task is already Done or Cancelled, is blocked by an open task outside the list, still has open subtasks outside the list, or is in a loop of tasks in the list that wait for each other; the detail and the refused field (keyed by task id) list every such task and why. There is no If-Match: every task is saved against the version it was read with, so if another request changes any of them in the meantime nothing is saved and you get 409 (\"Task was changed by another request\"); fetch them again and retry.")]
+    [ProducesResponseType<BulkTasksResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<BulkTasksResponse>> BulkComplete(BulkCompleteRequest request, CancellationToken ct)
+    {
+        var result = await workflow.CompleteManyAsync(request.Ids!, request.Note, ct);
+        return await RespondManyAsync(result, ct);
+    }
+
     // POST /api/tasks/5/skip   (optional body: { "note": "..." })
     // A recurring task moves on to its next occurrence without counting this one as done.
     [HttpPost("{id:int}/skip")]
@@ -334,6 +348,17 @@ public partial class TasksController(ITaskRepository tasks, TaskWorkflow workflo
         var task = result.Value!;
         SetETag(task.RowVersion);
         return task.ToResponse(await DependenciesOf(task.Id, ct));
+    }
+
+    // The tasks of a bulk change as responses, in the order the workflow returned them, or the problem as an HTTP answer.
+    // What they are blocked by and block is read for all of them together, so it costs the same for one task or a hundred.
+    private async Task<ActionResult<BulkTasksResponse>> RespondManyAsync(ServiceResult<IReadOnlyList<TaskItem>> result, CancellationToken ct)
+    {
+        if (result.Problem is { } problem) return this.ToActionResult(problem);
+
+        var items = result.Value!;
+        var dependencies = await tasks.GetDependencyViewsAsync(items.Select(t => t.Id).ToList(), ct);
+        return new BulkTasksResponse(items.Select(t => t.ToResponse(dependencies.GetValueOrDefault(t.Id))).ToList());
     }
 
     // What one task is blocked by and blocks, read after any change, so blocked reflects the blockers as they are now.

@@ -91,6 +91,7 @@ Enums are sent and returned by name (`"InProgress"`), never as numbers. Dates ar
 | `PUT /api/tasks/{id}/blocked-by` | Replace which tasks block this one, **Done tasks included**. Body `{ "blockedBy": [2, 3] }`; an empty list removes them all. Nothing else changes, not even `updatedAt` (only `version` moves on). 404 for an unknown task, 400 on `BlockedBy` for an unknown task, the task itself, a loop or more than 20 ids (see "Dependencies"). Optional `If-Match`. |
 | `POST /api/tasks/{id}/complete` | Complete the task (see below), from any open status, `Waiting` and `InReview` included; 409 if it is already `Done` or `Cancelled`, is blocked by an open task, or still has open subtasks. Optional body `{ "note": "..." }` for the completion log; no body works too. Optional `If-Match`. |
 | `POST /api/tasks/{id}/skip` | Skip the current occurrence of a repeating task (see "Skipping an occurrence"): it moves on as `complete` would, but isn't counted. 409 for a one-off task. Same optional `{ "note": "..." }` body. Optional `If-Match`. |
+| `POST /api/tasks/bulk/complete` | Complete several tasks at once, **all or nothing** (see "Bulk operations"). Body `{ "ids": [4, 5, 6], "note": "..." }`: 1 to 100 ids, duplicates merged, the optional `note` goes on every completion-log entry. Each task is completed exactly as `complete` would, and the response is `{ "items": [...] }`, in the order the ids were sent. 400 for a missing, empty or too long `ids` or an unknown id (all listed together); one 409 "Some tasks cannot be completed" listing every task that can't be, and why. No `If-Match`. |
 | `GET /api/tasks/{id}/completions` | The task's completion log, newest first, as `{ "items": [...], "total": n }`; `limit` (1 to 500, default 100) and `offset` page through it. 404 for an unknown task (see "Completion log"). |
 | `POST /api/tasks/{id}/notes` | Add a note to the task (see "Notes"): 201 with `Location`, 404 for an unknown task. Works on `Done` and `Cancelled` tasks. The task itself is not touched. |
 | `GET /api/tasks/{id}/notes` | The task's notes, oldest first, as `{ "items": [...], "total": n }`; `limit` (1 to 500, default 100) and `offset` page through them. 404 for an unknown task. |
@@ -214,7 +215,7 @@ The error handling and health checks are set up in [`TaskTracker.Api/Infrastruct
 
 ## Subtasks and finishing a parent
 
-A parent cannot be completed until every subtask is `Done` or `Cancelled`; otherwise `complete` returns 409 and names the open ones. A `Cancelled` subtask was dropped on purpose, so it does not block. Open ones (`Backlog`, `ToDo`, `InProgress`, `Waiting` and `InReview`) do. This applies to repeating parents too. Skipping an occurrence is the exception: open subtasks don't block a skip, unless it is the last occurrence and so makes the task `Done` (see "Skipping an occurrence").
+A parent cannot be completed until every subtask is `Done` or `Cancelled`; otherwise `complete` returns 409 and names the open ones. A `Cancelled` subtask was dropped on purpose, so it does not block. Open ones (`Backlog`, `ToDo`, `InProgress`, `Waiting` and `InReview`) do. This applies to repeating parents too. Skipping an occurrence is the exception: open subtasks don't block a skip, unless it is the last occurrence and so makes the task `Done` (see "Skipping an occurrence"). Completing a batch of tasks together with `POST /api/tasks/bulk/complete` counts the subtasks completed in the same batch as done (see "Bulk operations").
 
 ## Order
 
@@ -472,6 +473,40 @@ Other details:
 - **The last occurrence.** When the skip uses up the series (`COUNT` reaches its end or the next date is past `UNTIL`), the task becomes `Done`, as `complete` would make it. Its `completedAt` stays at its last real completion (or `null` if it never had one), and a `Done` task cannot have open work, so for this skip open subtasks do block it (409, naming them), as they block `complete`.
 - It takes `If-Match` and the same optional `{ "note": "..." }` body as `complete`, and races the same way (see "When two requests race").
 
+## Bulk operations
+
+`POST /api/tasks/bulk/complete` completes several tasks in one request, **all or nothing**: either every task in it is completed, or none is and nothing is saved.
+
+```http
+POST /api/tasks/bulk/complete
+Content-Type: application/json
+
+{ "ids": [4, 5, 6], "note": "Cleared out before the move." }
+```
+
+- **Request.** `ids` is required: between 1 and 100 task ids (a 400 on `Ids` otherwise), duplicates merged before they are counted. An id that is not a task is a 400 on `Ids` too, and all of them are listed together (`"Tasks 9, 12 do not exist."`). `note` follows the rules of the note of `complete` (see "Completion log"): trimmed, blank stored as no note, up to 4000 characters after trimming (a 400 on `Note`). Every problem of the request is reported in the same 400.
+- **What each task gets.** Exactly what `POST /api/tasks/{id}/complete` gives it: any open status is fine (`Done` and `Cancelled` are refused); an open blocker or open subtask refuses it; a repeating task moves on to its next occurrence (and goes back to `ToDo`, with its subtasks reset); a one-off task becomes `Done`. Every task gets one completion-log entry with the note, and its `completionCount`, `completedAt` and `updatedAt` move as they do for `complete`. It is the same code, not a copy of it.
+- **Order inside the batch.** A task's open subtasks and open blockers that are **in the same batch** don't stop it. The batch is worked through with children before parents and blockers before the tasks they block, whatever order the ids were sent in (of the tasks that can go next, the one sent first goes first). So a parent can be completed together with its whole checklist, a blocker together with what it blocks, and a task whose other subtask or blocker is outside the batch is still refused. Only a task the batch makes `Done` counts: a **repeating** subtask or blocker in the batch moves on to its next occurrence and is open again, so it still holds back its parent and the tasks it blocks, exactly as completing them one after the other would.
+- **A repeating parent in the batch** resets its subtasks (at any depth, as in "Recurrence") **after** everything in the batch has been completed, since parents come after their children. A subtask that was completed in the same batch therefore comes back as `ToDo` in the response; its completion-log entry and `completionCount` stay.
+- **Response.** `200` with `{ "items": [ ...tasks... ] }`: the tasks as they are after the change, one per distinct id, in the order their ids were sent (a repeated id counts at its first place), each with `blockedBy`, `blocked` and `blocking` filled in as for any other response. There is no `ETag` header (it is not one resource): use each item's `version`.
+- **When something can't be completed:** one `409` titled "Some tasks cannot be completed" and nothing is saved, not even the tasks that could have been completed. `detail` says "Nothing was completed." and lists every refused task with its reason, and the `refused` field has the same by task id, in the order the ids were sent (it is not called `errors`, because its keys are task ids, not the field names a 400 uses):
+
+```json
+{
+  "title": "Some tasks cannot be completed",
+  "status": 409,
+  "detail": "Nothing was completed. Task 7 is already Done. Task 9 is blocked by open tasks: 3. Task 12 has open subtasks: 13, 14.",
+  "refused": {
+    "7": [ "Task 7 is already Done." ],
+    "9": [ "Task 9 is blocked by open tasks: 3." ],
+    "12": [ "Task 12 has open subtasks: 13, 14." ]
+  }
+}
+```
+
+  A task is refused for being `Done` or `Cancelled`, for an open blocker or open subtask that is **not** completed by the batch (one that is itself refused counts as open, so the tasks that wait for it are listed too), or for a stored recurrence that can't be advanced. Tasks that wait for each other **in a loop** within the batch, through blockers and subtasks (a subtask blocked by its own parent, or two blockers left looping by a race, see "Dependencies"), can't be put in any order: they, and the tasks that wait for them, are refused as well, with a reason that says so.
+- **Concurrency.** There is no `If-Match` (there is no single version to send). Every task in the batch is written, so each is saved against the version it was read with: if another request changes any of them between the read and the save (a completion, an edit, a move, a task its subtasks were reset by), the whole request fails with the usual 409 "Task was changed by another request" and nothing is saved, and a retry is safe (see "When two requests race"). A task completed by someone else in that moment is the same. A task deleted in that moment also fails the whole request: usually that same 409, or a 400 on `Ids` naming it, depending on which statement of the save notices first. Reading is cheap: a fixed number of queries whatever the number of tasks (one for the tasks, one for their open subtasks, one for blockers outside the batch, two for the response; a repeating parent adds one per level of subtasks, shared by all the parents in the batch), and one save.
+
 ## Concurrent changes
 
 Two clients (or two clicks) can change the same thing at the same time. The API makes the outcome predictable: a write either goes through completely or saves nothing and says why. It never quietly overwrites a change it didn't see, and never fails with a 500 because another request got there first.
@@ -484,7 +519,7 @@ A task's version also moves on when only its groups, milestone, blockers or plac
 
 ### If-Match
 
-These accept an `If-Match` header: `PUT /api/tasks/{id}`, `PATCH /api/tasks/{id}`, `POST /api/tasks/{id}/start`, `wait`, `review`, `cancel` and `reopen`, `PUT /api/tasks/{id}/groups`, `PUT /api/tasks/{id}/links`, `PUT /api/tasks/{id}/milestone`, `PUT /api/tasks/{id}/blocked-by`, `POST /api/tasks/{id}/move`, `POST /api/tasks/{id}/complete` and `skip`, `DELETE /api/tasks/{id}`, `PUT /api/groups/{id}`, `DELETE /api/groups/{id}`, `PUT /api/milestones/{id}`, `POST /api/milestones/{id}/reach` and `DELETE /api/milestones/{id}`. Send back the ETag you read:
+`POST /api/tasks/bulk/complete` takes no `If-Match`: it is not one resource (see "Bulk operations"). These accept an `If-Match` header: `PUT /api/tasks/{id}`, `PATCH /api/tasks/{id}`, `POST /api/tasks/{id}/start`, `wait`, `review`, `cancel` and `reopen`, `PUT /api/tasks/{id}/groups`, `PUT /api/tasks/{id}/links`, `PUT /api/tasks/{id}/milestone`, `PUT /api/tasks/{id}/blocked-by`, `POST /api/tasks/{id}/move`, `POST /api/tasks/{id}/complete` and `skip`, `DELETE /api/tasks/{id}`, `PUT /api/groups/{id}`, `DELETE /api/groups/{id}`, `PUT /api/milestones/{id}`, `POST /api/milestones/{id}/reach` and `DELETE /api/milestones/{id}`. Send back the ETag you read:
 
 ```http
 PUT /api/tasks/1
@@ -502,6 +537,7 @@ If the task or group has changed since, the answer is **412 Precondition Failed*
 - **Without If-Match**, a write that loses a race against another write to the same row (both read it, the other saved first) gets **409 Conflict** (title "Task was changed by another request") and saves nothing. It is a 409, not a 412, because the client asked for no precondition. Retrying is safe. Deleting something another request has just deleted is a 404.
 - **With If-Match**, the same race is a 412, as above.
 - **Completing twice at once** counts once. Of two simultaneous `complete` calls on a recurring task, one moves it to the next occurrence and bumps `completionCount`; the other gets 409 (or 412 with If-Match) and changes nothing, so the task never skips an extra occurrence and the completion log gets one entry. For a one-off task the second call gets 409, as a later one would (that one because the task is already Done). `skip` works the same way, also when it races a `complete`: only one of them moves the task on.
+- **Bulk complete** writes every task in the batch, each against the version it was read with. If any of them is changed by another request first (including a plain `complete` of one of them), the batch gets 409 "Task was changed by another request" and **nothing** is saved, not even its other tasks; the other request's change stands. There is no 412, since there is no `If-Match`. Of two batches that share a task, one wins and the other fails whole.
 - **Racing past a check.** Some checks look at other rows: a sibling group or milestone name being free, a group having no other `Active` milestone, a parent existing, a task, group or milestone having no children or tasks. Two requests can both pass the check and then collide in the database (the unique indexes on group and milestone names or on a group's `Active` milestone, a foreign key, or a deadlock between the two writes). The one that loses gets exactly the answer the check would have given it a moment later: 409 "Group name already used", 409 "Task has subtasks" / "Group has tasks" / "Milestone has tasks", or the 400 for a parent or group that no longer exists. Nothing is saved.
 
 ## Deployment / security

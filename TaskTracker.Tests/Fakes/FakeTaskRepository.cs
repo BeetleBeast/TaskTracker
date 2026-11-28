@@ -57,6 +57,9 @@ public sealed class FakeTaskRepository : ITaskRepository
     public Task<TaskItem?> GetForUpdateAsync(int id, bool withGroups = false, bool withBlockers = false, CancellationToken ct = default) =>
         Task.FromResult(stored.GetValueOrDefault(id));
 
+    public Task<List<TaskItem>> GetManyForUpdateAsync(IReadOnlyCollection<int> ids, bool withGroups = false, bool withBlockers = false, CancellationToken ct = default) =>
+        Task.FromResult(ids.Where(stored.ContainsKey).Select(id => stored[id]).ToList());
+
     public Task<List<TaskItem>> GetChildrenForUpdateAsync(IReadOnlyCollection<int> parentIds, CancellationToken ct = default) =>
         Task.FromResult(stored.Values.Where(t => t.ParentId is { } p && parentIds.Contains(p)).OrderBy(t => t.Id).ToList());
 
@@ -78,6 +81,12 @@ public sealed class FakeTaskRepository : ITaskRepository
             .Select(t => t.Id)
             .Order()
             .ToList());
+
+    public Task<Dictionary<int, List<int>>> GetOpenSubtaskIdsByParentAsync(IReadOnlyCollection<int> parentIds, CancellationToken ct = default) =>
+        Task.FromResult(stored.Values
+            .Where(t => t.ParentId is { } p && parentIds.Contains(p) && t.Status is not (StatusType.Done or StatusType.Cancelled))
+            .GroupBy(t => t.ParentId!.Value)
+            .ToDictionary(g => g.Key, g => g.Select(t => t.Id).Order().ToList()));
 
     // Blocked-by rows are read from each task's own Dependencies list, which is where the real one's are.
     private IEnumerable<TaskDependency> Rows => stored.Values.SelectMany(t => t.Dependencies);

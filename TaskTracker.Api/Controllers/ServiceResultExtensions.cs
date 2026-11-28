@@ -24,6 +24,17 @@ public static class ServiceResultExtensions
                         controller.ModelState.AddModelError(field, message);
                 return controller.ValidationProblem(controller.ModelState);
 
+            case ProblemKind.Conflict when problem.Errors.Count > 0:
+            {
+                // A conflict that says what clashed (e.g. which tasks of a batch were refused, keyed by task
+                // id): the same problem document, plus a `refused` map. Not called `errors`, because those
+                // keys are ids, not the field names a 400's `errors` uses.
+                var details = controller.ProblemDetailsFactory.CreateProblemDetails(
+                    controller.HttpContext, StatusCodes.Status409Conflict, problem.Title, detail: problem.Detail);
+                details.Extensions["refused"] = problem.Errors;
+                return new ObjectResult(details) { StatusCode = StatusCodes.Status409Conflict };
+            }
+
             case ProblemKind.Conflict:
                 return controller.Problem(
                     title: problem.Title,

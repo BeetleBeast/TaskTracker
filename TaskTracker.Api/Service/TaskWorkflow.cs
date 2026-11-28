@@ -12,7 +12,7 @@ namespace TaskTracker.Api.Service;
 /// operation either saves its changes and returns the task, or saves nothing and returns the
 /// <see cref="ServiceProblem"/> that stopped it.
 /// </summary>
-public class TaskWorkflow(ITaskRepository tasks, TaskService service, TimeProvider time)
+public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, TimeProvider time)
 {
     // Guards the parent-loop check against bad data; real trees are nowhere near this deep.
     public const int MaxNesting = 1000;
@@ -482,8 +482,6 @@ public class TaskWorkflow(ITaskRepository tasks, TaskService service, TimeProvid
     private async Task<ServiceResult<TaskItem>> FinishOccurrenceAsync(
         int id, bool skip, string? ifMatch, string? note, CancellationToken ct)
     {
-        var cannot = skip ? "Task cannot be skipped" : "Task cannot be completed";
-
         var task = await tasks.GetForUpdateAsync(id, withGroups: true, ct: ct);
         if (task is null) return ServiceProblem.NotFound();
 
@@ -493,27 +491,55 @@ public class TaskWorkflow(ITaskRepository tasks, TaskService service, TimeProvid
         if (CleanNote(note, out var cleanNote) is { } invalidNote)
             return invalidNote;
 
+        var outcome = await FinishInMemoryAsync(task, skip, cleanNote, new StoredOpenWork(tasks), ct);
+        if (outcome.Refusal is { } refusal)
+            return refusal.Problem;
+
+        if (!outcome.BecameDone)
+            await ResetSubtasksAsync([task.Id], Now, ct);
+
+        // One save, so the task, its subtasks and the log entry change together or not at all. It
+        // checks the version read above, so of two requests completing the same occurrence only the
+        // first counts: the other changes nothing (no second CompletionCount, no second date jump, no
+        // second log entry). The task deleted meanwhile (the log entry's foreign key refuses it): 404.
+        if (await SaveGuard.SaveAsync(() => tasks.SaveChangesAsync(ct), ifMatch, What,
+                recheck: async () => await tasks.ExistsAsync(id, ct) ? null : ServiceProblem.NotFound()) is { } failed)
+            return failed;
+
+        return task;
+    }
+
+    // Complete or skip of one tracked task, in memory: the checks, the move to the next occurrence (or to
+    // Done) and the staged log entry. Nothing is saved, and the subtasks of a task that moved on are left
+    // for the caller to reset, so a batch can do this for many tasks and save them together. What other
+    // tasks are doing comes from `open`, so a batch can count what it has completed itself. Returns the
+    // refusal (the task is untouched), or whether the task became Done (otherwise it moved on).
+    private async Task<FinishOutcome> FinishInMemoryAsync(
+        TaskItem task, bool skip, string? cleanNote, IOpenWork open, CancellationToken ct)
+    {
+        var cannot = skip ? "Task cannot be skipped" : "Task cannot be completed";
+
         if (skip && string.IsNullOrWhiteSpace(task.Recurrence))
-            return ServiceProblem.Conflict(cannot,
-                $"Task {id} does not repeat, so there is no occurrence to skip. Complete or cancel it instead.");
+            return Refused(ServiceProblem.Conflict(cannot,
+                $"Task {task.Id} does not repeat, so there is no occurrence to skip. Complete or cancel it instead."));
 
         // A parent can't be finished while its checklist isn't. Cancelled subtasks were dropped on
         // purpose, so they don't block; open ones (Backlog, ToDo, InProgress, Waiting, InReview) do.
         // (Done and Cancelled tasks are refused by the service below.)
-        IReadOnlyCollection<int> open = [];
+        IReadOnlyCollection<int> openSubtasks = [];
         if (StatusMoves.IsOpen(task.Status))
         {
             // Completing is doing the work, so an open blocker stops it. Skipping isn't: it is
             // deciding not to do this occurrence.
-            if (!skip && await tasks.GetOpenBlockerIdsAsync(id, ct) is { Count: > 0 } openBlockers)
-                return Blocked(openBlockers);
+            if (!skip && await open.OpenBlockersAsync(task, ct) is { Count: > 0 } openBlockers)
+                return Refused(Blocked(openBlockers), $"Task {task.Id} is blocked by open tasks: {string.Join(", ", openBlockers)}.");
 
-            open = await tasks.GetOpenSubtaskIdsAsync(id, ct);
+            openSubtasks = await open.OpenSubtasksAsync(task, ct);
 
-            if (open.Count > 0 && !skip)
-                return ServiceProblem.Conflict(
-                    "Task has open subtasks",
-                    $"Complete or cancel its subtasks first: {string.Join(", ", open)}.");
+            if (openSubtasks.Count > 0 && !skip)
+                return Refused(
+                    ServiceProblem.Conflict("Task has open subtasks", $"Complete or cancel its subtasks first: {string.Join(", ", openSubtasks)}."),
+                    $"Task {task.Id} has open subtasks: {string.Join(", ", openSubtasks)}.");
         }
 
         // The occurrence this entry is for: the dates before they move on.
@@ -525,22 +551,19 @@ public class TaskWorkflow(ITaskRepository tasks, TaskService service, TimeProvid
             // A skip only finishes the task when the series has run out, and a Done task can't have
             // open work, so with open subtasks the service refuses that case (on the same clock
             // reading it uses for the move) before changing anything.
-            finished = skip ? service.Skip(task, ct, mayFinish: open.Count == 0) : service.Complete(task, ct);
+            finished = skip ? service.Skip(task, ct, mayFinish: openSubtasks.Count == 0) : service.Complete(task, ct);
         }
         catch (LastOccurrenceException)
         {
-            return ServiceProblem.Conflict(
+            return Refused(ServiceProblem.Conflict(
                 "Task has open subtasks",
-                $"This is the last occurrence, so skipping it makes the task Done. Complete or cancel its subtasks first: {string.Join(", ", open)}.");
+                $"This is the last occurrence, so skipping it makes the task Done. Complete or cancel its subtasks first: {string.Join(", ", openSubtasks)}."));
         }
         catch (InvalidOperationException ex)
         {
             // Already Done/Cancelled, or the stored recurrence can't be used. Nothing was changed.
-            return ServiceProblem.Conflict(cannot, ex.Message);
+            return Refused(ServiceProblem.Conflict(cannot, ex.Message));
         }
-
-        if (!finished)
-            await ResetSubtasksAsync(task.Id, Now, ct);
 
         // Same clock reading as the task's own updatedAt (and completedAt, for a completion).
         tasks.AddCompletion(new TaskCompletion
@@ -553,15 +576,35 @@ public class TaskWorkflow(ITaskRepository tasks, TaskService service, TimeProvid
             ScheduledDate = scheduledDate,
         });
 
-        // One save, so the task, its subtasks and the log entry change together or not at all. It
-        // checks the version read above, so of two requests completing the same occurrence only the
-        // first counts: the other changes nothing (no second CompletionCount, no second date jump, no
-        // second log entry). The task deleted meanwhile (the log entry's foreign key refuses it): 404.
-        if (await SaveGuard.SaveAsync(() => tasks.SaveChangesAsync(ct), ifMatch, What,
-                recheck: async () => await tasks.ExistsAsync(id, ct) ? null : ServiceProblem.NotFound()) is { } failed)
-            return failed;
+        return new FinishOutcome(null, finished);
+    }
 
-        return task;
+    // Why a task was not completed or skipped: the conflict a single request answers with, and a sentence
+    // that stands on its own for the list a batch answers with (the conflict's detail when none is given).
+    private sealed record Refusal(ServiceProblem Problem, string Why);
+
+    private readonly record struct FinishOutcome(Refusal? Refusal, bool BecameDone);
+
+    private static FinishOutcome Refused(ServiceProblem problem, string? why = null) =>
+        new(new Refusal(problem, why ?? problem.Detail!), false);
+
+    // What finishing a task has to know about other tasks: which of its blockers and which of its
+    // subtasks are open. A single request asks the repository; a batch answers from what it read up
+    // front, leaving out what it has completed itself (see TaskWorkflow.Bulk.cs).
+    private interface IOpenWork
+    {
+        Task<IReadOnlyCollection<int>> OpenBlockersAsync(TaskItem task, CancellationToken ct);
+
+        Task<IReadOnlyCollection<int>> OpenSubtasksAsync(TaskItem task, CancellationToken ct);
+    }
+
+    private sealed class StoredOpenWork(ITaskRepository tasks) : IOpenWork
+    {
+        public async Task<IReadOnlyCollection<int>> OpenBlockersAsync(TaskItem task, CancellationToken ct) =>
+            await tasks.GetOpenBlockerIdsAsync(task.Id, ct);
+
+        public async Task<IReadOnlyCollection<int>> OpenSubtasksAsync(TaskItem task, CancellationToken ct) =>
+            await tasks.GetOpenSubtaskIdsAsync(task.Id, ct);
     }
 
     // Trims the note and turns blank into null. Returns the problem when it is too long (after trimming).
@@ -691,8 +734,7 @@ public class TaskWorkflow(ITaskRepository tasks, TaskService service, TimeProvid
 
         var missing = wanted.Except(found).Order().ToList();
         if (missing.Count > 0)
-            errors.Add(nameof(TaskInput.BlockedBy),
-                missing.Count == 1 ? $"Task {missing[0]} does not exist." : $"Tasks {string.Join(", ", missing)} do not exist.");
+            errors.Add(nameof(TaskInput.BlockedBy), DoNotExist("Task", missing));
 
         // A blocker that this task already blocks, directly or through other tasks, would make a loop:
         // each would wait for the other for ever.
@@ -735,9 +777,12 @@ public class TaskWorkflow(ITaskRepository tasks, TaskService service, TimeProvid
         var missing = wanted.Except(found).Order().ToList();
         if (missing.Count == 0) return;
 
-        errors.Add(nameof(TaskInput.GroupIds),
-            missing.Count == 1 ? $"Group {missing[0]} does not exist." : $"Groups {string.Join(", ", missing)} do not exist.");
+        errors.Add(nameof(TaskInput.GroupIds), DoNotExist("Group", missing));
     }
+
+    // "Task 9 does not exist." or "Tasks 9, 12 do not exist."
+    private static string DoNotExist(string noun, IReadOnlyList<int> missing) =>
+        missing.Count == 1 ? $"{noun} {missing[0]} does not exist." : $"{noun}s {string.Join(", ", missing)} do not exist.";
 
     // Returns a message if `parentId` can't be the parent of `taskId` (null taskId = new task).
     private async Task<string?> CheckParentAsync(int? taskId, int parentId, StatusType status, CancellationToken ct)
@@ -773,13 +818,14 @@ public class TaskWorkflow(ITaskRepository tasks, TaskService service, TimeProvid
         return null;
     }
 
-    // Puts Done, InProgress, Waiting and InReview subtasks (at any depth) back to ToDo, dropping the
+    // Puts Done, InProgress, Waiting and InReview subtasks (at any depth) of each root back to ToDo, dropping the
     // wait of a Waiting one: it was about the occurrence that is over. Backlog and Cancelled ones
-    // stay as they are: a cancelled step shouldn't come back every week.
-    private async Task ResetSubtasksAsync(int rootId, DateTime now, CancellationToken ct)
+    // stay as they are: a cancelled step shouldn't come back every week. The roots themselves are left
+    // alone, and the subtasks of all of them are read a level at a time together, not root by root.
+    private async Task ResetSubtasksAsync(IReadOnlyCollection<int> rootIds, DateTime now, CancellationToken ct)
     {
-        var seen = new HashSet<int> { rootId };
-        var level = new List<int> { rootId };
+        var seen = rootIds.ToHashSet();
+        var level = rootIds.ToList();
 
         while (level.Count > 0)
         {
