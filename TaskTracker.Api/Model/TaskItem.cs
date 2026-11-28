@@ -31,6 +31,15 @@ namespace TaskTracker.Api.Model
 
         public int? ParentId { get; set; }
 
+        // The task's manual position among its siblings (the tasks with the same ParentId; all
+        // top-level tasks are one list). Lower is earlier; ties are broken by Id. Neighbours are
+        // RankGap apart, so a move only has to write the moved task (see Service/Ranks.cs).
+        // Maintained by the server: a new task goes last, a task given a new parent goes last in
+        // it, and POST /api/tasks/{id}/move places it.
+        public long Rank { get; set; }
+
+        public const long RankGap = 1024;
+
         // An earlier task this one follows up on or relates to (e.g. a task that was marked Done
         // and led to more work). The link lives on the newer task and points back, so the earlier
         // task is never touched.
@@ -51,6 +60,11 @@ namespace TaskTracker.Api.Model
         // groups above it, and being a subtask counts as being in the groups of its parent task.
         // That is worked out when listing, not stored here.
         public List<TaskGroup> Memberships { get; set; } = [];
+
+        // The tasks that block this one (this task is TaskId in each row). Only loaded when a
+        // request reads or replaces the list; whether a blocker is still open is worked out when
+        // reading, not stored here.
+        public List<TaskDependency> Dependencies { get; set; } = [];
 
         public HistoryModel History { get; set; } = new HistoryModel();
 

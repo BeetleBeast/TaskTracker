@@ -1,5 +1,6 @@
 using TaskTracker.Api.Model;
 using TaskTracker.Api.Repositories;
+using TaskTracker.Api.Service;
 
 namespace TaskTracker.Tests.Fakes;
 
@@ -13,6 +14,7 @@ public sealed class FakeTaskRepository : ITaskRepository
     private readonly Dictionary<int, TaskItem> stored = [];
     private readonly List<TaskItem> added = [];
     private readonly List<TaskItem> removed = [];
+    private readonly List<int> removedDependenciesOf = [];
     private readonly List<TaskCompletion> completions = [];
     private readonly List<TaskCompletion> addedCompletions = [];
     private int nextId = 1;
@@ -52,7 +54,7 @@ public sealed class FakeTaskRepository : ITaskRepository
     public Task<TaskItem?> GetAsync(int id, CancellationToken ct = default) =>
         Task.FromResult(stored.GetValueOrDefault(id));
 
-    public Task<TaskItem?> GetForUpdateAsync(int id, bool withGroups = false, CancellationToken ct = default) =>
+    public Task<TaskItem?> GetForUpdateAsync(int id, bool withGroups = false, bool withBlockers = false, CancellationToken ct = default) =>
         Task.FromResult(stored.GetValueOrDefault(id));
 
     public Task<List<TaskItem>> GetChildrenForUpdateAsync(IReadOnlyCollection<int> parentIds, CancellationToken ct = default) =>
@@ -77,15 +79,83 @@ public sealed class FakeTaskRepository : ITaskRepository
             .Order()
             .ToList());
 
+    // Blocked-by rows are read from each task's own Dependencies list, which is where the real one's are.
+    private IEnumerable<TaskDependency> Rows => stored.Values.SelectMany(t => t.Dependencies);
+
+    private bool IsOpen(int id) => stored.TryGetValue(id, out var t) && t.Status is not (StatusType.Done or StatusType.Cancelled);
+
+    public Task<List<int>> GetExistingTaskIdsAsync(IReadOnlyCollection<int> ids, CancellationToken ct = default) =>
+        Task.FromResult(ids.Where(stored.ContainsKey).ToList());
+
+    public Task<List<int>> GetOpenTaskIdsAsync(IReadOnlyCollection<int> ids, CancellationToken ct = default) =>
+        Task.FromResult(ids.Where(IsOpen).Order().ToList());
+
+    public Task<List<int>> GetOpenBlockerIdsAsync(int id, CancellationToken ct = default) =>
+        Task.FromResult(stored.GetValueOrDefault(id)?.Dependencies.Select(d => d.BlockedById).Where(IsOpen).Order().ToList() ?? []);
+
+    public Task<HashSet<int>> GetTasksBlockedByAsync(int id, CancellationToken ct = default)
+    {
+        var seen = new HashSet<int>();
+        var pending = new Queue<int>([id]);
+        while (pending.Count > 0)
+        {
+            var current = pending.Dequeue();
+            foreach (var row in Rows.Where(r => r.BlockedById == current))
+                if (seen.Add(row.TaskId))
+                    pending.Enqueue(row.TaskId);
+        }
+
+        return Task.FromResult(seen);
+    }
+
+    public Task<Dictionary<int, TaskDependencyView>> GetDependencyViewsAsync(IReadOnlyCollection<int> taskIds, CancellationToken ct = default)
+    {
+        var views = new Dictionary<int, TaskDependencyView>();
+        foreach (var id in taskIds.Distinct())
+        {
+            var blockedBy = stored.GetValueOrDefault(id)?.Dependencies.Select(d => d.BlockedById).Order().ToList() ?? [];
+            var blocking = Rows.Where(r => r.BlockedById == id).Select(r => r.TaskId).Order().ToList();
+            if (blockedBy.Count > 0 || blocking.Count > 0)
+                views[id] = new TaskDependencyView(blockedBy, blockedBy.Where(IsOpen).ToList(), blocking);
+        }
+
+        return Task.FromResult(views);
+    }
+
     public Task<bool> MilestoneExistsAsync(int id, CancellationToken ct = default) =>
         Task.FromResult(MilestoneIds.Contains(id));
 
     public Task<List<int>> GetExistingGroupIdsAsync(IReadOnlyCollection<int> groupIds, CancellationToken ct = default) =>
         Task.FromResult(groupIds.Where(GroupIds.Contains).ToList());
 
+    public Task<long> NextRankAsync(int? parentId, CancellationToken ct = default) =>
+        Task.FromResult(Ranks.Last(stored.Values.Where(t => t.ParentId == parentId).Select(t => (long?)t.Rank).Max()));
+
+    public Task<List<TaskRank>> GetSiblingRanksAsync(int? parentId, CancellationToken ct = default) =>
+        Task.FromResult(stored.Values.Where(t => t.ParentId == parentId)
+            .OrderBy(t => t.Rank).ThenBy(t => t.Id)
+            .Select(t => new TaskRank(t.Id, t.Rank))
+            .ToList());
+
+    /// <summary>Runs just before <see cref="GetSiblingsForUpdateAsync"/> reads, to simulate another request saving in between.</summary>
+    public Action? BeforeSiblingsForUpdate { get; set; }
+
+    public Task<List<TaskItem>> GetSiblingsForUpdateAsync(int? parentId, CancellationToken ct = default)
+    {
+        BeforeSiblingsForUpdate?.Invoke();
+        return Task.FromResult(stored.Values.Where(t => t.ParentId == parentId).OrderBy(t => t.Rank).ThenBy(t => t.Id).ToList());
+    }
+
     public void Add(TaskItem task) => added.Add(task);
 
     public void Remove(TaskItem task) => removed.Add(task);
+
+    // Staged until the save, like the real one: the rows that name the task go with it.
+    public Task RemoveDependenciesOfAsync(int id, CancellationToken ct = default)
+    {
+        removedDependenciesOf.Add(id);
+        return Task.CompletedTask;
+    }
 
     public void AddCompletion(TaskCompletion completion) => addedCompletions.Add(completion);
 
@@ -102,6 +172,10 @@ public sealed class FakeTaskRepository : ITaskRepository
     public Task SaveChangesAsync(CancellationToken ct = default)
     {
         foreach (var task in added) Seed(task);
+        foreach (var id in removedDependenciesOf)
+            foreach (var task in stored.Values)
+                task.Dependencies.RemoveAll(d => d.TaskId == id || d.BlockedById == id);
+        removedDependenciesOf.Clear();
         foreach (var task in removed) stored.Remove(task.Id);
         foreach (var completion in addedCompletions)
         {

@@ -119,7 +119,7 @@ public class MilestoneWorkflow(IMilestoneRepository milestones, TimeProvider tim
             var targetId = moveOpenTasksTo;
             if (targetId is null)
             {
-                var next = await milestones.FindNextAsync(milestone.GroupId, id, ct);
+                var next = await milestones.FindNextAsync(milestone.GroupId, id, milestone.TargetDate, ct);
                 if (next is null)
                     return ServiceProblem.Conflict(
                         "Milestone has open tasks",

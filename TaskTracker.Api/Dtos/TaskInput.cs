@@ -15,6 +15,7 @@ namespace TaskTracker.Api.Dtos
         public const int MaxTags = 20;
         public const int MaxTagLength = 50;
         public const int MaxGroups = 20;
+        public const int MaxBlockedBy = 20;
 
         [Required, StringLength(200)]
         [Description("What needs doing. Required, up to 200 characters.")]
@@ -47,6 +48,9 @@ namespace TaskTracker.Api.Dtos
 
         [Description("Id of an existing milestone (a release, an event day, a deadline) this task is aimed at. Optional. A Reached milestone is allowed, for history and imports.")]
         public int? MilestoneId { get; set; }
+
+        [Description("Ids of existing tasks that block this one: it can't be started or completed while any of them is open (neither Done nor Cancelled). Any task may be a blocker, a sibling, an unrelated task or a Done one. Up to 20; duplicates are merged. Replaced as a whole list, so leaving it out clears it. A task can't block itself, and the dependencies can't form a loop. Optional.")]
+        public List<int>? BlockedBy { get; set; }
 
         [Description("When it must be done, e.g. 2026-12-01T00:00:00 (use 00:00:00 if only the day matters). Send no timezone offset: the value is a wall-clock time, not a moment. Optional.")]
         public DateTime? DueDate { get; set; }
@@ -96,6 +100,9 @@ namespace TaskTracker.Api.Dtos
 
             if (GroupIds is { } groupIds && groupIds.Distinct().Count() > MaxGroups)
                 yield return new ValidationResult($"A task can be in at most {MaxGroups} groups.", [nameof(GroupIds)]);
+
+            if (BlockedBy is { } blockedBy && blockedBy.Distinct().Count() > MaxBlockedBy)
+                yield return new ValidationResult($"A task can be blocked by at most {MaxBlockedBy} tasks.", [nameof(BlockedBy)]);
 
             if (WaitingOn is { } waitingOn && waitingOn.Trim().Length > TaskItem.MaxWaitingOnLength)
                 yield return new ValidationResult(

@@ -2,6 +2,7 @@ using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using TaskTracker.Api.Data;
 using TaskTracker.Api.Model;
+using TaskTracker.Api.Service;
 
 namespace TaskTracker.Api.Repositories
 {
@@ -26,6 +27,12 @@ namespace TaskTracker.Api.Repositories
 
             if (filter.MilestoneId is { } milestone)
                 query = query.Where(t => t.MilestoneId == milestone);
+
+            // Blocked: at least one blocker is open (neither Done nor Cancelled), whatever the task's own status.
+            if (filter.Blocked is { } blocked)
+                query = blocked
+                    ? query.Where(t => db.Dependencies.Any(d => d.TaskId == t.Id && db.Tasks.Any(b => b.Id == d.BlockedById && b.Status != StatusType.Done && b.Status != StatusType.Cancelled)))
+                    : query.Where(t => !db.Dependencies.Any(d => d.TaskId == t.Id && db.Tasks.Any(b => b.Id == d.BlockedById && b.Status != StatusType.Done && b.Status != StatusType.Cancelled)));
 
             if (filter.TopLevelOnly)
                 query = query.Where(t => t.ParentId == null);
@@ -161,11 +168,13 @@ namespace TaskTracker.Api.Repositories
         public Task<TaskItem?> GetAsync(int id, CancellationToken ct = default) =>
             db.Tasks.AsNoTracking().Include(t => t.Memberships).FirstOrDefaultAsync(t => t.Id == id, ct);
 
-        public Task<TaskItem?> GetForUpdateAsync(int id, bool withGroups = false, CancellationToken ct = default)
+        public Task<TaskItem?> GetForUpdateAsync(int id, bool withGroups = false, bool withBlockers = false, CancellationToken ct = default)
         {
             IQueryable<TaskItem> query = db.Tasks;
             if (withGroups)
                 query = query.Include(t => t.Memberships);
+            if (withBlockers)
+                query = query.Include(t => t.Dependencies);
 
             return query.FirstOrDefaultAsync(t => t.Id == id, ct);
         }
@@ -197,6 +206,84 @@ namespace TaskTracker.Api.Repositories
                 .Select(t => t.Id)
                 .ToListAsync(ct);
 
+        public Task<List<int>> GetExistingTaskIdsAsync(IReadOnlyCollection<int> ids, CancellationToken ct = default) =>
+            db.Tasks.AsNoTracking()
+                .Where(t => ids.Contains(t.Id))
+                .Select(t => t.Id)
+                .ToListAsync(ct);
+
+        public Task<List<int>> GetOpenTaskIdsAsync(IReadOnlyCollection<int> ids, CancellationToken ct = default) =>
+            db.Tasks.AsNoTracking()
+                .Where(t => ids.Contains(t.Id) && t.Status != StatusType.Done && t.Status != StatusType.Cancelled)
+                .OrderBy(t => t.Id)
+                .Select(t => t.Id)
+                .ToListAsync(ct);
+
+        public Task<List<int>> GetOpenBlockerIdsAsync(int id, CancellationToken ct = default) =>
+            db.Dependencies.AsNoTracking()
+                .Where(d => d.TaskId == id)
+                .Join(db.Tasks, d => d.BlockedById, t => t.Id, (d, t) => t)
+                .Where(t => t.Status != StatusType.Done && t.Status != StatusType.Cancelled)
+                .OrderBy(t => t.Id)
+                .Select(t => t.Id)
+                .ToListAsync(ct);
+
+        public async Task<HashSet<int>> GetTasksBlockedByAsync(int id, CancellationToken ct = default)
+        {
+            var seen = new HashSet<int>();
+            var level = new List<int> { id };
+
+            // Bounded, like the parent walk: no real chain of dependencies is this long.
+            for (var depth = 0; level.Count > 0 && depth <= TaskWorkflow.MaxNesting; depth++)
+            {
+                var frontier = level;
+                var next = await db.Dependencies.AsNoTracking()
+                    .Where(d => frontier.Contains(d.BlockedById))
+                    .Select(d => d.TaskId)
+                    .ToListAsync(ct);
+
+                level = next.Where(seen.Add).ToList();
+            }
+
+            return seen;
+        }
+
+        public async Task<Dictionary<int, TaskDependencyView>> GetDependencyViewsAsync(IReadOnlyCollection<int> taskIds, CancellationToken ct = default)
+        {
+            var ids = taskIds.Distinct().ToList();
+            if (ids.Count == 0) return [];
+
+            // What blocks them, with the blocker's status, so "still open" is known without a query per task.
+            var blockedBy = await db.Dependencies.AsNoTracking()
+                .Where(d => ids.Contains(d.TaskId))
+                .Join(db.Tasks, d => d.BlockedById, t => t.Id, (d, t) => new { d.TaskId, d.BlockedById, t.Status })
+                .ToListAsync(ct);
+
+            // What they block.
+            var blocking = await db.Dependencies.AsNoTracking()
+                .Where(d => ids.Contains(d.BlockedById))
+                .Select(d => new { d.BlockedById, d.TaskId })
+                .ToListAsync(ct);
+
+            var blockedByOf = blockedBy.ToLookup(r => r.TaskId);
+            var blockingOf = blocking.ToLookup(r => r.BlockedById, r => r.TaskId);
+
+            var views = new Dictionary<int, TaskDependencyView>();
+            foreach (var id in ids)
+            {
+                var mine = blockedByOf[id].ToList();
+                var blocks = blockingOf[id].Order().ToList();
+                if (mine.Count == 0 && blocks.Count == 0) continue;
+
+                views[id] = new TaskDependencyView(
+                    mine.Select(r => r.BlockedById).Order().ToList(),
+                    mine.Where(r => StatusMoves.IsOpen(r.Status)).Select(r => r.BlockedById).Order().ToList(),
+                    blocks);
+            }
+
+            return views;
+        }
+
         public Task<bool> MilestoneExistsAsync(int id, CancellationToken ct = default) =>
             db.Milestones.AnyAsync(m => m.Id == id, ct);
 
@@ -206,9 +293,35 @@ namespace TaskTracker.Api.Repositories
                 .Select(g => g.Id)
                 .ToListAsync(ct);
 
+        public async Task<long> NextRankAsync(int? parentId, CancellationToken ct = default) =>
+            Ranks.Last(await db.Tasks.Where(t => t.ParentId == parentId).MaxAsync(t => (long?)t.Rank, ct));
+
+        public Task<List<TaskRank>> GetSiblingRanksAsync(int? parentId, CancellationToken ct = default) =>
+            db.Tasks.AsNoTracking()
+                .Where(t => t.ParentId == parentId)
+                .OrderBy(t => t.Rank).ThenBy(t => t.Id)
+                .Select(t => new TaskRank(t.Id, t.Rank))
+                .ToListAsync(ct);
+
+        public Task<List<TaskItem>> GetSiblingsForUpdateAsync(int? parentId, CancellationToken ct = default) =>
+            db.Tasks
+                .Where(t => t.ParentId == parentId)
+                .OrderBy(t => t.Rank).ThenBy(t => t.Id)
+                .ToListAsync(ct);
+
         public void Add(TaskItem task) => db.Tasks.Add(task);
 
         public void Remove(TaskItem task) => db.Tasks.Remove(task);
+
+        public async Task RemoveDependenciesOfAsync(int id, CancellationToken ct = default)
+        {
+            // Tracked, so the deletes go in the same save as the task's own.
+            var rows = await db.Dependencies
+                .Where(d => d.TaskId == id || d.BlockedById == id)
+                .ToListAsync(ct);
+
+            db.Dependencies.RemoveRange(rows);
+        }
 
         public void AddCompletion(TaskCompletion completion) => db.Completions.Add(completion);
 
@@ -251,6 +364,7 @@ namespace TaskTracker.Api.Repositories
                 TaskSort.CreatedAt => desc ? query.OrderByDescending(t => t.History.CreatedAt) : query.OrderBy(t => t.History.CreatedAt),
                 TaskSort.UpdatedAt => desc ? query.OrderByDescending(t => t.History.UpdatedAt) : query.OrderBy(t => t.History.UpdatedAt),
                 TaskSort.Title => desc ? query.OrderByDescending(t => t.Title) : query.OrderBy(t => t.Title),
+                TaskSort.Rank => desc ? query.OrderByDescending(t => t.Rank) : query.OrderBy(t => t.Rank),
                 _ => throw new ArgumentOutOfRangeException(nameof(sort), sort, "Unknown sort."),
             };
 

@@ -142,6 +142,65 @@ Content-Type: application/json
 GET {{TaskTracker.Api_HostAddress}}/api/tasks?milestoneId=1
 Accept: application/json
 
+### Move a task among its siblings (the tasks with the same parentId): put task 3 directly before sibling 2. Works on Done tasks too
+POST {{TaskTracker.Api_HostAddress}}/api/tasks/3/move
+Content-Type: application/json
+
+{
+  "before": 2
+}
+
+### Put it directly after a sibling instead
+POST {{TaskTracker.Api_HostAddress}}/api/tasks/3/move
+Content-Type: application/json
+
+{
+  "after": 2
+}
+
+### First or last among its siblings (an empty body, {}, means last)
+POST {{TaskTracker.Api_HostAddress}}/api/tasks/3/move
+Content-Type: application/json
+
+{
+  "position": "first"
+}
+
+### Move only if nobody changed the task since you read it (412 otherwise)
+POST {{TaskTracker.Api_HostAddress}}/api/tasks/3/move
+Content-Type: application/json
+If-Match: "00000000000007D1"
+
+{
+  "position": "last"
+}
+
+### One task's subtasks in their manual order (use topLevel=true instead of parentId for the top-level tasks)
+GET {{TaskTracker.Api_HostAddress}}/api/tasks?parentId=1&sort=Rank
+Accept: application/json
+
+
+### Make a task wait for others (use real task ids). While any is open it can't be started or completed (409). Works on Done tasks too; [] clears it
+PUT {{TaskTracker.Api_HostAddress}}/api/tasks/1/blocked-by
+Content-Type: application/json
+
+{
+  "blockedBy": [2, 3]
+}
+
+### Tasks that are blocked right now (blocked=false: the ones that are not). Each task also carries blockedBy, blocked and blocking
+GET {{TaskTracker.Api_HostAddress}}/api/tasks?blocked=true
+Accept: application/json
+
+### Create a task that is blocked by task 2 (blockedBy is also accepted by PUT and PATCH)
+POST {{TaskTracker.Api_HostAddress}}/api/tasks
+Content-Type: application/json
+
+{
+  "title": "Deploy",
+  "blockedBy": [2]
+}
+
 ### Get one task
 GET {{TaskTracker.Api_HostAddress}}/api/tasks/1
 Accept: application/json
@@ -178,7 +237,7 @@ Content-Type: application/merge-patch+json
   "followUpDate": "2026-12-02T09:00:00"
 }
 
-### Start a task (Backlog/ToDo/Waiting/InReview -> InProgress; 409 for Cancelled, or for Done until it is reopened)
+### Start a task (Backlog/ToDo/Waiting/InReview -> InProgress; 409 for Cancelled, for Done until it is reopened, or while an open task blocks it)
 POST {{TaskTracker.Api_HostAddress}}/api/tasks/1/start
 
 ### Set a task to Waiting: blocked by someone else (Backlog/ToDo/InProgress/InReview -> Waiting). The body is optional

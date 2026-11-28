@@ -48,6 +48,37 @@ public static class StatusMoves
         "cancelled",
         "Only an open task (Backlog, ToDo, InProgress, Waiting or InReview) can be cancelled.");
 
+    // Only reachable through PUT/PATCH (no endpoint moves a task to Backlog).
+    private static readonly StatusMove ToBacklog = new(
+        StatusType.Backlog,
+        Open,
+        "moved to Backlog",
+        "Only an open task can be moved to Backlog. Reopen a Cancelled task first.");
+
+    /// <summary>
+    /// Whether a PUT or PATCH may change the status from <paramref name="from"/> to <paramref name="to"/>.
+    /// It follows the same table as the move endpoints, with one loosening: an open task may always go
+    /// back to Backlog or ToDo, since no endpoint does that. Returns the move that refuses it, or null when
+    /// it is allowed. Done is not handled here: an edit can never set it (that is complete).
+    /// </summary>
+    public static StatusMove? RefusedEdit(StatusType from, StatusType to)
+    {
+        if (from == to) return null;
+        if (to is StatusType.Backlog or StatusType.ToDo && IsOpen(from)) return null;
+
+        var move = to switch
+        {
+            StatusType.InProgress => Start,
+            StatusType.Waiting => Wait,
+            StatusType.InReview => Review,
+            StatusType.Cancelled => Cancel,
+            StatusType.ToDo => Reopen,
+            StatusType.Backlog => ToBacklog,
+            _ => null,
+        };
+        return move is not null && !move.From.Contains(from) ? move : null;
+    }
+
     /// <summary>ToDo again. The only move that may start from Done.</summary>
     public static readonly StatusMove Reopen = new(
         StatusType.ToDo,

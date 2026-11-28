@@ -29,6 +29,7 @@ namespace TaskTracker.Api.Dtos
                 ParentId = task.ParentId,
                 LinkedTaskId = task.LinkedTaskId,
                 MilestoneId = task.MilestoneId,
+                BlockedBy = [.. task.Dependencies.Select(d => d.BlockedById).Order()],
                 DueDate = task.DueDate,
                 ScheduledDate = task.ScheduledDate,
                 Recurrence = task.Recurrence,
@@ -57,6 +58,7 @@ namespace TaskTracker.Api.Dtos
             if (patch.IsSet(nameof(TaskPatchRequest.ParentId))) target.ParentId = patch.ParentId;
             if (patch.IsSet(nameof(TaskPatchRequest.LinkedTaskId))) target.LinkedTaskId = patch.LinkedTaskId;
             if (patch.IsSet(nameof(TaskPatchRequest.MilestoneId))) target.MilestoneId = patch.MilestoneId;
+            if (patch.IsSet(nameof(TaskPatchRequest.BlockedBy))) target.BlockedBy = patch.BlockedBy;
             if (patch.IsSet(nameof(TaskPatchRequest.DueDate))) target.DueDate = patch.DueDate;
             if (patch.IsSet(nameof(TaskPatchRequest.ScheduledDate))) target.ScheduledDate = patch.ScheduledDate;
             if (patch.IsSet(nameof(TaskPatchRequest.Recurrence))) target.Recurrence = patch.Recurrence;

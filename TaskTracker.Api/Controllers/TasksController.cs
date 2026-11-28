@@ -60,11 +60,13 @@ public partial class TasksController(ITaskRepository tasks, TaskWorkflow workflo
         int? maxPriority,
         [FromQuery, Description("true = only overdue tasks: due before right now (the time of day counts) and still open (not Done or Cancelled). false or empty = no restriction.")]
         bool? overdue,
+        [FromQuery, Description("true = only tasks with at least one open blocker (a task in their blockedBy list that is neither Done nor Cancelled), whatever the task's own status; add status=... to narrow it. false = only tasks without one. Empty = no restriction.")]
+        bool? blocked,
         [FromQuery, Description("Only tasks whose title or description contains this text, e.g. plants. Use searchIn to look in the title only.")]
         string? search,
         [FromQuery, Description("Where search looks: TitleAndDescription (default) or Title. Has no effect without search.")]
         SearchScope searchIn = SearchScope.TitleAndDescription,
-        [FromQuery, Description("What to sort by: DueDate (default), ScheduledDate, Priority, CreatedAt, UpdatedAt or Title (not case sensitive). Tasks without a due date, scheduled date or priority always come last. Ties are ordered by id.")]
+        [FromQuery, Description("What to sort by: DueDate (default), ScheduledDate, Priority, CreatedAt, UpdatedAt, Title or Rank (not case sensitive). Tasks without a due date, scheduled date or priority always come last. Rank is the manual order among siblings (see POST /api/tasks/{id}/move): use it with parentId=<id> for a task's subtasks or topLevel=true for the top-level tasks; without either it sorts by rank across all the lists. Ties are ordered by id.")]
         TaskSort sort = TaskSort.DueDate,
         [FromQuery, Description("Asc (default) or Desc. With sort left out, order applies to the due date.")]
         SortOrder order = SortOrder.Asc,
@@ -87,10 +89,13 @@ public partial class TasksController(ITaskRepository tasks, TaskWorkflow workflo
         var filter = new TaskFilter(status, tag, groupId, parentId, linkedTaskId, topLevel == true, dueFrom, dueTo, search, limit, offset,
             ScheduledFrom: scheduledFrom, ScheduledTo: scheduledTo, MinPriority: minPriority, MaxPriority: maxPriority,
             OverdueAt: overdue == true ? Now : null, SearchIn: searchIn,
-            Sort: sort, Order: order, FollowUpFrom: followUpFrom, FollowUpTo: followUpTo, MilestoneId: milestoneId);
+            Sort: sort, Order: order, FollowUpFrom: followUpFrom, FollowUpTo: followUpTo, MilestoneId: milestoneId, Blocked: blocked);
         var page = await tasks.ListAsync(filter, ct);
 
-        return new TaskListResponse(page.Items.Select(t => t.ToResponse()).ToList(), page.Total);
+        // What the page's tasks are blocked by and block, for all of them in a fixed number of queries.
+        var dependencies = await tasks.GetDependencyViewsAsync(page.Items.Select(t => t.Id).ToList(), ct);
+
+        return new TaskListResponse(page.Items.Select(t => t.ToResponse(dependencies.GetValueOrDefault(t.Id))).ToList(), page.Total);
     }
 
     // GET /api/tasks/5
@@ -105,13 +110,13 @@ public partial class TasksController(ITaskRepository tasks, TaskWorkflow workflo
         if (task is null) return NotFound();
 
         SetETag(task.RowVersion);
-        return task.ToResponse();
+        return task.ToResponse(await DependenciesOf(task.Id, ct));
     }
 
     // POST /api/tasks
     [HttpPost]
     [EndpointSummary("Create a task")]
-    [EndpointDescription("Creates a task and returns it, with its new id, in the response body, its URL in the Location header and its version in the ETag header. Only title is required. status can be ToDo (the default) or Backlog. To make a repeating task, fill in recurrence together with dueDate or scheduledDate. To make a subtask, set parentId. To follow up on an earlier task (e.g. one marked Done that led to more work), set linkedTaskId to its id. To file it under projects or areas, set groupIds to the ids of existing groups. To aim it at a release, event day or deadline, set milestoneId to the id of an existing milestone.")]
+    [EndpointDescription("Creates a task and returns it, with its new id, in the response body, its URL in the Location header and its version in the ETag header. Only title is required. status can be ToDo (the default) or Backlog. To make a repeating task, fill in recurrence together with dueDate or scheduledDate. To make a subtask, set parentId. To follow up on an earlier task (e.g. one marked Done that led to more work), set linkedTaskId to its id. To file it under projects or areas, set groupIds to the ids of existing groups. To aim it at a release, event day or deadline, set milestoneId to the id of an existing milestone. To make it wait for other tasks, set blockedBy to their ids: it can't be started or completed while any of them is open.")]
     [ProducesResponseType<TaskResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
@@ -122,13 +127,13 @@ public partial class TasksController(ITaskRepository tasks, TaskWorkflow workflo
 
         var task = result.Value!;
         SetETag(task.RowVersion);
-        return CreatedAtAction(nameof(GetById), new { id = task.Id }, task.ToResponse());
+        return CreatedAtAction(nameof(GetById), new { id = task.Id }, task.ToResponse(await DependenciesOf(task.Id, ct)));
     }
 
     // PUT /api/tasks/5 - replaces every editable field; to complete a task use /complete instead.
     [HttpPut("{id:int}")]
     [EndpointSummary("Update a task")]
-    [EndpointDescription("Replaces every editable field with what you send, so include all the fields you want to keep: anything left out is cleared. Status is required. You can't set Done here; use the complete endpoint. Id, completion count and the created/completed times can't be changed. A task that is Done is locked until it is reopened (POST /api/tasks/{id}/reopen): updating it is a 409. (Which groups it is in, its links and its milestone are the exception: change those with PUT /api/tasks/{id}/groups, PUT /api/tasks/{id}/links and PUT /api/tasks/{id}/milestone.) Like the other fields, groupIds replaces the task's groups, so leaving it out takes the task out of all of them. Send If-Match with the ETag you read to update only if nobody has changed the task since (412 otherwise); without it, an update that races another write to the same task gets 409 and nothing is saved. The new ETag comes back in the response header.")]
+    [EndpointDescription("Replaces every editable field with what you send, so include all the fields you want to keep: anything left out is cleared. Status is required. You can't set Done here; use the complete endpoint. Id, completion count and the created/completed times can't be changed. A task that is Done is locked until it is reopened (POST /api/tasks/{id}/reopen): updating it is a 409. (Which groups it is in, its links and its milestone are the exception: change those with PUT /api/tasks/{id}/groups, PUT /api/tasks/{id}/links, PUT /api/tasks/{id}/milestone and PUT /api/tasks/{id}/blocked-by.) Like the other fields, groupIds replaces the task's groups, so leaving it out takes the task out of all of them, and blockedBy does the same with the tasks that block it. Setting the status to InProgress is a 409 while a blocker is open, as the start endpoint is. Send If-Match with the ETag you read to update only if nobody has changed the task since (412 otherwise); without it, an update that races another write to the same task gets 409 and nothing is saved. The new ETag comes back in the response header.")]
     [ProducesResponseType<TaskResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -141,13 +146,13 @@ public partial class TasksController(ITaskRepository tasks, TaskWorkflow workflo
         CancellationToken ct)
     {
         var result = await workflow.UpdateAsync(id, request, ifMatch, ct);
-        return Respond(result);
+        return await RespondAsync(result, ct);
     }
 
     // DELETE /api/tasks/5 - refuses while the task still has subtasks or other tasks link to it.
     [HttpDelete("{id:int}")]
     [EndpointSummary("Delete a task")]
-    [EndpointDescription("Permanently deletes the task. Refused with 409 while it still has subtasks or while other tasks link to it: delete or move them first. Send If-Match with the ETag you read to delete only if nobody has changed the task since (412 otherwise).")]
+    [EndpointDescription("Permanently deletes the task. Refused with 409 while it still has subtasks or while other tasks link to it (linkedTaskId): delete or move them first. Being a blocker does not stop a delete: the tasks it blocked are simply no longer blocked by it, and its own blockedBy list goes with it. Send If-Match with the ETag you read to delete only if nobody has changed the task since (412 otherwise).")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
@@ -177,7 +182,7 @@ public partial class TasksController(ITaskRepository tasks, TaskWorkflow workflo
         CancellationToken ct)
     {
         var result = await workflow.SetGroupsAsync(id, request, ifMatch, ct);
-        return Respond(result);
+        return await RespondAsync(result, ct);
     }
 
     // PUT /api/tasks/5/links - replaces the task's links; works on Done tasks too.
@@ -196,7 +201,7 @@ public partial class TasksController(ITaskRepository tasks, TaskWorkflow workflo
         CancellationToken ct)
     {
         var result = await workflow.SetLinksAsync(id, request, ifMatch, ct);
-        return Respond(result);
+        return await RespondAsync(result, ct);
     }
 
     // PUT /api/tasks/5/milestone - sets the milestone the task is aimed at; works on Done tasks too.
@@ -215,7 +220,46 @@ public partial class TasksController(ITaskRepository tasks, TaskWorkflow workflo
         CancellationToken ct)
     {
         var result = await workflow.SetMilestoneAsync(id, request, ifMatch, ct);
-        return Respond(result);
+        return await RespondAsync(result, ct);
+    }
+
+    // PUT /api/tasks/5/blocked-by - replaces the tasks that block this one; works on Done tasks too.
+    [HttpPut("{id:int}/blocked-by")]
+    [EndpointSummary("Set what blocks a task")]
+    [EndpointDescription("Replaces the list of tasks that block this one with exactly the ids you send; send an empty list to remove them all: { \"blockedBy\": [2, 3] }. While any of them is open (neither Done nor Cancelled) the task can't be started or completed (409), and blocked is true. Any task may be a blocker, a sibling, an unrelated task or a Done one. Unlike the normal update this also works on a Done task: what a task waited on is how you organise it, not part of the finished work, so it stays changeable. Nothing else about the task changes, and its updatedAt time is left as it was, though its version (ETag) does move on. Returns the task. Returns 404 for an unknown task and 400 (on BlockedBy) for more than 20 ids, a task that doesn't exist, the task itself, or a blocker that would make a loop (directly or through a chain of other tasks). Send If-Match with the ETag you read to change the list only if nobody has changed the task since (412 otherwise); without it, racing another write to the same task gets 409 and nothing is saved.")]
+    [ProducesResponseType<TaskResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status412PreconditionFailed)]
+    public async Task<ActionResult<TaskResponse>> SetBlockedBy(
+        int id,
+        SetTaskBlockedByRequest request,
+        [FromHeader(Name = IfMatchHeader), Description(IfMatchDescription)] string? ifMatch,
+        CancellationToken ct)
+    {
+        var result = await workflow.SetBlockedByAsync(id, request, ifMatch, ct);
+        return await RespondAsync(result, ct);
+    }
+
+    // POST /api/tasks/5/move   { "before": 7 } | { "after": 7 } | { "position": "first" | "last" } | {}
+    // Places the task among its siblings; works on Done tasks too.
+    [HttpPost("{id:int}/move")]
+    [EndpointSummary("Move a task among its siblings")]
+    [EndpointDescription("Puts the task in a new place in the manual order of its siblings (the tasks with the same parentId; all top-level tasks are one list). Send exactly one of before (the id of the sibling to go directly before), after (the id of the sibling to go directly after) or position (first or last); an empty body, or {}, means last. You never work out ranks: the server does, and renumbers the sibling list when there is no room left between two neighbours. The task it is placed against must be a sibling, not the task itself (400 otherwise). Already in that place: 200 and nothing changes. Unlike the normal update this also works on a Done or Cancelled task: where a task is listed is how you organise it, not part of the finished work. Nothing else about the task changes, and its updatedAt time is left as it was, though its version (ETag) does move on. Returns the task, with its new rank. Returns 404 for an unknown task. Send If-Match with the ETag you read to move only if nobody has changed the task since (412 otherwise); without it, racing another write to the same task gets 409 and nothing is saved. A move that has to renumber the list writes every task in it, so their versions move on too. List a sibling list in order with GET /api/tasks?parentId=...&sort=Rank (or topLevel=true).")]
+    [ProducesResponseType<TaskResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status412PreconditionFailed)]
+    public async Task<ActionResult<TaskResponse>> Move(
+        int id,
+        [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] MoveTaskRequest? request,
+        [FromHeader(Name = IfMatchHeader), Description(IfMatchDescription)] string? ifMatch,
+        CancellationToken ct)
+    {
+        var result = await workflow.MoveInListAsync(id, request ?? new MoveTaskRequest(), ifMatch, ct);
+        return await RespondAsync(result, ct);
     }
 
     // POST /api/tasks/5/complete   (optional body: { "note": "..." })
@@ -223,7 +267,7 @@ public partial class TasksController(ITaskRepository tasks, TaskWorkflow workflo
     // to ToDo, and its subtasks are reset so the checklist starts over.
     [HttpPost("{id:int}/complete")]
     [EndpointSummary("Complete a task")]
-    [EndpointDescription("Works from any open status (Backlog, ToDo, InProgress, Waiting or InReview); a Waiting task's waitingOn and followUpDate are cleared. A normal task becomes Done. A repeating task moves to its next occurrence (its due and scheduled dates advance) and goes back to ToDo, and its subtasks are reset to ToDo, except Cancelled and Backlog ones. If a repeating task has no occurrences left (COUNT used up or UNTIL passed) it becomes Done instead. Every completion adds an entry to the task's completion log (GET /api/tasks/{id}/completions) with the occurrence's dates and the optional note from the body, { \"note\": \"...\" } (up to 4000 characters); the body can also be left out entirely. Returns the updated task. Returns 409 if the task is already Done or Cancelled, or if it still has open subtasks: every subtask must be Done or Cancelled first. Two completions of the same task can never both count: if another request changes the task (or a subtask being reset) at the same moment, this one saves nothing and gets 409, or 412 if it sent If-Match. Send If-Match with the ETag you read to complete only the occurrence you saw (412 if the task has changed since).")]
+    [EndpointDescription("Works from any open status (Backlog, ToDo, InProgress, Waiting or InReview); a Waiting task's waitingOn and followUpDate are cleared. A normal task becomes Done. A repeating task moves to its next occurrence (its due and scheduled dates advance) and goes back to ToDo, and its subtasks are reset to ToDo, except Cancelled and Backlog ones. If a repeating task has no occurrences left (COUNT used up or UNTIL passed) it becomes Done instead. Every completion adds an entry to the task's completion log (GET /api/tasks/{id}/completions) with the occurrence's dates and the optional note from the body, { \"note\": \"...\" } (up to 4000 characters); the body can also be left out entirely. Returns the updated task. Returns 409 if the task is already Done or Cancelled, if it is blocked (a task in its blockedBy list is open: title \"Task is blocked\", the detail lists them), or if it still has open subtasks: every subtask must be Done or Cancelled first. Two completions of the same task can never both count: if another request changes the task (or a subtask being reset) at the same moment, this one saves nothing and gets 409, or 412 if it sent If-Match. Send If-Match with the ETag you read to complete only the occurrence you saw (412 if the task has changed since).")]
     [ProducesResponseType<TaskResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -236,14 +280,14 @@ public partial class TasksController(ITaskRepository tasks, TaskWorkflow workflo
         CancellationToken ct)
     {
         var result = await workflow.CompleteAsync(id, ifMatch, request?.Note, ct);
-        return Respond(result);
+        return await RespondAsync(result, ct);
     }
 
     // POST /api/tasks/5/skip   (optional body: { "note": "..." })
     // A recurring task moves on to its next occurrence without counting this one as done.
     [HttpPost("{id:int}/skip")]
     [EndpointSummary("Skip an occurrence of a repeating task")]
-    [EndpointDescription("Moves a repeating task, in any open status, on to its next occurrence exactly as complete does (its dates advance, it goes back to ToDo, its subtasks are reset), but without counting it: completionCount and completedAt stay as they are. The completion log gets an entry marked skipped, with the occurrence's dates and the optional note from the body, { \"note\": \"...\" } (up to 4000 characters); the body can also be left out entirely. Open subtasks don't block a skip. A skip uses up an occurrence of a COUNT rule as a completion does; if it was the last occurrence (COUNT used up or UNTIL passed) the task becomes Done, as complete would make it, and then open subtasks do block it (409), because a Done task can't have open work. Returns the updated task. Returns 409 for a one-off task (it has no occurrences to skip: complete or cancel it), and for one that is Done or Cancelled. Send If-Match with the ETag you read to skip only the occurrence you saw (412 if the task has changed since); without it, a skip that races another write to the same task gets 409 and nothing is saved.")]
+    [EndpointDescription("Moves a repeating task, in any open status, on to its next occurrence exactly as complete does (its dates advance, it goes back to ToDo, its subtasks are reset), but without counting it: completionCount and completedAt stay as they are. The completion log gets an entry marked skipped, with the occurrence's dates and the optional note from the body, { \"note\": \"...\" } (up to 4000 characters); the body can also be left out entirely. Open subtasks and open blockers don't block a skip (skipping isn't doing the work). A skip uses up an occurrence of a COUNT rule as a completion does; if it was the last occurrence (COUNT used up or UNTIL passed) the task becomes Done, as complete would make it, and then open subtasks do block it (409), because a Done task can't have open work. Returns the updated task. Returns 409 for a one-off task (it has no occurrences to skip: complete or cancel it), and for one that is Done or Cancelled. Send If-Match with the ETag you read to skip only the occurrence you saw (412 if the task has changed since); without it, a skip that races another write to the same task gets 409 and nothing is saved.")]
     [ProducesResponseType<TaskResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -256,7 +300,7 @@ public partial class TasksController(ITaskRepository tasks, TaskWorkflow workflo
         CancellationToken ct)
     {
         var result = await workflow.SkipAsync(id, ifMatch, request?.Note, ct);
-        return Respond(result);
+        return await RespondAsync(result, ct);
     }
 
     // GET /api/tasks/5/completions?limit=100&offset=0
@@ -283,12 +327,16 @@ public partial class TasksController(ITaskRepository tasks, TaskWorkflow workflo
     private DateTime Now => time.GetLocalNow().DateTime;
 
     // The task as a response, with its version in the ETag header, or the problem as an HTTP answer.
-    private ActionResult<TaskResponse> Respond(ServiceResult<TaskItem> result)
+    private async Task<ActionResult<TaskResponse>> RespondAsync(ServiceResult<TaskItem> result, CancellationToken ct)
     {
         if (result.Problem is { } problem) return this.ToActionResult(problem);
 
         var task = result.Value!;
         SetETag(task.RowVersion);
-        return task.ToResponse();
+        return task.ToResponse(await DependenciesOf(task.Id, ct));
     }
+
+    // What one task is blocked by and blocks, read after any change, so blocked reflects the blockers as they are now.
+    private async Task<TaskDependencyView> DependenciesOf(int id, CancellationToken ct) =>
+        (await tasks.GetDependencyViewsAsync([id], ct)).GetValueOrDefault(id) ?? TaskDependencyView.None;
 }

@@ -42,9 +42,11 @@ namespace TaskTracker.Api.Repositories
 
         /// <summary>
         /// The next milestone after <paramref name="exceptId"/>: in <paramref name="groupId"/> (null = no group),
-        /// not Reached, earliest target date (none last), then lowest id. Null when there is none. Not tracked.
+        /// not Reached, earliest target date (none last), then lowest id. With <paramref name="notBefore"/> (the
+        /// reached milestone's own target date), milestones dated before it don't count, so an old forgotten
+        /// one never takes the work; undated ones still do. Null when there is none. Not tracked.
         /// </summary>
-        Task<Milestone?> FindNextAsync(int? groupId, int exceptId, CancellationToken ct = default);
+        Task<Milestone?> FindNextAsync(int? groupId, int exceptId, DateTime? notBefore, CancellationToken ct = default);
 
         void Add(Milestone milestone);
 

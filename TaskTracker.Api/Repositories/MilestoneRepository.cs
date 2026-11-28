@@ -58,9 +58,10 @@ namespace TaskTracker.Api.Repositories
                 .OrderBy(t => t.Id)
                 .ToListAsync(ct);
 
-        public Task<Milestone?> FindNextAsync(int? groupId, int exceptId, CancellationToken ct = default) =>
+        public Task<Milestone?> FindNextAsync(int? groupId, int exceptId, DateTime? notBefore, CancellationToken ct = default) =>
             Sorted(db.Milestones.AsNoTracking()
-                    .Where(m => m.GroupId == groupId && m.Id != exceptId && m.Status != MilestoneStatus.Reached))
+                    .Where(m => m.GroupId == groupId && m.Id != exceptId && m.Status != MilestoneStatus.Reached)
+                    .Where(m => notBefore == null || m.TargetDate == null || m.TargetDate >= notBefore))
                 .FirstOrDefaultAsync(ct);
 
         public void Add(Milestone milestone) => db.Milestones.Add(milestone);

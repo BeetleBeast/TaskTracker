@@ -101,14 +101,55 @@ public class TaskWorkflowTests
     }
 
     [Fact]
-    public async Task Only_the_direct_parent_being_Done_matters()
+    public async Task A_Done_ancestor_above_an_open_parent_matters_too()
     {
         var grandparent = repo.Seed("finished", StatusType.Done);
         var parent = repo.Seed("open", parentId: grandparent.Id);
 
-        var result = await workflow.CreateAsync(NewRequest(parentId: parent.Id));
+        var problem = AssertProblem(await workflow.CreateAsync(NewRequest(parentId: parent.Id)), ProblemKind.Validation);
 
-        Assert.True(result.Succeeded);
+        Assert.Equal($"Task {grandparent.Id}, above this task, is Done, so it can't take on open work. Reopen it first.", SingleError(problem, "ParentId"));
+    }
+
+    [Fact]
+    public async Task A_Cancelled_subtask_may_go_under_a_parent_whose_own_parent_is_Done()
+    {
+        var grandparent = repo.Seed("finished", StatusType.Done);
+        var parent = repo.Seed("dropped", StatusType.Cancelled, parentId: grandparent.Id);
+
+        Assert.True((await workflow.CreateAsync(NewRequest(parentId: parent.Id, status: StatusType.Cancelled))).Succeeded);
+    }
+
+    [Fact]
+    public async Task Reopening_walks_every_ancestor_not_just_the_parent()
+    {
+        // A Done task under a Cancelled one under a Done one: reopening it would leave open work
+        // (ToDo) beneath a Done task, with only a Cancelled task in between.
+        var grandparent = repo.Seed("finished", StatusType.Done);
+        var parent = repo.Seed("dropped", StatusType.Cancelled, parentId: grandparent.Id);
+        var child = repo.Seed("did it", StatusType.Done, parentId: parent.Id);
+
+        var result = await workflow.MoveAsync(child.Id, StatusMoves.Reopen);
+
+        var problem = AssertProblem(result, ProblemKind.Conflict);
+        Assert.Equal("Task cannot be reopened", problem.Title);
+        Assert.Contains($"Task {grandparent.Id}", problem.Detail);
+        Assert.Equal(StatusType.Done, child.Status);
+
+        // Once the top of the chain is open again, the reopen goes through.
+        Assert.True((await workflow.MoveAsync(grandparent.Id, StatusMoves.Reopen)).Succeeded);
+        Assert.True((await workflow.MoveAsync(child.Id, StatusMoves.Reopen)).Succeeded);
+        Assert.Equal(StatusType.ToDo, child.Status);
+    }
+
+    [Fact]
+    public async Task Reopening_a_Cancelled_task_checks_every_ancestor_too()
+    {
+        var grandparent = repo.Seed("finished", StatusType.Done);
+        var parent = repo.Seed("dropped", StatusType.Cancelled, parentId: grandparent.Id);
+        var child = repo.Seed("dropped too", StatusType.Cancelled, parentId: parent.Id);
+
+        AssertProblem(await workflow.MoveAsync(child.Id, StatusMoves.Reopen), ProblemKind.Conflict);
     }
 
     [Fact]

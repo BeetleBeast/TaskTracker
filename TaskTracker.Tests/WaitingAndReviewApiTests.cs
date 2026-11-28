@@ -109,6 +109,60 @@ public class WaitingAndReviewApiTests : IClassFixture<ApiFixture>
         await AssertConflict(await Action(cancelled.Id, "wait", tooLong), "Task cannot be set to Waiting");
     }
 
+    // ---- PUT and PATCH follow the transition table (loosely: back to Backlog/ToDo is always fine) ----
+
+    [Theory]
+    // Moves the table allows, and the loosening: an open task may go back to Backlog or ToDo.
+    [InlineData(StatusType.Backlog, StatusType.InProgress, null)]
+    [InlineData(StatusType.InProgress, StatusType.ToDo, null)]
+    [InlineData(StatusType.InReview, StatusType.Backlog, null)]
+    [InlineData(StatusType.Waiting, StatusType.ToDo, null)]
+    [InlineData(StatusType.Cancelled, StatusType.ToDo, null)]          // what reopen does
+    [InlineData(StatusType.ToDo, StatusType.Cancelled, null)]
+    // Moves the table refuses: the same 409 as the matching endpoint.
+    [InlineData(StatusType.Backlog, StatusType.InReview, "Task cannot be sent for review")]
+    [InlineData(StatusType.Cancelled, StatusType.InProgress, "Task cannot be started")]
+    [InlineData(StatusType.Cancelled, StatusType.Waiting, "Task cannot be set to Waiting")]
+    [InlineData(StatusType.Cancelled, StatusType.Backlog, "Task cannot be moved to Backlog")]
+    public void The_status_table_for_edits(StatusType from, StatusType to, string? refusedAs)
+    {
+        var refused = StatusMoves.RefusedEdit(from, to);
+
+        if (refusedAs is null) Assert.Null(refused);
+        else Assert.Equal(refusedAs, $"Task cannot be {refused!.Done}");
+    }
+
+    [Fact]
+    public async Task Patch_refuses_a_status_change_the_table_does_not_allow_and_changes_nothing()
+    {
+        var backlog = await InStatus(StatusType.Backlog);
+
+        await AssertConflict(await Patch(backlog.Id, """{ "status": "InReview", "title": "renamed" }"""), "Task cannot be sent for review");
+
+        AssertSame(backlog, await Get(backlog.Id));
+    }
+
+    [Fact]
+    public async Task Patch_may_always_send_an_open_task_back_to_ToDo_or_Backlog()
+    {
+        var inReview = await InStatus(StatusType.InReview);
+        Assert.Equal(StatusType.ToDo, (await Ok(await Patch(inReview.Id, """{ "status": "ToDo" }"""))).Status);
+
+        var started = await InStatus(StatusType.InProgress);
+        Assert.Equal(StatusType.Backlog, (await Ok(await Patch(started.Id, """{ "status": "Backlog" }"""))).Status);
+    }
+
+    [Fact]
+    public async Task Put_follows_the_table_too()
+    {
+        var cancelled = await InStatus(StatusType.Cancelled);
+
+        var response = await Send(HttpMethod.Put, $"/api/tasks/{cancelled.Id}", """{ "title": "Cancelled", "status": "InProgress" }""");
+
+        await AssertConflict(response, "Task cannot be started");
+        Assert.Equal(StatusType.Cancelled, (await Get(cancelled.Id)).Status);
+    }
+
     private static void AssertNoWait(TaskResponse task)
     {
         Assert.Null(task.WaitingOn);

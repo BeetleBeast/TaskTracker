@@ -1,5 +1,6 @@
 using TaskTracker.Api.Http;
 using TaskTracker.Api.Model;
+using TaskTracker.Api.Repositories;
 
 namespace TaskTracker.Api.Dtos
 {
@@ -37,7 +38,12 @@ namespace TaskTracker.Api.Dtos
             task.History.UpdatedAt = now;
         }
 
-        public static TaskResponse ToResponse(this TaskItem task) => new(
+        /// <summary>
+        /// The task as the API returns it. <paramref name="dependencies"/> is what it is blocked by and
+        /// blocks (see <see cref="ITaskRepository.GetDependencyViewsAsync"/>): without it, blockedBy is read
+        /// from the task's loaded rows, and blocked and blocking stay empty.
+        /// </summary>
+        public static TaskResponse ToResponse(this TaskItem task, TaskDependencyView? dependencies = null) => new(
             task.Id,
             task.Title,
             task.Description,
@@ -49,8 +55,12 @@ namespace TaskTracker.Api.Dtos
             task.Links.ToDtos(),
             task.Memberships.Select(m => m.GroupId).Order().ToList(),
             task.ParentId,
+            task.Rank,
             task.LinkedTaskId,
             task.MilestoneId,
+            Dependencies(task, dependencies).BlockedBy,
+            Dependencies(task, dependencies).Blocked,
+            Dependencies(task, dependencies).Blocking,
             task.DueDate,
             task.ScheduledDate,
             task.Recurrence,
@@ -60,6 +70,9 @@ namespace TaskTracker.Api.Dtos
             task.History.UpdatedAt,
             task.History.CompletedAt,
             ETags.Version(task.RowVersion));
+
+        private static TaskDependencyView Dependencies(TaskItem task, TaskDependencyView? given) =>
+            given ?? new TaskDependencyView(task.Dependencies.Select(d => d.BlockedById).Order().ToList(), [], []);
 
         // The fields create and update have in common (everything on TaskInput except Title,
         // which both trim themselves above).
@@ -73,6 +86,7 @@ namespace TaskTracker.Api.Dtos
             task.ParentId = input.ParentId;
             task.LinkedTaskId = input.LinkedTaskId;
             task.MilestoneId = input.MilestoneId;
+            task.SetBlockedBy(input.BlockedBy ?? []);
             task.DueDate = AsFloating(input.DueDate);
             task.ScheduledDate = AsFloating(input.ScheduledDate);
             task.Recurrence = string.IsNullOrWhiteSpace(input.Recurrence) ? null : input.Recurrence.Trim();
@@ -98,6 +112,20 @@ namespace TaskTracker.Api.Dtos
             var present = task.Memberships.Select(m => m.GroupId).ToHashSet();
             foreach (var id in wanted.Where(id => !present.Contains(id)).Order())
                 task.Memberships.Add(new TaskGroup { GroupId = id });
+        }
+
+        /// <summary>
+        /// Makes the task's blocked-by rows exactly these tasks, the same way as <see cref="SetGroups"/>.
+        /// The task's <see cref="TaskItem.Dependencies"/> must have been loaded (or be a new task's).
+        /// </summary>
+        public static void SetBlockedBy(this TaskItem task, IEnumerable<int> blockedByIds)
+        {
+            var wanted = blockedByIds.ToHashSet();
+            task.Dependencies.RemoveAll(d => !wanted.Contains(d.BlockedById));
+
+            var present = task.Dependencies.Select(d => d.BlockedById).ToHashSet();
+            foreach (var id in wanted.Where(id => !present.Contains(id)).Order())
+                task.Dependencies.Add(new TaskDependency { BlockedById = id });
         }
 
         // Trim, drop duplicates (ignoring case, keeping the first spelling), keep order.

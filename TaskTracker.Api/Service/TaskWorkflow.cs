@@ -27,6 +27,7 @@ public class TaskWorkflow(ITaskRepository tasks, TaskService service, TimeProvid
             return problem;
 
         var task = request.ToEntity(Now);
+        task.Rank = await tasks.NextRankAsync(task.ParentId, ct);
         tasks.Add(task);
 
         // A parent, linked task or group deleted since the check above: the same validation problem it gives now.
@@ -44,7 +45,7 @@ public class TaskWorkflow(ITaskRepository tasks, TaskService service, TimeProvid
     public async Task<ServiceResult<TaskItem>> UpdateAsync(
         int id, UpdateTaskRequest request, string? ifMatch = null, CancellationToken ct = default)
     {
-        var task = await tasks.GetForUpdateAsync(id, withGroups: true, ct: ct);
+        var task = await tasks.GetForUpdateAsync(id, withGroups: true, withBlockers: true, ct: ct);
         if (task is null) return ServiceProblem.NotFound();
 
         if (!ETags.IfMatchAllows(ifMatch, task.RowVersion))
@@ -53,14 +54,23 @@ public class TaskWorkflow(ITaskRepository tasks, TaskService service, TimeProvid
         if (task.Status == StatusType.Done)
             return DoneIsLocked();
 
-        if (await CheckReferencesAsync(id, request, request.Status, ct) is { } problem)
+        if (StatusEditRefused(task, request.Status) is { } refused)
+            return refused;
+
+        var kept = CurrentBlockers(task);
+        if (await CheckReferencesAsync(id, request, request.Status, ct, kept) is { } problem)
             return problem;
 
+        if (await CheckNotBlockedAsync(task, request.Status, request.BlockedBy, ct) is { } blocked)
+            return blocked;
+
+        var oldParentId = task.ParentId;
         request.ApplyTo(task, Now);
+        await PlaceLastIfReparentedAsync(task, oldParentId, ct);
         tasks.MarkChanged(task);
 
         if (await SaveGuard.SaveAsync(() => tasks.SaveChangesAsync(ct), ifMatch, What,
-                recheck: () => CheckReferencesAsync(id, request, request.Status, ct)) is { } failed)
+                recheck: () => CheckReferencesAsync(id, request, request.Status, ct, kept)) is { } failed)
             return failed;
 
         return task;
@@ -74,7 +84,7 @@ public class TaskWorkflow(ITaskRepository tasks, TaskService service, TimeProvid
     public async Task<ServiceResult<TaskItem>> PatchAsync(
         int id, TaskPatchRequest patch, string? ifMatch = null, CancellationToken ct = default)
     {
-        var task = await tasks.GetForUpdateAsync(id, withGroups: true, ct: ct);
+        var task = await tasks.GetForUpdateAsync(id, withGroups: true, withBlockers: true, ct: ct);
         if (task is null) return ServiceProblem.NotFound();
 
         if (!ETags.IfMatchAllows(ifMatch, task.RowVersion))
@@ -86,14 +96,23 @@ public class TaskWorkflow(ITaskRepository tasks, TaskService service, TimeProvid
         var merged = task.ToUpdateRequest();
         patch.ApplyTo(merged);
 
-        if (await CheckMergedUpdateAsync(id, merged, ct) is { } problem)
+        if (StatusEditRefused(task, merged.Status) is { } refused)
+            return refused;
+
+        var kept = CurrentBlockers(task);
+        if (await CheckMergedUpdateAsync(id, merged, ct, kept) is { } problem)
             return problem;
 
+        if (await CheckNotBlockedAsync(task, merged.Status, merged.BlockedBy, ct) is { } blocked)
+            return blocked;
+
+        var oldParentId = task.ParentId;
         merged.ApplyTo(task, Now);
+        await PlaceLastIfReparentedAsync(task, oldParentId, ct);
         tasks.MarkChanged(task);
 
         if (await SaveGuard.SaveAsync(() => tasks.SaveChangesAsync(ct), ifMatch, What,
-                recheck: () => CheckMergedUpdateAsync(id, merged, ct)) is { } failed)
+                recheck: () => CheckMergedUpdateAsync(id, merged, ct, kept)) is { } failed)
             return failed;
 
         return task;
@@ -133,7 +152,7 @@ public class TaskWorkflow(ITaskRepository tasks, TaskService service, TimeProvid
     private async Task<ServiceResult<TaskItem>> MoveCoreAsync(
         int id, StatusMove move, WaitRequest? wait, string? ifMatch, CancellationToken ct)
     {
-        var task = await tasks.GetForUpdateAsync(id, withGroups: true, ct: ct);
+        var task = await tasks.GetForUpdateAsync(id, withGroups: true, withBlockers: true, ct: ct);
         if (task is null) return ServiceProblem.NotFound();
 
         if (!ETags.IfMatchAllows(ifMatch, task.RowVersion))
@@ -159,13 +178,18 @@ public class TaskWorkflow(ITaskRepository tasks, TaskService service, TimeProvid
         if (task.Status == move.To && merged.WaitingOn == task.WaitingOn && merged.FollowUpDate == task.FollowUpDate)
             return task;
 
+        var kept = CurrentBlockers(task);
         async Task<ServiceProblem?> CheckAsync() =>
-            await CheckMergedUpdateAsync(id, merged, ct) is { } invalid
+            await CheckMergedUpdateAsync(id, merged, ct, kept) is { } invalid
                 ? ServiceProblem.Conflict($"Task cannot be {move.Done}", string.Join(" ", invalid.Errors.Values.SelectMany(m => m)))
                 : null;
 
         if (await CheckAsync() is { } cannotMove)
             return cannotMove;
+
+        // Starting is doing the work, so an open blocker stops it. (The other moves are not blocked.)
+        if (await CheckNotBlockedAsync(task, move.To, merged.BlockedBy, ct) is { } blocked)
+            return blocked;
 
         merged.ApplyTo(task, Now);
         tasks.MarkChanged(task);
@@ -177,7 +201,11 @@ public class TaskWorkflow(ITaskRepository tasks, TaskService service, TimeProvid
         return task;
     }
 
-    /// <summary>Deletes the task. Refused while it still has subtasks or other tasks link to it.</summary>
+    /// <summary>
+    /// Deletes the task. Refused while it still has subtasks or other tasks link to it. Its blocked-by
+    /// rows go in both directions, in the same save: being a blocker never stops a delete, and the
+    /// tasks it blocked are simply no longer blocked by it.
+    /// </summary>
     public async Task<ServiceResult> DeleteAsync(int id, string? ifMatch = null, CancellationToken ct = default)
     {
         var task = await tasks.GetForUpdateAsync(id, ct: ct);
@@ -189,6 +217,7 @@ public class TaskWorkflow(ITaskRepository tasks, TaskService service, TimeProvid
         if (await DeleteBlockerAsync(id, ct) is { } blocked)
             return blocked;
 
+        await tasks.RemoveDependenciesOfAsync(id, ct);
         tasks.Remove(task);
 
         // A subtask or link added since the check above: the same conflict the check gives now.
@@ -283,6 +312,154 @@ public class TaskWorkflow(ITaskRepository tasks, TaskService service, TimeProvid
     }
 
     /// <summary>
+    /// A task with a new parent goes last among its new siblings, whatever place it had before: an
+    /// order only means something within one list.
+    /// </summary>
+    private async Task PlaceLastIfReparentedAsync(TaskItem task, int? oldParentId, CancellationToken ct)
+    {
+        if (task.ParentId != oldParentId)
+            task.Rank = await tasks.NextRankAsync(task.ParentId, ct);
+    }
+
+    /// <summary>
+    /// Puts the task before or after one of its siblings (the tasks with the same parent), or first or
+    /// last among them; no place at all means last. Works on Done and Cancelled tasks too, and leaves
+    /// UpdatedAt alone, like <see cref="SetMilestoneAsync"/>: where a task is listed is how you organise it, not
+    /// part of the finished work. Already in that place: nothing is saved. Normally it writes only
+    /// the moved task (see <see cref="Ranks"/>); when its neighbours have no gap left, it renumbers the whole
+    /// sibling list in the same save, which writes every task in it (so all their versions move on).
+    /// </summary>
+    public async Task<ServiceResult<TaskItem>> MoveInListAsync(
+        int id, MoveTaskRequest request, string? ifMatch = null, CancellationToken ct = default)
+    {
+        var task = await tasks.GetForUpdateAsync(id, withGroups: true, ct: ct);
+        if (task is null) return ServiceProblem.NotFound();
+
+        if (!ETags.IfMatchAllows(ifMatch, task.RowVersion))
+            return ServiceProblem.PreconditionFailed(What);
+
+        // The siblings in order, and where the task is in them now. `others` is the list without it:
+        // the place to move to is an index in that list.
+        var siblings = await tasks.GetSiblingRanksAsync(task.ParentId, ct);
+        var currentIndex = siblings.FindIndex(s => s.Id == id);
+        var others = siblings.Where(s => s.Id != id).ToList();
+
+        int index;
+        if (request.Before is { } before)
+        {
+            var found = await FindSiblingAsync(id, before, nameof(MoveTaskRequest.Before), others, ct);
+            if (found.Problem is { } problem) return problem;
+            index = found.Value;
+        }
+        else if (request.After is { } after)
+        {
+            var found = await FindSiblingAsync(id, after, nameof(MoveTaskRequest.After), others, ct);
+            if (found.Problem is { } problem) return problem;
+            index = found.Value + 1;
+        }
+        else
+        {
+            index = request.Position == MovePosition.First ? 0 : others.Count;
+        }
+
+        // Already there: nothing to save, so retrying a move is harmless.
+        if (index == currentIndex)
+            return task;
+
+        var lower = index > 0 ? others[index - 1].Rank : (long?)null;
+        var upper = index < others.Count ? others[index].Rank : (long?)null;
+
+        if (Ranks.Between(lower, upper) is { } rank)
+        {
+            task.Rank = rank;
+            tasks.MarkChanged(task);
+        }
+        else if (await RenumberAsync(task, others, index, ifMatch, ct) is { } changed)
+        {
+            return changed;
+        }
+
+        if (await SaveGuard.SaveAsync(() => tasks.SaveChangesAsync(ct), ifMatch, What) is { } failed)
+            return failed;
+
+        return task;
+    }
+
+    /// <summary>
+    /// Replaces the tasks that block this one. Works on Done tasks too, and leaves UpdatedAt alone. Every
+    /// id must be an existing task other than this one, and the dependencies must not form a loop.
+    /// </summary>
+    public async Task<ServiceResult<TaskItem>> SetBlockedByAsync(
+        int id, SetTaskBlockedByRequest request, string? ifMatch = null, CancellationToken ct = default)
+    {
+        var task = await tasks.GetForUpdateAsync(id, withGroups: true, withBlockers: true, ct: ct);
+        if (task is null) return ServiceProblem.NotFound();
+
+        if (!ETags.IfMatchAllows(ifMatch, task.RowVersion))
+            return ServiceProblem.PreconditionFailed(What);
+
+        var kept = CurrentBlockers(task);
+        if (await CheckBlockedByAsync(id, request.BlockedBy, ct, kept) is { } problem)
+            return problem;
+
+        task.SetBlockedBy(request.BlockedBy);
+        tasks.MarkChanged(task);
+
+        // A blocker deleted since the check above: the same validation problem it gives now.
+        if (await SaveGuard.SaveAsync(() => tasks.SaveChangesAsync(ct), ifMatch, What,
+                recheck: () => CheckBlockedByAsync(id, request.BlockedBy, ct, kept)) is { } failed)
+            return failed;
+
+        return task;
+    }
+
+    // The place of the sibling `referenceId` in `others` (the siblings without the moved task), or the
+    // problem when it is the task itself or not one of its siblings.
+    private async Task<ServiceResult<int>> FindSiblingAsync(int id, int referenceId, string field, List<TaskRank> others, CancellationToken ct)
+    {
+        if (referenceId == id)
+            return ServiceProblem.Validation(field, "A task cannot be moved relative to itself.");
+
+        var place = others.FindIndex(s => s.Id == referenceId);
+        if (place >= 0) return place;
+
+        return ServiceProblem.Validation(field, await tasks.ExistsAsync(referenceId, ct)
+            ? $"Task {referenceId} is not a sibling of task {id}: it has another parent. Only tasks with the same parent can be ordered against each other."
+            : $"Task {referenceId} does not exist.");
+    }
+
+    // Gives every sibling a fresh rank with full gaps, with `task` at `index` among `others` (the
+    // siblings as first read, in that order). Every row is marked changed, even one whose rank stays,
+    // so the save checks the version of each: a request that changes any of them from now on makes this
+    // one fail (409, or 412 with If-Match) instead of leaving a task out of the new numbering. A sibling
+    // whose rank changed between the first read and this one (another move that already saved) is the
+    // same conflict, returned here: renumbering from the old order would quietly undo that move.
+    private async Task<ServiceProblem?> RenumberAsync(TaskItem task, List<TaskRank> others, int index, string? ifMatch, CancellationToken ct)
+    {
+        var all = (await tasks.GetSiblingsForUpdateAsync(task.ParentId, ct)).ToDictionary(t => t.Id);
+
+        if (others.Any(o => all.TryGetValue(o.Id, out var now) && now.Rank != o.Rank))
+            return string.IsNullOrWhiteSpace(ifMatch) ? ServiceProblem.ChangedMeanwhile(What) : ServiceProblem.PreconditionFailed(What);
+
+        var order = others.Select(o => o.Id).ToList();
+        order.Insert(index, task.Id);
+
+        // A sibling added since the list was read goes last, which is where a new task goes anyway.
+        var added = all.Values.Where(t => !order.Contains(t.Id)).OrderBy(t => t.Rank).ThenBy(t => t.Id).Select(t => t.Id);
+
+        var place = 0;
+        foreach (var siblingId in order.Concat(added))
+        {
+            if (!all.TryGetValue(siblingId, out var sibling)) continue; // gone since it was read
+
+            sibling.Rank = Ranks.At(place++);
+            tasks.MarkChanged(sibling);
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// A normal task becomes Done. A recurring task moves to its next occurrence and goes back
     /// to ToDo, and its subtasks are reset so the checklist starts over. Either way one entry,
     /// with the optional <paramref name="note"/>, goes into the completion log.
@@ -326,6 +503,11 @@ public class TaskWorkflow(ITaskRepository tasks, TaskService service, TimeProvid
         IReadOnlyCollection<int> open = [];
         if (StatusMoves.IsOpen(task.Status))
         {
+            // Completing is doing the work, so an open blocker stops it. Skipping isn't: it is
+            // deciding not to do this occurrence.
+            if (!skip && await tasks.GetOpenBlockerIdsAsync(id, ct) is { Count: > 0 } openBlockers)
+                return Blocked(openBlockers);
+
             open = await tasks.GetOpenSubtaskIdsAsync(id, ct);
 
             if (open.Count > 0 && !skip)
@@ -393,6 +575,13 @@ public class TaskWorkflow(ITaskRepository tasks, TaskService service, TimeProvid
             : null;
     }
 
+    // A PUT or PATCH follows the same status table as the move endpoints (see StatusMoves.RefusedEdit),
+    // with the same 409 the endpoint would give. Done is left to the request's own validation.
+    private static ServiceProblem? StatusEditRefused(TaskItem task, StatusType to) =>
+        to != StatusType.Done && StatusMoves.RefusedEdit(task.Status, to) is { } move
+            ? ServiceProblem.Conflict($"Task cannot be {move.Done}", $"Task {task.Id} is {task.Status}. {move.Allowed}")
+            : null;
+
     private static ServiceProblem DoneIsLocked() => ServiceProblem.Conflict(
         "Task is Done",
         "A Done task is locked: it can't be edited, started, set to Waiting, sent for review or cancelled. Reopen it first (POST /api/tasks/{id}/reopen), " +
@@ -401,7 +590,8 @@ public class TaskWorkflow(ITaskRepository tasks, TaskService service, TimeProvid
     // Runs the checks a PUT body gets on a request built by the server: the attributes and
     // IValidatableObject rules MVC would apply, then the reference checks PUT makes. Returns null
     // when the update can be applied.
-    private async Task<ServiceProblem?> CheckMergedUpdateAsync(int id, UpdateTaskRequest merged, CancellationToken ct)
+    private async Task<ServiceProblem?> CheckMergedUpdateAsync(int id, UpdateTaskRequest merged, CancellationToken ct,
+        IReadOnlySet<int>? keptBlockers = null)
     {
         var results = new List<ValidationResult>();
         if (!Validator.TryValidateObject(merged, new ValidationContext(merged), results, validateAllProperties: true))
@@ -414,8 +604,12 @@ public class TaskWorkflow(ITaskRepository tasks, TaskService service, TimeProvid
             return errors.ToProblem();
         }
 
-        return await CheckReferencesAsync(id, merged, merged.Status, ct);
+        return await CheckReferencesAsync(id, merged, merged.Status, ct, keptBlockers);
     }
+
+    // The ids of the blockers a tracked task has now (its Dependencies must be loaded), taken before a
+    // request is applied, so the checks and their rechecks after a failed save see the same set.
+    private static HashSet<int> CurrentBlockers(TaskItem task) => task.Dependencies.Select(d => d.BlockedById).ToHashSet();
 
     // Checks just the groups of a request (SetGroups). Returns null when all exist.
     private async Task<ServiceProblem?> CheckGroupsAsync(IReadOnlyCollection<int>? groupIds, CancellationToken ct)
@@ -442,7 +636,8 @@ public class TaskWorkflow(ITaskRepository tasks, TaskService service, TimeProvid
 
     // Checks the ParentId, LinkedTaskId, MilestoneId and GroupIds of a create/update, collecting every
     // problem. `taskId` is null for a new task. Returns null when all are fine.
-    private async Task<ServiceProblem?> CheckReferencesAsync(int? taskId, TaskInput input, StatusType status, CancellationToken ct)
+    private async Task<ServiceProblem?> CheckReferencesAsync(int? taskId, TaskInput input, StatusType status, CancellationToken ct,
+        IReadOnlySet<int>? keptBlockers = null)
     {
         var errors = new ValidationErrors();
 
@@ -461,8 +656,73 @@ public class TaskWorkflow(ITaskRepository tasks, TaskService service, TimeProvid
 
         await CheckGroupsExistAsync(input.GroupIds, errors, ct);
 
+        await CheckBlockersAsync(taskId, input.BlockedBy, errors, ct, keptBlockers);
+
         return errors.IsEmpty ? null : errors.ToProblem();
     }
+
+    // Checks just the blocked-by list of a request (SetBlockedBy). Returns null when it is fine.
+    private async Task<ServiceProblem?> CheckBlockedByAsync(int taskId, IReadOnlyCollection<int>? blockedBy, CancellationToken ct,
+        IReadOnlySet<int>? kept = null)
+    {
+        var errors = new ValidationErrors();
+        await CheckBlockersAsync(taskId, blockedBy, errors, ct, kept);
+        return errors.IsEmpty ? null : errors.ToProblem();
+    }
+
+    // Adds errors on BlockedBy: a task that blocks itself, ids that aren't tasks, and blockers that would
+    // close a loop. `taskId` is null for a new task, which can neither block itself nor be blocked by a
+    // task that depends on it, since nothing can depend on a task that doesn't exist yet.
+    // Blockers the task already has (`kept`) are not checked again: the foreign key keeps them existing,
+    // and they were checked when they were added. So a status move or an edit that leaves the list alone
+    // never fails on it, and doesn't pay for the loop walk, even if two racing requests once made a loop.
+    private async Task CheckBlockersAsync(int? taskId, IReadOnlyCollection<int>? blockedBy, ValidationErrors errors, CancellationToken ct,
+        IReadOnlySet<int>? kept = null)
+    {
+        var wanted = (blockedBy ?? []).Distinct().Where(b => kept is null || !kept.Contains(b)).ToList();
+        if (wanted.Count == 0) return;
+
+        if (taskId is { } self && wanted.Remove(self))
+            errors.Add(nameof(TaskInput.BlockedBy), "A task cannot be blocked by itself.");
+
+        if (wanted.Count == 0) return;
+
+        var found = await tasks.GetExistingTaskIdsAsync(wanted, ct);
+
+        var missing = wanted.Except(found).Order().ToList();
+        if (missing.Count > 0)
+            errors.Add(nameof(TaskInput.BlockedBy),
+                missing.Count == 1 ? $"Task {missing[0]} does not exist." : $"Tasks {string.Join(", ", missing)} do not exist.");
+
+        // A blocker that this task already blocks, directly or through other tasks, would make a loop:
+        // each would wait for the other for ever.
+        if (taskId is { } id && found.Count > 0)
+        {
+            var blockedByThis = await tasks.GetTasksBlockedByAsync(id, ct);
+            foreach (var looping in found.Where(blockedByThis.Contains).Order())
+                errors.Add(nameof(TaskInput.BlockedBy),
+                    $"Task {looping} is blocked by this task (directly or through other tasks), so it can't also block it: that would be a loop.");
+        }
+    }
+
+    // A task about to be moved to InProgress (it isn't InProgress yet) can't have an open blocker in the
+    // blocked-by list it will end up with. Returns the conflict, or null when it may go ahead.
+    private async Task<ServiceProblem?> CheckNotBlockedAsync(
+        TaskItem task, StatusType to, IReadOnlyCollection<int>? blockedBy, CancellationToken ct)
+    {
+        if (to != StatusType.InProgress || task.Status == StatusType.InProgress)
+            return null;
+
+        var ids = (blockedBy ?? []).Distinct().ToList();
+        if (ids.Count == 0)
+            return null;
+
+        return await tasks.GetOpenTaskIdsAsync(ids, ct) is { Count: > 0 } open ? Blocked(open) : null;
+    }
+
+    private static ServiceProblem Blocked(IReadOnlyCollection<int> openBlockers) => ServiceProblem.Conflict(
+        "Task is blocked",
+        $"It is blocked by open tasks: {string.Join(", ", openBlockers)}. Finish or cancel them first, or take them off its blockedBy list.");
 
     // Adds an error on GroupIds naming the groups that don't exist.
     private async Task CheckGroupsExistAsync(IReadOnlyCollection<int>? groupIds, ValidationErrors errors, CancellationToken ct)
@@ -499,9 +759,13 @@ public class TaskWorkflow(ITaskRepository tasks, TaskService service, TimeProvid
             if (row is null)
                 return depth == 0 ? $"Task {parentId} does not exist." : null;
 
-            // A Done task can't take on new open work until it is reopened. (A Cancelled subtask is fine.)
-            if (depth == 0 && row.Status == StatusType.Done && status != StatusType.Cancelled)
-                return $"Task {parentId} is Done, so it can't take new subtasks.";
+            // A Done task can't take on new open work until it is reopened, and that goes for the whole
+            // chain above: a Done grandparent can't have open work under a Cancelled parent either.
+            // (A Cancelled subtask is fine.)
+            if (row.Status == StatusType.Done && status != StatusType.Cancelled)
+                return depth == 0
+                    ? $"Task {parentId} is Done, so it can't take new subtasks."
+                    : $"Task {id}, above this task, is Done, so it can't take on open work. Reopen it first.";
 
             current = row.ParentId;
         }

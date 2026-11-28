@@ -17,7 +17,7 @@ public partial class TasksController
     // POST /api/tasks/5/start
     [HttpPost("{id:int}/start")]
     [EndpointSummary("Start a task")]
-    [EndpointDescription("Moves a Backlog, ToDo, Waiting or InReview task to InProgress: from Waiting when the wait is over, from InReview when changes were asked for. A task that is already InProgress is returned unchanged. Returns 409 for a Cancelled task (reopen it first) or a Done one (a Done task is locked until reopened). Nothing but the status, and updatedAt, changes, except that a Waiting task's waitingOn and followUpDate are cleared. " + IfMatchMoveDescription)]
+    [EndpointDescription("Moves a Backlog, ToDo, Waiting or InReview task to InProgress: from Waiting when the wait is over, from InReview when changes were asked for. A task that is already InProgress is returned unchanged. Returns 409 for a Cancelled task (reopen it first), a Done one (a Done task is locked until reopened), or one that is blocked (a task in its blockedBy list is open: title \"Task is blocked\", the detail lists them). Nothing but the status, and updatedAt, changes, except that a Waiting task's waitingOn and followUpDate are cleared. " + IfMatchMoveDescription)]
     [ProducesResponseType<TaskResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
@@ -42,7 +42,7 @@ public partial class TasksController
         [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] WaitRequest? request,
         [FromHeader(Name = IfMatchHeader), Description(IfMatchDescription)] string? ifMatch,
         CancellationToken ct) =>
-        Respond(await workflow.WaitAsync(id, request, ifMatch, ct));
+        await RespondAsync(await workflow.WaitAsync(id, request, ifMatch, ct), ct);
 
     // POST /api/tasks/5/review
     [HttpPost("{id:int}/review")]
@@ -91,5 +91,5 @@ public partial class TasksController
     // The rules: which statuses each move may start from are in StatusMoves, and that a move that
     // would leave the task invalid is a 409 in TaskWorkflow.MoveAsync.
     private async Task<ActionResult<TaskResponse>> MoveAsync(int id, StatusMove move, string? ifMatch, CancellationToken ct) =>
-        Respond(await workflow.MoveAsync(id, move, ifMatch, ct));
+        await RespondAsync(await workflow.MoveAsync(id, move, ifMatch, ct), ct);
 }

@@ -92,6 +92,7 @@ CREATE TABLE [dbo].[Tasks] (
     [Links]               NVARCHAR(MAX)  NOT NULL,   -- JSON array of objects with url, label, thumbnailUrl
     [ParentId]            INT            NULL,
     [LinkedTaskId]        INT            NULL,
+    [Rank]                BIGINT         NOT NULL,   -- manual order among siblings (same ParentId, top level is one list); neighbours 1024 apart
     [MilestoneId]         INT            NULL,       -- the milestone the task is aimed at
     [DueDate]            DATETIME2      NULL,
     [ScheduledDate]       DATETIME2      NULL,
@@ -123,6 +124,7 @@ CREATE INDEX [IX_Tasks_Status]        ON [dbo].[Tasks] ([Status]);
 CREATE INDEX [IX_Tasks_DueDate]       ON [dbo].[Tasks] ([DueDate]);
 CREATE INDEX [IX_Tasks_ScheduledDate] ON [dbo].[Tasks] ([ScheduledDate]);
 CREATE INDEX [IX_Tasks_ParentId]      ON [dbo].[Tasks] ([ParentId]);
+CREATE INDEX [IX_Tasks_ParentId_Rank] ON [dbo].[Tasks] ([ParentId], [Rank]);
 CREATE INDEX [IX_Tasks_LinkedTaskId]  ON [dbo].[Tasks] ([LinkedTaskId]);
 CREATE INDEX [IX_Tasks_MilestoneId]   ON [dbo].[Tasks] ([MilestoneId]);
 GO
@@ -142,6 +144,26 @@ CREATE TABLE [dbo].[TaskGroups] (
 GO
 
 CREATE INDEX [IX_TaskGroups_GroupId] ON [dbo].[TaskGroups] ([GroupId]);
+GO
+
+-- Which task is blocked by which: TaskId cannot start or complete while a task it is BlockedById is open.
+-- NO ACTION on both keys, since SQL Server forbids two cascade paths from the same table: deleting a task
+-- removes its rows in both directions in the same save (done by the API), so being a blocker never
+-- stops a task being deleted.
+CREATE TABLE [dbo].[TaskDependencies] (
+    [TaskId]      INT NOT NULL,
+    [BlockedById] INT NOT NULL,
+
+    CONSTRAINT [PK_TaskDependencies] PRIMARY KEY ([TaskId], [BlockedById]),
+    CONSTRAINT [CK_TaskDependencies_NotSelf] CHECK ([TaskId] <> [BlockedById]),
+    CONSTRAINT [FK_TaskDependencies_Tasks_TaskId] FOREIGN KEY ([TaskId])
+        REFERENCES [dbo].[Tasks] ([Id]) ON DELETE NO ACTION,
+    CONSTRAINT [FK_TaskDependencies_Tasks_BlockedById] FOREIGN KEY ([BlockedById])
+        REFERENCES [dbo].[Tasks] ([Id]) ON DELETE NO ACTION
+);
+GO
+
+CREATE INDEX [IX_TaskDependencies_BlockedById] ON [dbo].[TaskDependencies] ([BlockedById]);
 GO
 
 -- Notes on a task: append-only (added and read, never edited or deleted on their own).

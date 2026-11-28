@@ -419,6 +419,35 @@ public class MilestoneWorkflowTests
     }
 
     [Fact]
+    public async Task The_next_milestone_is_never_one_dated_before_the_reached_one()
+    {
+        var current = repo.Seed("v2", groupId: 1, target: new DateTime(2026, 12, 1));
+        repo.Seed("forgotten", groupId: 1, target: new DateTime(2026, 6, 1));
+        var sameDay = repo.Seed("same day", groupId: 1, target: new DateTime(2026, 12, 1));
+        repo.Seed("later", groupId: 1, target: new DateTime(2027, 1, 1));
+        var task = repo.SeedTask(current.Id);
+
+        Assert.True((await workflow.ReachAsync(current.Id)).Succeeded);
+
+        Assert.Equal(sameDay.Id, task.MilestoneId);
+    }
+
+    [Fact]
+    public async Task Only_earlier_milestones_left_means_there_is_no_next_but_an_undated_one_counts()
+    {
+        var current = repo.Seed("v2", groupId: 1, target: new DateTime(2026, 12, 1));
+        repo.Seed("forgotten", groupId: 1, target: new DateTime(2026, 6, 1));
+        repo.SeedTask(current.Id);
+
+        AssertProblem(await workflow.ReachAsync(current.Id), ProblemKind.Conflict);
+
+        var someday = repo.Seed("someday", groupId: 1);
+        var other = repo.SeedTask(current.Id);
+        Assert.True((await workflow.ReachAsync(current.Id)).Succeeded);
+        Assert.Equal(someday.Id, other.MilestoneId);
+    }
+
+    [Fact]
     public async Task Reach_with_open_tasks_and_no_next_milestone_is_a_409_that_changes_nothing()
     {
         var current = repo.Seed("v1", groupId: 1, status: MilestoneStatus.Active);

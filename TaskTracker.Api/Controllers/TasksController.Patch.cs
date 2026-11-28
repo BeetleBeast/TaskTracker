@@ -18,7 +18,7 @@ public partial class TasksController
     [HttpPatch("{id:int}")]
     [Consumes(MergePatchJson, "application/json")]
     [EndpointSummary("Change some fields of a task")]
-    [EndpointDescription("A JSON merge patch (RFC 7396): send only the fields you want to change. A field you leave out keeps its value, a field you send as null is cleared, and tags and groupIds are replaced as whole lists. title and status can't be cleared. Send it as application/merge-patch+json or application/json. The task as it ends up must pass the same checks as a full update (PUT): you can't set Done here (use the complete endpoint), scheduledDate must not be after dueDate, a recurring task needs a date, and parentId, linkedTaskId and groupIds must point at things that exist. Problems are reported by field (400), naming the field even when the problem comes from a value you didn't send, e.g. a new dueDate that falls before the existing scheduledDate. A Done task can't be changed (409). Every successful patch refreshes updatedAt. Send If-Match with the ETag you read to patch only if nobody has changed the task since (412 otherwise); without it, a patch that races another write to the same task gets 409 and nothing is saved. The new ETag comes back in the response header.")]
+    [EndpointDescription("A JSON merge patch (RFC 7396): send only the fields you want to change. A field you leave out keeps its value, a field you send as null is cleared, and tags, groupIds and blockedBy are replaced as whole lists. title and status can't be cleared. Send it as application/merge-patch+json or application/json. The task as it ends up must pass the same checks as a full update (PUT): you can't set Done here (use the complete endpoint), scheduledDate must not be after dueDate, a recurring task needs a date, and parentId, linkedTaskId, groupIds and blockedBy must point at things that exist (blockedBy also can't name the task itself or make a loop). Setting the status to InProgress is a 409 while a blocker is open. Problems are reported by field (400), naming the field even when the problem comes from a value you didn't send, e.g. a new dueDate that falls before the existing scheduledDate. A Done task can't be changed (409). Every successful patch refreshes updatedAt. Send If-Match with the ETag you read to patch only if nobody has changed the task since (412 otherwise); without it, a patch that races another write to the same task gets 409 and nothing is saved. The new ETag comes back in the response header.")]
     [ProducesResponseType<TaskResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -32,6 +32,6 @@ public partial class TasksController
         CancellationToken ct)
     {
         var result = await workflow.PatchAsync(id, patch, ifMatch, ct);
-        return Respond(result);
+        return await RespondAsync(result, ct);
     }
 }

@@ -8,7 +8,7 @@ namespace TaskTracker.Api.Dtos
     /// <summary>
     /// A JSON merge patch (RFC 7396) for a task (PATCH /api/tasks/{id}). A field that is left out
     /// keeps its current value; a field sent as null is cleared; any other value replaces it.
-    /// Lists (tags, links, groupIds) are replaced as a whole, never merged item by item.
+    /// Lists (tags, links, groupIds, blockedBy) are replaced as a whole, never merged item by item.
     /// </summary>
     /// <remarks>
     /// "Left out" and "null" both arrive as a null property value, so each setter records that it
@@ -33,6 +33,7 @@ namespace TaskTracker.Api.Dtos
         private int? _parentId;
         private int? _linkedTaskId;
         private int? _milestoneId;
+        private List<int>? _blockedBy;
         private DateTime? _dueDate;
         private DateTime? _scheduledDate;
         private string? _recurrence;
@@ -73,6 +74,9 @@ namespace TaskTracker.Api.Dtos
 
         [Description("Id of the milestone to aim the task at. null takes it off its milestone.")]
         public int? MilestoneId { get => _milestoneId; set => Set(ref _milestoneId, value); }
+
+        [Description("The complete new list of ids of the tasks that block this one (up to 20). Replaces the current list; null or [] clears it. While any of them is open the task can't be started or completed.")]
+        public List<int>? BlockedBy { get => _blockedBy; set => Set(ref _blockedBy, value); }
 
         [Description("New due date, without a timezone offset, e.g. 2026-12-01T17:00:00. null clears it.")]
         public DateTime? DueDate { get => _dueDate; set => Set(ref _dueDate, value); }

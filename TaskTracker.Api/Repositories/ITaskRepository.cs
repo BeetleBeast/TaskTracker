@@ -33,7 +33,8 @@ namespace TaskTracker.Api.Repositories
         SortOrder Order = SortOrder.Asc,
         DateOnly? FollowUpFrom = null,
         DateOnly? FollowUpTo = null,
-        int? MilestoneId = null);
+        int? MilestoneId = null,
+        bool? Blocked = null);
 
     /// <summary>One page of tasks plus how many tasks match the filter in all.</summary>
     public sealed record TaskPage(List<TaskItem> Items, int Total);
@@ -41,8 +42,25 @@ namespace TaskTracker.Api.Repositories
     /// <summary>A tag (lower-cased) and how many tasks carry it.</summary>
     public sealed record TagCount(string Tag, int Count);
 
+    /// <summary>A task's id and manual rank: all the order of its siblings needs.</summary>
+    public sealed record TaskRank(int Id, long Rank);
+
     /// <summary>One page of a task's completion log plus how many entries it has in all.</summary>
     public sealed record CompletionPage(List<TaskCompletion> Items, int Total);
+
+    /// <summary>
+    /// What a task is blocked by and what it blocks, as the API reports it: <see cref="BlockedBy"/> and
+    /// <see cref="Blocking"/> are ids, lowest first, and <see cref="OpenBlockers"/> are those of the
+    /// blockers that are still open (neither Done nor Cancelled).
+    /// </summary>
+    public sealed record TaskDependencyView(
+        IReadOnlyList<int> BlockedBy, IReadOnlyList<int> OpenBlockers, IReadOnlyList<int> Blocking)
+    {
+        public static readonly TaskDependencyView None = new([], [], []);
+
+        /// <summary>Whether at least one blocker is still open.</summary>
+        public bool Blocked => OpenBlockers.Count > 0;
+    }
 
     /// <summary>Just enough of a task to walk up the parent chain without loading it all.</summary>
     public sealed record ParentLink(int? ParentId, StatusType Status);
@@ -68,9 +86,10 @@ namespace TaskTracker.Api.Repositories
 
         /// <summary>
         /// The task with this id, or null. Tracked, so changes are saved by <see cref="SaveChangesAsync"/>.
-        /// Pass <paramref name="withGroups"/> when the task's group memberships will be read or changed.
+        /// Pass <paramref name="withGroups"/> when the task's group memberships will be read or changed, and
+        /// <paramref name="withBlockers"/> when its blocked-by list will be (anything that applies an update request).
         /// </summary>
-        Task<TaskItem?> GetForUpdateAsync(int id, bool withGroups = false, CancellationToken ct = default);
+        Task<TaskItem?> GetForUpdateAsync(int id, bool withGroups = false, bool withBlockers = false, CancellationToken ct = default);
 
         /// <summary>Tracked direct children of any of the given tasks.</summary>
         Task<List<TaskItem>> GetChildrenForUpdateAsync(IReadOnlyCollection<int> parentIds, CancellationToken ct = default);
@@ -88,15 +107,53 @@ namespace TaskTracker.Api.Repositories
         /// <summary>Ids of the direct subtasks that are still open (neither Done nor Cancelled), lowest first.</summary>
         Task<List<int>> GetOpenSubtaskIdsAsync(int id, CancellationToken ct = default);
 
+        /// <summary>Which of the given task ids exist.</summary>
+        Task<List<int>> GetExistingTaskIdsAsync(IReadOnlyCollection<int> ids, CancellationToken ct = default);
+
+        /// <summary>Which of the given task ids are open (neither Done nor Cancelled), lowest first.</summary>
+        Task<List<int>> GetOpenTaskIdsAsync(IReadOnlyCollection<int> ids, CancellationToken ct = default);
+
+        /// <summary>Ids of the tasks that block this one and are still open (neither Done nor Cancelled), lowest first.</summary>
+        Task<List<int>> GetOpenBlockerIdsAsync(int id, CancellationToken ct = default);
+
+        /// <summary>
+        /// Every task that is blocked by this one, directly or through a chain of other blocked tasks. Making
+        /// any of these a blocker of this task would close a loop. Walks the chain a level at a time (one
+        /// query per level, served by the index on BlockedById) and remembers what it has seen, so it ends
+        /// even if bad data holds a loop.
+        /// </summary>
+        Task<HashSet<int>> GetTasksBlockedByAsync(int id, CancellationToken ct = default);
+
+        /// <summary>
+        /// What each of the given tasks is blocked by and blocks, in a fixed number of queries however many
+        /// tasks are asked about. A task with neither has no entry.
+        /// </summary>
+        Task<Dictionary<int, TaskDependencyView>> GetDependencyViewsAsync(IReadOnlyCollection<int> taskIds, CancellationToken ct = default);
+
         /// <summary>Whether a milestone with this id exists.</summary>
         Task<bool> MilestoneExistsAsync(int id, CancellationToken ct = default);
 
         /// <summary>Which of the given group ids exist.</summary>
         Task<List<int>> GetExistingGroupIdsAsync(IReadOnlyCollection<int> groupIds, CancellationToken ct = default);
 
+        /// <summary>The rank for a task that goes last among the tasks with this parent (null: the top-level tasks).</summary>
+        Task<long> NextRankAsync(int? parentId, CancellationToken ct = default);
+
+        /// <summary>The ids and ranks of the tasks with this parent (null: the top-level tasks), in order: by rank, then id. Not tracked.</summary>
+        Task<List<TaskRank>> GetSiblingRanksAsync(int? parentId, CancellationToken ct = default);
+
+        /// <summary>The tracked tasks with this parent (null: the top-level tasks), in order: by rank, then id.</summary>
+        Task<List<TaskItem>> GetSiblingsForUpdateAsync(int? parentId, CancellationToken ct = default);
+
         void Add(TaskItem task);
 
         void Remove(TaskItem task);
+
+        /// <summary>
+        /// Stages the removal of every blocked-by row that names this task, in both directions (it blocks
+        /// others, others block it), to be saved together with <see cref="Remove"/>.
+        /// </summary>
+        Task RemoveDependenciesOfAsync(int id, CancellationToken ct = default);
 
         /// <summary>Stages an entry for the completion log, saved with the next <see cref="SaveChangesAsync"/>.</summary>
         void AddCompletion(TaskCompletion completion);

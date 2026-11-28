@@ -78,9 +78,10 @@ public sealed class FakeMilestoneRepository : IMilestoneRepository
             .OrderBy(t => t.Id)
             .ToList());
 
-    public Task<Milestone?> FindNextAsync(int? groupId, int exceptId, CancellationToken ct = default) =>
+    public Task<Milestone?> FindNextAsync(int? groupId, int exceptId, DateTime? notBefore, CancellationToken ct = default) =>
         Task.FromResult(stored.Values
             .Where(m => m.GroupId == groupId && m.Id != exceptId && m.Status != MilestoneStatus.Reached)
+            .Where(m => notBefore == null || m.TargetDate == null || m.TargetDate >= notBefore)
             .OrderBy(m => m.TargetDate == null).ThenBy(m => m.TargetDate).ThenBy(m => m.Id)
             .FirstOrDefault());
 

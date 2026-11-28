@@ -123,3 +123,55 @@ GO
 IF COL_LENGTH(N'dbo.Tasks', N'FollowUpDate') IS NULL
     ALTER TABLE [dbo].[Tasks] ADD [FollowUpDate] DATETIME2 NULL;
 GO
+
+-- Manual order among siblings. Every existing task gets a rank: each sibling list (the tasks with the
+-- same ParentId; the top-level tasks are one list) is numbered 1024, 2048, ... in the order the list
+-- had until now, which was by Id, leaving room between neighbours so one move only writes the moved task.
+-- The default is only there to fill the existing rows: the API always sets the rank itself.
+IF COL_LENGTH(N'dbo.Tasks', N'Rank') IS NULL
+BEGIN
+    ALTER TABLE [dbo].[Tasks] ADD [Rank] BIGINT NOT NULL
+        CONSTRAINT [DF_Tasks_Rank_Upgrade] DEFAULT 0;
+END
+GO
+
+-- A separate batch, so the column exists when it is compiled. A new database from schema.sql never gets here.
+IF EXISTS (SELECT 1 FROM sys.default_constraints WHERE name = N'DF_Tasks_Rank_Upgrade' AND parent_object_id = OBJECT_ID(N'dbo.Tasks'))
+BEGIN
+    UPDATE t
+    SET [Rank] = n.[Number] * 1024
+    FROM [dbo].[Tasks] AS t
+    JOIN (
+        SELECT [Id], ROW_NUMBER() OVER (PARTITION BY [ParentId] ORDER BY [Id]) AS [Number]
+        FROM [dbo].[Tasks]
+    ) AS n ON n.[Id] = t.[Id];
+
+    ALTER TABLE [dbo].[Tasks] DROP CONSTRAINT [DF_Tasks_Rank_Upgrade];
+END
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_Tasks_ParentId_Rank' AND object_id = OBJECT_ID(N'dbo.Tasks'))
+    CREATE INDEX [IX_Tasks_ParentId_Rank] ON [dbo].[Tasks] ([ParentId], [Rank]);
+GO
+
+-- Blocked-by dependencies (same definition as in schema.sql). The table starts empty. NO ACTION on both
+-- keys: deleting a task removes its rows in both directions in the same save (done by the API).
+IF OBJECT_ID(N'dbo.TaskDependencies', N'U') IS NULL
+BEGIN
+    CREATE TABLE [dbo].[TaskDependencies] (
+        [TaskId]      INT NOT NULL,
+        [BlockedById] INT NOT NULL,
+
+        CONSTRAINT [PK_TaskDependencies] PRIMARY KEY ([TaskId], [BlockedById]),
+        CONSTRAINT [CK_TaskDependencies_NotSelf] CHECK ([TaskId] <> [BlockedById]),
+        CONSTRAINT [FK_TaskDependencies_Tasks_TaskId] FOREIGN KEY ([TaskId])
+            REFERENCES [dbo].[Tasks] ([Id]) ON DELETE NO ACTION,
+        CONSTRAINT [FK_TaskDependencies_Tasks_BlockedById] FOREIGN KEY ([BlockedById])
+            REFERENCES [dbo].[Tasks] ([Id]) ON DELETE NO ACTION
+    );
+END
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_TaskDependencies_BlockedById' AND object_id = OBJECT_ID(N'dbo.TaskDependencies'))
+    CREATE INDEX [IX_TaskDependencies_BlockedById] ON [dbo].[TaskDependencies] ([BlockedById]);
+GO

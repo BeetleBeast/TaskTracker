@@ -13,6 +13,7 @@ namespace TaskTracker.Api.Data
         public DbSet<TaskNote> Notes => Set<TaskNote>();
         public DbSet<TaskCompletion> Completions => Set<TaskCompletion>();
         public DbSet<Milestone> Milestones => Set<Milestone>();
+        public DbSet<TaskDependency> Dependencies => Set<TaskDependency>();
 
         // Links are stored in the row as a JSON array of { url, label, thumbnailUrl }. The
         // comparer looks at the serialized form so EF notices an edited list.
@@ -96,6 +97,10 @@ namespace TaskTracker.Api.Data
                 task.HasIndex(t => t.DueDate);
                 task.HasIndex(t => t.ScheduledDate);
                 task.HasIndex(t => t.ParentId);
+
+                // The manual order among siblings (Rank is a BIGINT, neighbours RankGap apart). This index
+                // serves "the siblings of X in order", which every move, create and reparent reads.
+                task.HasIndex(t => new { t.ParentId, t.Rank });
                 task.HasIndex(t => t.LinkedTaskId);
                 task.HasIndex(t => t.MilestoneId);
             });
@@ -185,6 +190,29 @@ namespace TaskTracker.Api.Data
                     .OnDelete(DeleteBehavior.Restrict);
 
                 link.HasIndex(m => m.GroupId);
+            });
+
+            // Which task is blocked by which. NO ACTION on both keys: SQL Server forbids two cascade
+            // paths from the same table, so deleting a task removes its rows (both directions) in code,
+            // in the same save as the delete. Being a blocker never stops a task being deleted.
+            modelBuilder.Entity<TaskDependency>(link =>
+            {
+                link.ToTable("TaskDependencies", t => t.HasCheckConstraint("CK_TaskDependencies_NotSelf", "[TaskId] <> [BlockedById]"));
+
+                link.HasKey(d => new { d.TaskId, d.BlockedById });
+
+                link.HasOne<TaskItem>()
+                    .WithMany(t => t.Dependencies)
+                    .HasForeignKey(d => d.TaskId)
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                link.HasOne<TaskItem>()
+                    .WithMany()
+                    .HasForeignKey(d => d.BlockedById)
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                // The key serves "what blocks this task"; this serves "what does this task block".
+                link.HasIndex(d => d.BlockedById);
             });
 
             // Append-only notes on a task. They live in their own table with no navigation from the

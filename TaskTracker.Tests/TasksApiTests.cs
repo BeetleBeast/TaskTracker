@@ -493,7 +493,7 @@ public class TasksApiTests : IClassFixture<ApiFixture>
             return schema.GetProperty("enum").EnumerateArray().Select(v => v.GetString()!).ToArray();
         }
 
-        Assert.Equal(["DueDate", "ScheduledDate", "Priority", "CreatedAt", "UpdatedAt", "Title"], EnumValues("sort"));
+        Assert.Equal(["DueDate", "ScheduledDate", "Priority", "CreatedAt", "UpdatedAt", "Title", "Rank"], EnumValues("sort"));
         Assert.Equal(["Asc", "Desc"], EnumValues("order"));
         Assert.Equal(["TitleAndDescription", "Title"], EnumValues("searchIn"));
     }
