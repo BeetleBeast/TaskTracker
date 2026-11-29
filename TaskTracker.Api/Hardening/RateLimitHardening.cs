@@ -38,11 +38,9 @@ internal static class RateLimitHardening
         services.AddRateLimiter(_ => { });
 
         // Configured lazily, from the final configuration.
-        services.AddOptions<RateLimiterOptions>().Configure<IOptions<RateLimitOptions>>((limiter, settings) =>
+        services.AddOptions<RateLimiterOptions>().Configure<IOptions<RateLimitOptions>, IConfiguration>((limiter, settings, configuration) =>
         {
-            var o = settings.Value;
-            if (!o.Enabled) return;
-
+            // Whenever any limiter runs (the global one, or the login throttle with rate limiting off).
             limiter.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
             limiter.OnRejected = async (context, ct) =>
             {
@@ -56,6 +54,21 @@ internal static class RateLimitHardening
                         statusCode: StatusCodes.Status429TooManyRequests)
                     .ExecuteAsync(context.HttpContext);
             };
+
+            // Only the account endpoints use it, and they exist only when accounts are on (see MapAccountApi).
+            var loginAttempts = Math.Max(1, configuration.GetValue(AccountDefaults.LoginAttemptsKey, 5));
+            limiter.AddPolicy(AccountDefaults.LoginRateLimitPolicy, http =>
+                RateLimitPartition.GetFixedWindowLimiter(
+                    http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                    _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = loginAttempts,
+                        Window = TimeSpan.FromSeconds(60),
+                        QueueLimit = 0,
+                    }));
+
+            var o = settings.Value;
+            if (!o.Enabled) return;
 
             var window = TimeSpan.FromSeconds(Math.Max(1, o.WindowSeconds));
             var sliding = o.Mode.Equals("Sliding", StringComparison.OrdinalIgnoreCase);

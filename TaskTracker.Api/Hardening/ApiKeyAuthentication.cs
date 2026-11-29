@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.Extensions.Options;
 using Microsoft.OpenApi.Models;
@@ -16,8 +17,12 @@ public static class ApiKeyDefaults
     public const string HeaderName = "X-Api-Key";
     public const string ConfigKey = "Auth:ApiKeys";
 
-    /// <summary>Paths that stay reachable without a key even when authentication is on.</summary>
+    /// <summary>Paths that stay reachable without a key or session even when authentication is on.</summary>
     public static readonly string[] AnonymousPaths = ["/health", "/openapi"];
+
+    /// <summary>Also reachable without a key or session, but only when sign-in accounts are on.</summary>
+    public static readonly string[] AccountAnonymousPaths =
+        [AccountDefaults.Prefix + "/login", AccountDefaults.Prefix + "/logout"];
 }
 
 /// <summary>
@@ -57,7 +62,8 @@ public sealed class ApiKeyAuthenticationHandler(
     IOptionsMonitor<AuthenticationSchemeOptions> options,
     ILoggerFactory logger,
     UrlEncoder encoder,
-    ApiKeyStore keys) : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
+    ApiKeyStore keys,
+    IConfiguration configuration) : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
 {
     protected override Task<AuthenticateResult> HandleAuthenticateAsync()
     {
@@ -80,7 +86,9 @@ public sealed class ApiKeyAuthenticationHandler(
         Response.Headers.WWWAuthenticate = ApiKeyDefaults.Scheme;
         return Results.Problem(
                 title: "Unauthorized",
-                detail: $"A valid API key is required in the {ApiKeyDefaults.HeaderName} header.",
+                detail: AccountDefaults.IsEnabled(configuration)
+                    ? $"Sign in, or send a valid API key in the {ApiKeyDefaults.HeaderName} header."
+                    : $"A valid API key is required in the {ApiKeyDefaults.HeaderName} header.",
                 statusCode: StatusCodes.Status401Unauthorized)
             .ExecuteAsync(Context);
     }
@@ -89,10 +97,10 @@ public sealed class ApiKeyAuthenticationHandler(
         Results.Problem(title: "Forbidden", statusCode: StatusCodes.Status403Forbidden).ExecuteAsync(Context);
 }
 
-/// <summary>Satisfied by an authenticated API-key caller, or by a request to one of the always-open paths.</summary>
+/// <summary>Satisfied by an authenticated caller (API key or session cookie), or by a request to one of the always-open paths.</summary>
 public sealed class ApiKeyRequirement : IAuthorizationRequirement;
 
-public sealed class ApiKeyAuthorizationHandler : AuthorizationHandler<ApiKeyRequirement>
+public sealed class ApiKeyAuthorizationHandler(IConfiguration configuration) : AuthorizationHandler<ApiKeyRequirement>
 {
     protected override Task HandleRequirementAsync(AuthorizationHandlerContext context, ApiKeyRequirement requirement)
     {
@@ -103,8 +111,10 @@ public sealed class ApiKeyAuthorizationHandler : AuthorizationHandler<ApiKeyRequ
         return Task.CompletedTask;
     }
 
-    private static bool IsAnonymousPath(PathString path) =>
-        ApiKeyDefaults.AnonymousPaths.Any(open => path.StartsWithSegments(open, StringComparison.OrdinalIgnoreCase));
+    private bool IsAnonymousPath(PathString path) =>
+        ApiKeyDefaults.AnonymousPaths.Any(open => path.StartsWithSegments(open, StringComparison.OrdinalIgnoreCase))
+        || (AccountDefaults.IsEnabled(configuration)
+            && ApiKeyDefaults.AccountAnonymousPaths.Any(open => path.StartsWithSegments(open, StringComparison.OrdinalIgnoreCase)));
 }
 
 internal static class ApiKeyExtensions
@@ -117,15 +127,24 @@ internal static class ApiKeyExtensions
         services.AddAuthentication(ApiKeyDefaults.Scheme)
             .AddScheme<AuthenticationSchemeOptions, ApiKeyAuthenticationHandler>(ApiKeyDefaults.Scheme, null);
 
-        // Read lazily, so the keys come from the final configuration (including test overrides).
-        services.AddOptions<AuthorizationOptions>().Configure<ApiKeyStore>((authorization, store) =>
+        // Read lazily, so the keys and the accounts switch come from the final configuration (including test overrides).
+        services.AddOptions<AuthorizationOptions>().Configure<ApiKeyStore, IConfiguration>((authorization, store, configuration) =>
         {
-            if (!store.Enabled) return; // no keys: the API stays open
+            var accounts = AccountDefaults.IsEnabled(configuration);
+            if (!store.Enabled && !accounts) return; // no keys and no accounts: the API stays open
 
-            // Everything needs a key unless it opts out, so a newly added endpoint is protected by default.
-            authorization.FallbackPolicy = new AuthorizationPolicyBuilder(ApiKeyDefaults.Scheme)
+            // A session cookie or an API key. The cookie comes first, so on a challenge it only sets the status
+            // and the API-key handler, last, writes the single problem+json body.
+            string[] schemes = accounts ? [IdentityConstants.ApplicationScheme, ApiKeyDefaults.Scheme] : [ApiKeyDefaults.Scheme];
+
+            // Everything needs a caller unless it opts out, so a newly added endpoint is protected by default.
+            authorization.FallbackPolicy = new AuthorizationPolicyBuilder(schemes)
                 .AddRequirements(new ApiKeyRequirement())
                 .Build();
+            if (accounts)
+                authorization.DefaultPolicy = new AuthorizationPolicyBuilder(schemes)
+                    .RequireAuthenticatedUser()
+                    .Build();
         });
 
         // Describe the scheme in the OpenAPI document (and so in Swagger UI's "Authorize" button).

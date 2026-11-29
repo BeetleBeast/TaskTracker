@@ -1,10 +1,11 @@
 using Microsoft.EntityFrameworkCore;
 using TaskTracker.Api.Data;
+using TaskTracker.Api.Infrastructure;
 using TaskTracker.Api.Model;
 
 namespace TaskTracker.Api.Repositories
 {
-    public class MilestoneRepository(TaskDbContext db) : IMilestoneRepository
+    public class MilestoneRepository(TaskDbContext db, ICurrentUser? currentUser = null) : IMilestoneRepository
     {
         public Task<List<Milestone>> ListAsync(int? groupId, MilestoneStatus[]? statuses, CancellationToken ct = default)
         {
@@ -64,7 +65,11 @@ namespace TaskTracker.Api.Repositories
                     .Where(m => notBefore == null || m.TargetDate == null || m.TargetDate >= notBefore))
                 .FirstOrDefaultAsync(ct);
 
-        public void Add(Milestone milestone) => db.Milestones.Add(milestone);
+        public void Add(Milestone milestone)
+        {
+            milestone.OwnerId = (currentUser ?? NoCurrentUser.Instance).Id;
+            db.Milestones.Add(milestone);
+        }
 
         public void Remove(Milestone milestone) => db.Milestones.Remove(milestone);
 

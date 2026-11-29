@@ -1,12 +1,13 @@
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using TaskTracker.Api.Data;
+using TaskTracker.Api.Infrastructure;
 using TaskTracker.Api.Model;
 using TaskTracker.Api.Service;
 
 namespace TaskTracker.Api.Repositories
 {
-    public class TaskRepository(TaskDbContext db) : ITaskRepository
+    public class TaskRepository(TaskDbContext db, ICurrentUser? currentUser = null) : ITaskRepository
     {
         public async Task<TaskPage> ListAsync(TaskFilter filter, CancellationToken ct = default)
         {
@@ -462,11 +463,25 @@ namespace TaskTracker.Api.Repositories
                 .OrderBy(t => t.Rank).ThenBy(t => t.Id)
                 .ToListAsync(ct);
 
-        public void Add(TaskItem task) => Stage(db.Tasks.Add(task), task.Id);
+        private string? CurrentOwnerId => (currentUser ?? NoCurrentUser.Instance).Id;
 
-        public void AddGroup(Group group) => Stage(db.Groups.Add(group), group.Id);
+        public void Add(TaskItem task)
+        {
+            task.OwnerId = CurrentOwnerId;
+            Stage(db.Tasks.Add(task), task.Id);
+        }
 
-        public void AddMilestone(Milestone milestone) => Stage(db.Milestones.Add(milestone), milestone.Id);
+        public void AddGroup(Group group)
+        {
+            group.OwnerId = CurrentOwnerId;
+            Stage(db.Groups.Add(group), group.Id);
+        }
+
+        public void AddMilestone(Milestone milestone)
+        {
+            milestone.OwnerId = CurrentOwnerId;
+            Stage(db.Milestones.Add(milestone), milestone.Id);
+        }
 
         public void AddNote(TaskNote note) => db.Notes.Add(note);
 

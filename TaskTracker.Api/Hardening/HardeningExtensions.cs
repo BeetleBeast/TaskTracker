@@ -15,6 +15,7 @@ public static class HardeningExtensions
         services.AddApiCors();
         services.AddApiRateLimiting();
         services.AddApiTimeZone();
+        services.AddAccounts();
 
         services.AddOptions<RecurrenceOptions>()
             .BindConfiguration(RecurrenceOptions.Section)
@@ -32,7 +33,10 @@ public static class HardeningExtensions
         var keys = app.Services.GetRequiredService<ApiKeyStore>();
         if (keys.Enabled)
             log.LogInformation("API-key authentication is on ({Count} key(s)); send the key in the {Header} header.", keys.Count, ApiKeyDefaults.HeaderName);
-        else
+        var accounts = AccountDefaults.IsEnabled(app.Configuration);
+        if (accounts)
+            log.LogInformation("Sign-in accounts are on; browsers sign in at {Prefix}/login.", AccountDefaults.Prefix);
+        if (!keys.Enabled && !accounts)
             log.LogWarning("No API key is configured ({Key}): the API is open to anyone who can reach it.", ApiKeyDefaults.ConfigKey);
 
         app.LogCors(log);

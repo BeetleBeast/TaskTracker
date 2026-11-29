@@ -38,6 +38,25 @@ The unit tests need nothing else. The persistence and API tests talk to your loc
 
 The concurrency tests (`ConcurrencyApiTests`) make requests race for real: an EF interceptor (`SaveGate`) holds each one just before it saves until all of them have done their reads, then lets them go together.
 
+## Web app
+
+`TaskTracker.Web` is a Svelte app that the API serves from `TaskTracker.Api/wwwroot/` (generated, not committed). For now it is a first screen that proves the chain: sign in, keep the session cookie, and make a real API call ("TaskTracker: N tasks").
+
+Developing: start the API (`dotnet run --project TaskTracker.Api`), then in `TaskTracker.Web` run `npm install` once and `npm run dev`. The dev server proxies `/api` to the API on `http://localhost:5167`.
+
+Building: `npm run build` in `TaskTracker.Web` writes the app into `TaskTracker.Api/wwwroot/`, and the API serves it at `/` the next time it starts. Run `npm test` and `npm run check` for the tests and type checks.
+
+An existing database needs the account tables and the `OwnerId` columns first: back it up, then run [`TaskTracker.Api/Data/upgrade-to-v0.2.0.sql`](TaskTracker.Api/Data/upgrade-to-v0.2.0.sql) once (`sqlcmd -S . -E -i TaskTracker.Api\Data\upgrade-to-v0.2.0.sql`). Running it twice is harmless. A new database from `schema.sql` already has them.
+
+Accounts are off until you set `Auth:Accounts:Enabled=true`, and the API stays open as before. Create an account with the command below. It reads the password (at least 12 characters) from standard input, never from an argument:
+
+```powershell
+dotnet run --project TaskTracker.Api -- create-user you@example.com
+dotnet run --project TaskTracker.Api -- create-user you@example.com --own-existing   # also give this account the tasks, groups and milestones that have no owner yet
+```
+
+Sign-in is `POST /api/account/login?useCookies=true` with `{ "email", "password" }`, and `POST /api/account/logout` signs out. The session cookie is `tt_session` (`HttpOnly`, `Secure`, `SameSite=Strict`, 30 days, sliding), so use HTTPS: `dotnet run --project TaskTracker.Api --launch-profile https` serves `https://localhost:7025/`. A failed call is `401` `application/problem+json`, never a redirect. Only `login`, `logout` and `manage/info` exist under `/api/account`.
+
 ## The task
 
 | Field | Notes |
@@ -765,6 +784,8 @@ Out of the box the API is meant for one person on their own machine: open to any
 | Setting | Default | What it does |
 |---|---|---|
 | `Auth:ApiKeys` | none (API open) | API keys accepted in the `X-Api-Key` header |
+| `Auth:Accounts:Enabled` | `false` | Turns on accounts and cookie sign-in for the web app (see "Web app") |
+| `Auth:LoginAttemptsPerMinute` | `5` | Sign-in attempts per client address per minute, while accounts are enabled |
 | `Cors:AllowedOrigins` | none (no cross-origin) | Browser origins allowed to call the API |
 | `AllowedHosts` | `localhost` (`*` in Development) | Host names the server answers to |
 | `RateLimiting:Enabled` | `false` | Per-client request limit |
@@ -813,6 +834,14 @@ RateLimiting__QueueLimit=0           # requests allowed to wait for the next win
 ```
 
 A rejected request gets `429` as `application/problem+json` with a `Retry-After` header. The limiter runs before authentication, so guessing API keys is throttled too. Behind a reverse proxy the remote address is the proxy's unless you honour its forwarded headers: set `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` (and make sure only your proxy can reach the app), or every client shares one limit.
+
+### Web app
+
+- Set `Auth__Accounts__Enabled=true` and create the accounts with `create-user`.
+- Set `AllowedHosts` to the host name people use, and `RateLimiting__Enabled=true`.
+- Behind a reverse proxy set `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` (and let only the proxy reach the app), so the sign-in throttle and the rate limit see each client's address.
+- Persist the ASP.NET Core data-protection keys (a shared folder or volume). Without that, every restart invalidates the session cookies.
+- Every account sees everything: there is one pool of tasks, groups and milestones until per-person lists exist.
 
 ### Recurrence limits
 
