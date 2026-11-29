@@ -89,6 +89,10 @@ namespace TaskTracker.Api.Model
 
         public HistoryModel History { get; set; } = new HistoryModel();
 
+        // The account that created it (AppUser.Id); null when made with the API key or with accounts off. Stored,
+        // never sent in a response, and nothing filters by it yet.
+        public string? OwnerId { get; set; }
+
         // SQL Server rowversion: the database changes it on every write to the row. Used as the
         // concurrency token (a save based on an old value fails) and sent to clients as the ETag.
         public byte[] RowVersion { get; set; } = [];

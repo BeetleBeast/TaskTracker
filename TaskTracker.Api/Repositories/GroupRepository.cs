@@ -1,10 +1,11 @@
 using Microsoft.EntityFrameworkCore;
 using TaskTracker.Api.Data;
+using TaskTracker.Api.Infrastructure;
 using TaskTracker.Api.Model;
 
 namespace TaskTracker.Api.Repositories
 {
-    public class GroupRepository(TaskDbContext db) : IGroupRepository
+    public class GroupRepository(TaskDbContext db, ICurrentUser? currentUser = null) : IGroupRepository
     {
         public async Task<List<GroupWithCount>> ListAsync(bool? archived, CancellationToken ct = default)
         {
@@ -98,7 +99,11 @@ namespace TaskTracker.Api.Repositories
                 g => g.ParentId == parentId && g.Id != exceptId && g.Name.ToLower() == lowered, ct);
         }
 
-        public void Add(Group group) => db.Groups.Add(group);
+        public void Add(Group group)
+        {
+            group.OwnerId = (currentUser ?? NoCurrentUser.Instance).Id;
+            db.Groups.Add(group);
+        }
 
         public void Remove(Group group) => db.Groups.Remove(group);
 

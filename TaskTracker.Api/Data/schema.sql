@@ -32,6 +32,7 @@ CREATE TABLE [dbo].[Groups] (
     [Archived]    BIT            NOT NULL,
     [ParentId]    INT            NULL,
     [Links]       NVARCHAR(MAX)  NOT NULL,      -- JSON array of objects with url, label, thumbnailUrl
+    [OwnerId]     NVARCHAR(450)  NULL,          -- the account that created it (AspNetUsers.Id); null for the API key or accounts off
     [RowVersion]  ROWVERSION     NOT NULL,      -- changes on every write; the API's ETag
 
     CONSTRAINT [PK_Groups] PRIMARY KEY ([Id]),
@@ -58,6 +59,7 @@ CREATE TABLE [dbo].[Milestones] (
     [Status]      NVARCHAR(20)   NOT NULL,      -- Planned, Active, Reached
     [ReachedAt]   DATETIME2      NULL,          -- set by the server when it is reached
     [GroupId]     INT            NULL,
+    [OwnerId]     NVARCHAR(450)  NULL,          -- the account that created it (AspNetUsers.Id); null for the API key or accounts off
     [RowVersion]  ROWVERSION     NOT NULL,      -- changes on every write; the API's ETag
 
     CONSTRAINT [PK_Milestones] PRIMARY KEY ([Id]),
@@ -104,6 +106,7 @@ CREATE TABLE [dbo].[Tasks] (
     [Recurrence]          NVARCHAR(500)  NULL,       -- iCalendar RRULE
     [RepeatFrom]          NVARCHAR(20)   NOT NULL,   -- Schedule, Completion
     [CompletionCount]     INT            NOT NULL,
+    [OwnerId]             NVARCHAR(450)  NULL,       -- the account that created it (AspNetUsers.Id); null for the API key or accounts off
     [History_CreatedAt]   DATETIME2      NOT NULL,
     [History_UpdatedAt]   DATETIME2      NOT NULL,
     [History_CompletedAt] DATETIME2      NULL,
@@ -213,4 +216,87 @@ CREATE TABLE [dbo].[TaskCompletions] (
 GO
 
 CREATE INDEX [IX_TaskCompletions_TaskId_CompletedAt] ON [dbo].[TaskCompletions] ([TaskId], [CompletedAt]);
+GO
+
+-- Sign-in accounts (ASP.NET Core Identity), used when Auth:Accounts:Enabled is true. Email is unique (checked by the app).
+
+CREATE TABLE [dbo].[AspNetUsers] (
+    [Id]                   NVARCHAR(450)  NOT NULL,
+    [UserName]             NVARCHAR(256)  NULL,
+    [NormalizedUserName]   NVARCHAR(256)  NULL,
+    [Email]                NVARCHAR(256)  NULL,
+    [NormalizedEmail]      NVARCHAR(256)  NULL,
+    [EmailConfirmed]       BIT            NOT NULL,
+    [PasswordHash]         NVARCHAR(MAX)  NULL,
+    [SecurityStamp]        NVARCHAR(MAX)  NULL,
+    [ConcurrencyStamp]     NVARCHAR(MAX)  NULL,
+    [PhoneNumber]          NVARCHAR(MAX)  NULL,
+    [PhoneNumberConfirmed] BIT            NOT NULL,
+    [TwoFactorEnabled]     BIT            NOT NULL,
+    [LockoutEnd]           DATETIMEOFFSET NULL,
+    [LockoutEnabled]       BIT            NOT NULL,
+    [AccessFailedCount]    INT            NOT NULL,
+
+    CONSTRAINT [PK_AspNetUsers] PRIMARY KEY ([Id])
+);
+GO
+
+CREATE INDEX [EmailIndex] ON [dbo].[AspNetUsers] ([NormalizedEmail]);
+GO
+
+CREATE UNIQUE INDEX [UserNameIndex] ON [dbo].[AspNetUsers] ([NormalizedUserName]) WHERE [NormalizedUserName] IS NOT NULL;
+GO
+
+CREATE TABLE [dbo].[AspNetUserClaims] (
+    [Id]         INT            IDENTITY(1, 1) NOT NULL,
+    [UserId]     NVARCHAR(450)  NOT NULL,
+    [ClaimType]  NVARCHAR(MAX)  NULL,
+    [ClaimValue] NVARCHAR(MAX)  NULL,
+
+    CONSTRAINT [PK_AspNetUserClaims] PRIMARY KEY ([Id]),
+    CONSTRAINT [FK_AspNetUserClaims_AspNetUsers_UserId] FOREIGN KEY ([UserId])
+        REFERENCES [dbo].[AspNetUsers] ([Id]) ON DELETE CASCADE
+);
+GO
+
+CREATE INDEX [IX_AspNetUserClaims_UserId] ON [dbo].[AspNetUserClaims] ([UserId]);
+GO
+
+CREATE TABLE [dbo].[AspNetUserLogins] (
+    [LoginProvider]       NVARCHAR(450) NOT NULL,
+    [ProviderKey]         NVARCHAR(450) NOT NULL,
+    [ProviderDisplayName] NVARCHAR(MAX) NULL,
+    [UserId]              NVARCHAR(450) NOT NULL,
+
+    CONSTRAINT [PK_AspNetUserLogins] PRIMARY KEY ([LoginProvider], [ProviderKey]),
+    CONSTRAINT [FK_AspNetUserLogins_AspNetUsers_UserId] FOREIGN KEY ([UserId])
+        REFERENCES [dbo].[AspNetUsers] ([Id]) ON DELETE CASCADE
+);
+GO
+
+CREATE INDEX [IX_AspNetUserLogins_UserId] ON [dbo].[AspNetUserLogins] ([UserId]);
+GO
+
+CREATE TABLE [dbo].[AspNetUserTokens] (
+    [UserId]        NVARCHAR(450) NOT NULL,
+    [LoginProvider] NVARCHAR(450) NOT NULL,
+    [Name]          NVARCHAR(450) NOT NULL,
+    [Value]         NVARCHAR(MAX) NULL,
+
+    CONSTRAINT [PK_AspNetUserTokens] PRIMARY KEY ([UserId], [LoginProvider], [Name]),
+    CONSTRAINT [FK_AspNetUserTokens_AspNetUsers_UserId] FOREIGN KEY ([UserId])
+        REFERENCES [dbo].[AspNetUsers] ([Id]) ON DELETE CASCADE
+);
+GO
+
+-- Who created each group, milestone and task. Nothing filters by it yet. No cascade: deleting an account never deletes data.
+-- Added after AspNetUsers, which these keys point at.
+ALTER TABLE [dbo].[Groups]     ADD CONSTRAINT [FK_Groups_AspNetUsers_OwnerId]     FOREIGN KEY ([OwnerId]) REFERENCES [dbo].[AspNetUsers] ([Id]) ON DELETE NO ACTION;
+ALTER TABLE [dbo].[Milestones] ADD CONSTRAINT [FK_Milestones_AspNetUsers_OwnerId] FOREIGN KEY ([OwnerId]) REFERENCES [dbo].[AspNetUsers] ([Id]) ON DELETE NO ACTION;
+ALTER TABLE [dbo].[Tasks]      ADD CONSTRAINT [FK_Tasks_AspNetUsers_OwnerId]      FOREIGN KEY ([OwnerId]) REFERENCES [dbo].[AspNetUsers] ([Id]) ON DELETE NO ACTION;
+GO
+
+CREATE INDEX [IX_Groups_OwnerId]     ON [dbo].[Groups] ([OwnerId]);
+CREATE INDEX [IX_Milestones_OwnerId] ON [dbo].[Milestones] ([OwnerId]);
+CREATE INDEX [IX_Tasks_OwnerId]      ON [dbo].[Tasks] ([OwnerId]);
 GO

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -7,7 +8,7 @@ using TaskTracker.Api.Model;
 
 namespace TaskTracker.Api.Data
 {
-    public class TaskDbContext(DbContextOptions<TaskDbContext> options) : DbContext(options)
+    public class TaskDbContext(DbContextOptions<TaskDbContext> options) : IdentityUserContext<AppUser>(options)
     {
         public DbSet<TaskItem> Tasks => Set<TaskItem>();
         public DbSet<Group> Groups => Set<Group>();
@@ -36,6 +37,8 @@ namespace TaskTracker.Api.Data
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
+            base.OnModelCreating(modelBuilder);
+
             modelBuilder.Entity<TaskItem>(task =>
             {
                 task.ToTable("Tasks", t =>
@@ -122,6 +125,14 @@ namespace TaskTracker.Api.Data
                 task.HasIndex(t => new { t.ParentId, t.Rank });
                 task.HasIndex(t => t.LinkedTaskId);
                 task.HasIndex(t => t.MilestoneId);
+
+                // The creating account. No cascade: deleting an account never deletes data.
+                task.Property(x => x.OwnerId).HasMaxLength(450);
+                task.HasOne<AppUser>()
+                    .WithMany()
+                    .HasForeignKey(x => x.OwnerId)
+                    .OnDelete(DeleteBehavior.Restrict);
+                task.HasIndex(x => x.OwnerId);
             });
 
             modelBuilder.Entity<Group>(group =>
@@ -153,6 +164,14 @@ namespace TaskTracker.Api.Data
                 group.HasIndex(g => new { g.ParentId, g.Name })
                     .IsUnique()
                     .HasFilter(null);
+
+                // The creating account. No cascade: deleting an account never deletes data.
+                group.Property(x => x.OwnerId).HasMaxLength(450);
+                group.HasOne<AppUser>()
+                    .WithMany()
+                    .HasForeignKey(x => x.OwnerId)
+                    .OnDelete(DeleteBehavior.Restrict);
+                group.HasIndex(x => x.OwnerId);
             });
 
             // Milestones: targets that tasks are aimed at, in a group (project) or in none.
@@ -188,6 +207,14 @@ namespace TaskTracker.Api.Data
                 milestone.HasIndex(m => m.GroupId, "IX_Milestones_GroupId_Active")
                     .IsUnique()
                     .HasFilter("[Status] = N'Active'");
+
+                // The creating account. No cascade: deleting an account never deletes data.
+                milestone.Property(x => x.OwnerId).HasMaxLength(450);
+                milestone.HasOne<AppUser>()
+                    .WithMany()
+                    .HasForeignKey(x => x.OwnerId)
+                    .OnDelete(DeleteBehavior.Restrict);
+                milestone.HasIndex(x => x.OwnerId);
             });
 
             // Which tasks are directly in which groups. The rows go when the task goes; a group

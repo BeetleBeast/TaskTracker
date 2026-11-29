@@ -8,6 +8,7 @@ using Microsoft.OpenApi.Models;
 using TaskTracker.Api.Data;
 using TaskTracker.Api.Formatters;
 using TaskTracker.Api.Hardening;
+using TaskTracker.Api.Hosting;
 using TaskTracker.Api.Infrastructure;
 using TaskTracker.Api.Repositories;
 using TaskTracker.Api.Service;
@@ -76,6 +77,10 @@ builder.Services.AddOpenApi(options =>
 builder.Services.AddDbContext<TaskDbContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("TaskTracker")));
 
+// Who is signed in, for stamping OwnerId on new rows (null for an API key or with accounts off).
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<ICurrentUser, HttpCurrentUser>();
+
 builder.Services.AddScoped<ITaskRepository, TaskRepository>();
 builder.Services.AddScoped<IGroupRepository, GroupRepository>();
 builder.Services.AddScoped<INoteRepository, NoteRepository>();
@@ -95,6 +100,10 @@ builder.Services.AddApiHardening();
 
 var app = builder.Build();
 
+// `create-user <email>` makes an account (password on standard input) and exits instead of serving.
+if (args is ["create-user", ..])
+    return await AccountTool.RunAsync(args, Console.In, Console.Out, app.Services);
+
 // Configure the HTTP request pipeline.
 
 // First, so it also covers everything below it: unhandled exception -> 500, empty 404/405/415 -> problem+json.
@@ -104,6 +113,12 @@ app.UseApiErrorHandling();
 // OpenAPI document it fetches is redirected to https, which the browser blocks as a
 // cross-origin request ("NetworkError when attempting to fetch resource").
 app.UseHttpsRedirection();
+
+if (!app.Environment.IsDevelopment())
+    app.UseHsts();
+
+// The browser app's shell and files; before UseApiHardening, so the login screen loads without a key.
+app.UseWebAppFiles();
 
 if (app.Environment.IsDevelopment())
 {
@@ -120,12 +135,18 @@ if (app.Environment.IsDevelopment())
 
 app.UseApiHardening();
 
+// Before UseAuthorization: a deep link such as /tasks/42 matches no endpoint, so the fallback policy would
+// challenge it (401) before the shell is served. Requests that match an endpoint pass straight through.
+app.UseWebAppFallback();
+
 app.UseAuthorization();
 
 app.MapControllers();
 app.MapApiHealthChecks(); // /health, /health/live
+app.MapAccountApi(); // /api/account/login, logout, manage/info; only with Auth:Accounts:Enabled
 
 app.Run();
+return 0;
 
 // Lets the integration tests start the app (WebApplicationFactory<Program>).
 public partial class Program { }

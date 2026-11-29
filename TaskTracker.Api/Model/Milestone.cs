@@ -32,6 +32,10 @@ namespace TaskTracker.Api.Model
         // The group (project) it belongs to. Null: not in a group; those milestones count as one group.
         public int? GroupId { get; set; }
 
+        // The account that created it (AppUser.Id); null when made with the API key or with accounts off. Stored,
+        // never sent in a response, and nothing filters by it yet.
+        public string? OwnerId { get; set; }
+
         // SQL Server rowversion, changed by the database on every write to the row. Concurrency
         // token and ETag, like Group.RowVersion.
         public byte[] RowVersion { get; set; } = [];

@@ -35,8 +35,14 @@ public static class ErrorHandlingExtensions
 
     public static IApplicationBuilder UseApiErrorHandling(this IApplicationBuilder app)
     {
-        // Unhandled exception -> 500 problem+json (and the exception is logged by the middleware).
-        app.UseExceptionHandler();
+        // Unhandled exception -> 500 problem+json (and the exception is logged by the middleware). A bad request
+        // (unreadable or too large body), which minimal APIs throw in Development, keeps its own 400/413.
+        app.UseExceptionHandler(new ExceptionHandlerOptions
+        {
+            StatusCodeSelector = exception => exception is BadHttpRequestException bad
+                ? bad.StatusCode
+                : StatusCodes.Status500InternalServerError,
+        });
         // Empty 4xx/5xx responses from the framework (unknown route, wrong method, unsupported
         // content type) -> problem+json. Responses that already have a body are left alone.
         app.UseStatusCodePages();
