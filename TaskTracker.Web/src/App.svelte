@@ -1,72 +1,45 @@
 <script lang="ts">
-  import { api, UnauthorizedError } from './api/client'
-  import Login from './Login.svelte'
+  import { onMount } from 'svelte'
+  import Login from './account/Login.svelte'
+  import PopoverHost from './shell/PopoverHost.svelte'
+  import TopBar from './shell/TopBar.svelte'
+  import { bump, data, loadReference } from './state/data.svelte'
+  import { checkSignedIn, session, signedIn } from './state/session.svelte'
+  import { view } from './state/view.svelte'
+  import Board from './views/board/Board.svelte'
+  import Dashboard from './views/dashboard/Dashboard.svelte'
+  import GroupMap from './views/group-map/GroupMap.svelte'
 
-  type View = 'loading' | 'tasks' | 'login' | 'error'
-
-  let view = $state<View>('loading')
-  let count = $state(0)
-  // Sign out is offered once we know accounts are on: the API answered 401 in this session,
-  // or a returning user's cookie is still good (manage/info answers 200).
-  let accountsOn = $state(false)
-  let signOutError = $state('')
-
-  async function checkSignedIn() {
-    try {
-      const response = await fetch('/api/account/manage/info', { credentials: 'same-origin' })
-      if (response.ok) accountsOn = true
-    } catch {
-      // Not knowing only hides the button; the tasks still show.
-    }
+  function load() {
+    // A failure is shown below, from data.loadError.
+    loadReference().catch((e) => console.error('Could not load groups and milestones.', e))
   }
 
-  async function load() {
-    view = 'loading'
-    try {
-      const { data } = await api.GET('/api/Tasks', { params: { query: { limit: 1 } } })
-      count = data?.total ?? 0
-      view = 'tasks'
-      if (!accountsOn) await checkSignedIn()
-    } catch (e) {
-      if (e instanceof UnauthorizedError) {
-        accountsOn = true
-        view = 'login'
-      } else view = 'error'
-    }
+  function onsignedin() {
+    signedIn()
+    load()
+    bump()
   }
 
-  async function signOut() {
-    signOutError = ''
-    try {
-      const response = await fetch('/api/account/logout', { method: 'POST', credentials: 'same-origin' })
-      if (!response.ok) {
-        signOutError = 'Could not sign out. Try again.'
-        return
-      }
-    } catch {
-      signOutError = 'Could not sign out. Try again.'
-      return
-    }
-    view = 'login'
-  }
-
-  load()
+  onMount(() => {
+    checkSignedIn()
+    load()
+  })
 </script>
 
-<main>
-  {#if view === 'loading'}
-    <p>Loading...</p>
-  {:else if view === 'login'}
-    <Login onsignedin={load} />
-  {:else if view === 'error'}
-    <p class="error" role="alert">Could not load tasks.</p>
-  {:else}
-    <h1>TaskTracker: {count} tasks</h1>
-  {/if}
-  {#if accountsOn && view !== 'login'}
-    <button onclick={signOut}>Sign out</button>
-    {#if signOutError}
-      <p class="error" role="alert">{signOutError}</p>
+{#if session.needsLogin}
+  <Login {onsignedin} />
+{:else}
+  <TopBar />
+  <main>
+    {#if data.loadError}<p class="error" role="alert">{data.loadError}</p>{/if}
+    {#if view.current === 'board'}
+      <Board />
+    {:else if view.current === 'groups'}
+      <GroupMap />
+    {:else}
+      <Dashboard />
     {/if}
-  {/if}
-</main>
+  </main>
+  <PopoverHost />
+{/if}

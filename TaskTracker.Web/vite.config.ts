@@ -14,5 +14,9 @@ export default defineConfig({
   },
   test: {
     passWithNoTests: true,
+    // Away from UTC, so that dates built from UTC fields instead of local ones fail the tests.
+    env: { TZ: 'Pacific/Auckland' },
+    // Tests read the theme colours from app.css; vitest blanks stylesheets otherwise.
+    css: { include: [/app\.css/] },
   },
 })
