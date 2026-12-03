@@ -22,7 +22,7 @@ import {
   type Cursor,
 } from '../lib/group-map/loader'
 import { CARD, placeTasks, type Overflow, type Placed } from '../lib/group-map/place-tasks'
-import { NO_GROUP, placementFor, withAncestors } from '../lib/group-map/regions'
+import { hasDrawnGroup, NO_GROUP, placementFor, withAncestors } from '../lib/group-map/regions'
 import type { Lod } from '../lib/group-map/viewport'
 import { groupWeights } from '../lib/group-map/weights'
 import { data } from './data.svelte'
@@ -209,11 +209,13 @@ async function computeLayout(tasks: Task[], client: typeof api, wanted: () => bo
   )
   const groups = input.map((g) => ({ ...g, weight: weights.get(g.id)! }))
   // The API does not count tasks without a group, so the sample sizes their area.
-  const ungrouped = { id: NO_GROUP, parentId: null, weight: tasks.filter((t) => t.groupIds.length === 0).length }
+  const drawn = new Set(input.map((g) => g.id))
+  const ungrouped = { id: NO_GROUP, parentId: null, weight: tasks.filter((t) => !hasDrawnGroup(t.groupIds, tree, drawn)).length }
   const rects = layoutGroups([...groups, ungrouped], hintsFromTasks(tasks))
   applyLayout(key, tree, rects)
   // Without groups there is nothing worth keeping, and it may only be that they did not load.
-  if (groups.length > 0) saveLayout(key, rects)
+  // Nor one sized partly by guess: the next visit counts again.
+  if (groups.length > 0 && counts.size === input.length) saveLayout(key, rects)
   return true
 }
 
@@ -327,6 +329,10 @@ const restart = new Set<number>()
 /** Tasks from before the last reset() that no page has brought again yet. */
 const stale = new Set<number>()
 const running = new Set<Promise<void>>()
+/** The filter's query the latest pages were asked with. */
+let loadedFilter = JSON.stringify({})
+/** The filter has changed since: the tasks from before the reset() may not match it. */
+let refiltered = false
 /** What the latest ensureLoaded asked for. */
 let wanted: { visible: number[]; lod: Lod; base: TaskQuery; client: typeof api } | null = null
 /** The task findCard is looking for, and the group whose pages should bring it. */
@@ -378,7 +384,8 @@ function startLoads(): void {
 /** Loading is over: drops what a reload did not bring again, and places what is still waiting. */
 function settle(): void {
   // Nothing is loaded for dots, so nothing could take the place of the tasks from before a reset().
-  const replaced = wanted?.lod !== 'dot'
+  // They stay, unless the filter changed: then they would be shown, and selectable, against it.
+  const replaced = wanted?.lod !== 'dot' || refiltered
   const dropped = replaced && stale.size > 0
   if (dropped) {
     for (const id of stale) map.tasks.delete(id)
@@ -419,7 +426,7 @@ async function loadPage(id: number, cursor: Cursor, query: TaskQuery, client: ty
   }
   cursors.set(id, next)
 
-  for (const task of id === NO_GROUP ? page.items.filter((t) => t.groupIds.length === 0) : page.items) {
+  for (const task of id === NO_GROUP ? page.items.filter((t) => !hasDrawnGroup(t.groupIds, parents, map.rects)) : page.items) {
     map.tasks.set(task.id, task)
     stale.delete(task.id)
     const groups = loadedBy.get(task.id)
@@ -438,6 +445,7 @@ async function loadPage(id: number, cursor: Cursor, query: TaskQuery, client: ty
 export async function ensureLoaded(visible: number[], lod: Lod, client = api): Promise<void> {
   untrack(() => {
     wanted = { visible: [...visible], lod, base: toTaskQuery(filter), client }
+    if (lod !== 'dot') loadedFilter = JSON.stringify(wanted.base)
     startLoads()
     if (running.size === 0) settle()
   })
@@ -702,6 +710,7 @@ export function reset(): void {
     syncStats()
     failedStats.clear()
     for (const id of map.tasks.keys()) stale.add(id)
+    refiltered = JSON.stringify(toTaskQuery(filter)) !== loadedFilter
     map.error = ''
   })
 }

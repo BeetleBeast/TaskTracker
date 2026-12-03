@@ -421,7 +421,8 @@ describe('double click', () => {
   it('selects the loaded tasks of the group and says how many are loaded', () => {
     pointer.ondblclick(at(600, 400))
     expect([...selected]).toEqual([12])
-    expect(pointer.note).toBe(`home: 1 of ${(1204).toLocaleString()} loaded`)
+    // The group's taskCount includes finished tasks, so no total is given until the open count is in.
+    expect(pointer.note).toBe('home: 1 loaded')
     pointer.onpointerdown(at(50, 50))
     expect(pointer.note).toBe('')
   })

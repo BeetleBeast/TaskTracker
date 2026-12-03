@@ -15,6 +15,14 @@ export const HEADER_BAND = MIN_SLOT.h
 export const holdsSlot = (r: Rect): boolean => cellsIn(r, MIN_SLOT) > 0
 
 /**
+ * Whether a task has a group on the map, itself or through a parent. `drawn` holds the ids with a
+ * rectangle. Without one (no groups, or only archived top-level ones) it goes in the no-group area.
+ */
+export function hasDrawnGroup(groupIds: number[], parentOf: Parents, drawn: { has(id: number): boolean }): boolean {
+  return [...withAncestors(groupIds, parentOf)].some((id) => drawn.has(id))
+}
+
+/**
  * Where a task's card goes: inside `pieces`, as part of group `main`. `echoes` are the task's other
  * groups when no one place is inside all of them. No pieces means there is no room for a card.
  */

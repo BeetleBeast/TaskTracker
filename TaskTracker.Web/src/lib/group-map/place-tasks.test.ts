@@ -16,8 +16,34 @@ const task = (id: number, groupIds: number[], minute = id): PlaceTask => ({
 })
 
 const box = (p: Placed): Rect => ({ x: p.x, y: p.y, w: CARD.w, h: CARD.h })
+/** The corner of the card's slot, which is a gap above and left of the card: slots are what these tests count in. */
+const slotCorner = (p: Placed): Placed => ({ ...p, x: p.x - CARD.gap, y: p.y - CARD.gap })
 const byId = (placed: Placed[]) => new Map(placed.map((p) => [p.id, p]))
 const noParents = new Map<number, number | null>()
+
+describe('the margin around cards', () => {
+  it('keeps the first card one gap in from its group, as cards are from each other', () => {
+    const rects = layoutGroups([{ id: 1, parentId: null, weight: 4 }], [])
+    const group = rects.get(1)!
+    const [first, second] = placeTasks([task(1, [1]), task(2, [1])], rects, noParents).placed
+
+    expect([first.x - group.x, first.y - group.y]).toEqual([CARD.gap, CARD.gap])
+    expect(second.x - (first.x + CARD.w)).toBe(CARD.gap)
+  })
+
+  it('keeps every card of a full group that far inside all four edges', () => {
+    const rects = layoutGroups([{ id: 1, parentId: null, weight: 12 }], [])
+    const group = rects.get(1)!
+    const tasks = Array.from({ length: 200 }, (_, i) => task(i + 1, [1]))
+    const { placed } = placeTasks(tasks, rects, noParents)
+    for (const card of placed) {
+      expect(card.x - group.x).toBeGreaterThanOrEqual(CARD.gap)
+      expect(card.y - group.y).toBeGreaterThanOrEqual(CARD.gap)
+      expect(group.x + group.w - (card.x + CARD.w)).toBeGreaterThanOrEqual(CARD.gap)
+      expect(group.y + group.h - (card.y + CARD.h)).toBeGreaterThanOrEqual(CARD.gap)
+    }
+  })
+})
 
 /** A fixed-seed generator (mulberry32), so random tests repeat exactly. */
 function random(seed: number) {
@@ -161,7 +187,7 @@ describe('placeTasks', () => {
     // Slots are filled row by row from the top left.
     const at = byId(placed)
     const slots = [9, 2, 1, 4, 5].map((id) => at.get(id)!)
-    expect(slots.map((p) => [p.x, p.y])).toEqual([
+    expect(slots.map(slotCorner).map((p) => [p.x, p.y])).toEqual([
       [0, 0],
       [SLOT_W, 0],
       [2 * SLOT_W, 0],
@@ -180,7 +206,7 @@ describe('placeTasks', () => {
     const tasks = Array.from({ length: 8 }, (_, i) => task(i + 1, [1]))
     const { placed, overflow } = placeTasks(tasks, rects, noParents)
     expect(overflow).toEqual([])
-    expect(placed.map((p) => [p.x, p.y])).toEqual([
+    expect(placed.map(slotCorner).map((p) => [p.x, p.y])).toEqual([
       [0, 0],
       [SLOT_W, 0],
       [2 * SLOT_W, 0],
@@ -248,7 +274,7 @@ describe('placeTasks', () => {
     const tasks = [task(1, [1, 2, 3]), task(2, [1, 2, 3]), task(3, [1, 2, 3]), task(4, [1, 2]), task(5, [1]), task(6, [3])]
     const result = placeTasks(tasks, rects, noParents)
     expectSound(tasks, rects, noParents, result)
-    expect(result.placed.map((p) => [p.id, p.x, p.echoes])).toEqual([
+    expect(result.placed.map(slotCorner).map((p) => [p.id, p.x, p.echoes])).toEqual([
       [1, 0, [2, 3]],
       [2, SLOT_W, [2, 3]],
       [3, 2 * SLOT_W, [2, 3]],
@@ -263,7 +289,7 @@ describe('placeTasks', () => {
       [2, rect(1000, 0, 2 * SLOT_W, SLOT_H)],
     ])
     const { placed } = placeTasks([task(1, [2, 1])], rects, noParents)
-    expect(placed).toMatchObject([{ id: 1, x: 0, y: 0, main: 1, echoes: [2] }])
+    expect(placed.map(slotCorner)).toMatchObject([{ id: 1, x: 0, y: 0, main: 1, echoes: [2] }])
   })
 
   it('places tasks without groups, or only with unknown groups, in the NO_GROUP rectangle', () => {
@@ -272,7 +298,7 @@ describe('placeTasks', () => {
       [1, rect(0, 0, 2 * SLOT_W, SLOT_H)],
     ])
     const { placed } = placeTasks([task(1, []), task(2, [77])], rects, noParents)
-    expect(placed.map((p) => [p.id, p.x, p.main])).toEqual([
+    expect(placed.map(slotCorner).map((p) => [p.id, p.x, p.main])).toEqual([
       [1, -500, NO_GROUP],
       [2, -500 + SLOT_W, NO_GROUP],
     ])
@@ -304,7 +330,7 @@ describe('placeTasks', () => {
       const at = byId(second.placed)
       for (const p of first.placed) expect(at.get(p.id)).toEqual(p)
       // The older tasks take the next free slots.
-      expect([at.get(1)!.x, at.get(2)!.x]).toEqual([3 * SLOT_W, 0])
+      expect([at.get(1)!, at.get(2)!].map((c) => slotCorner(c).x)).toEqual([3 * SLOT_W, 0])
     })
 
     it('fills the slot of a removed task with a hidden one in the same call', () => {
@@ -319,7 +345,7 @@ describe('placeTasks', () => {
       expect(second.overflow).toEqual([])
       const at = byId(second.placed)
       for (const p of first.placed) if (p.id !== 2) expect(at.get(p.id)).toEqual(p)
-      expect([at.get(7)!.x, at.get(7)!.y]).toEqual([SLOT_W, 0])
+      expect([slotCorner(at.get(7)!).x, slotCorner(at.get(7)!).y]).toEqual([SLOT_W, 0])
     })
 
     it('places a task whose group set changed afresh', () => {
@@ -331,7 +357,7 @@ describe('placeTasks', () => {
       const moved = [task(1, [2])]
       const second = placeTasks(moved, rects, noParents, first.placed)
       expectSound(moved, rects, noParents, second)
-      expect(second.placed).toMatchObject([{ id: 1, x: 1000, y: 0, main: 2 }])
+      expect(second.placed.map(slotCorner)).toMatchObject([{ id: 1, x: 1000, y: 0, main: 2 }])
     })
 
     it('keeps the cards of a full region across calls and counts the rest', () => {

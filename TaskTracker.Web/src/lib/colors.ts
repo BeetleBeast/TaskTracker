@@ -10,7 +10,8 @@ const ACCENT_MARGIN = 30
 /** The hues a fallback colour may take: all but the overdue band and the surroundings of the accent. */
 const FALLBACK_ARCS: [number, number][] = [
   [OVERDUE_HUE[1], ACCENT_HUE - ACCENT_MARGIN],
-  [ACCENT_HUE + ACCENT_MARGIN, OVERDUE_HUE[0] + 360],
+  // Ends a degree short: rounding to 8-bit colour would push the very end into the overdue band.
+  [ACCENT_HUE + ACCENT_MARGIN, OVERDUE_HUE[0] + 359],
 ]
 
 /** Two colours closer than this in OKLab read as the same colour. */

@@ -10,9 +10,13 @@ const idle = () => ({ busy: false, problems: [] as string[] })
 // must not allow a second submit.
 export const submission = $state({ task: idle(), group: idle(), milestone: idle() })
 
+/** Forms whose latest attempt failed after they were closed, so nobody has seen the message. */
+export const unseenFailures = new Set<PopoverKind>()
+
 export function openPopover(kind: PopoverKind, opener: HTMLElement | null): void {
   // Messages about the last attempt do not belong to a newly opened form.
-  if (kind === 'task' || kind === 'group' || kind === 'milestone') submission[kind].problems = []
+  const unseen = unseenFailures.delete(kind)
+  if (!unseen && (kind === 'task' || kind === 'group' || kind === 'milestone')) submission[kind].problems = []
   popover.open = kind
   popover.opener = opener
 }

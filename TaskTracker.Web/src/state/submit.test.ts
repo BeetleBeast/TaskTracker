@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import { createApi } from '../api/client'
 import { data } from './data.svelte'
-import { clearDraft, drafts, popover, submission } from './popover.svelte'
+import { clearDraft, closePopover, drafts, openPopover, popover, submission } from './popover.svelte'
 import { session } from './session.svelte'
 import { submitGroup, submitMilestone, submitTask } from './submit.svelte'
 
@@ -42,6 +42,36 @@ beforeEach(() => {
   data.loadError = ''
   session.accountsOn = false
   session.needsLogin = false
+})
+
+describe('a failure that arrives after the popover was closed', () => {
+  it('is shown once when the form is opened again', async () => {
+    const { client } = stubApi(() => json({ title: 'No' }, 500))
+    popover.open = 'task'
+    drafts.task.title = 'Water plants'
+    const sent = submitTask(client)
+    closePopover()
+    await sent
+
+    openPopover('task', null)
+    expect(submission.task.problems).toEqual(['Could not add the task.'])
+
+    closePopover()
+    openPopover('task', null)
+    expect(submission.task.problems).toEqual([])
+  })
+})
+
+describe('a refused add', () => {
+  it('says why, in the words of the API', async () => {
+    const detail = 'A group called "errands" already exists under the same parent.'
+    const { client } = stubApi(() => json({ title: 'Group name already used', detail }, 409))
+    popover.open = 'group'
+    drafts.group.name = 'errands'
+    await submitGroup(client)
+    expect(submission.group.problems).toEqual([`Could not add the group. ${detail}`])
+    expect(drafts.group.name).toBe('errands')
+  })
 })
 
 describe('submitTask', () => {

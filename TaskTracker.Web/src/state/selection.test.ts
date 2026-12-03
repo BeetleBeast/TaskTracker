@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { clearSelection, select, selected, selectMany, selectOnClick, toggle } from './selection.svelte'
+import { clearSelection, select, selected, selectMany, selectOnClick, toggle, clearOnEscape } from './selection.svelte'
 
 beforeEach(() => clearSelection())
 
@@ -44,6 +44,26 @@ describe('selectOnClick', () => {
     selectOnClick(2, { ...plain, [key]: true })
     expect([...selected]).toEqual([1, 2])
     selectOnClick(2, { ...plain, [key]: true })
+    expect([...selected]).toEqual([1])
+  })
+})
+
+describe('clearOnEscape', () => {
+  const escape = (more: Partial<KeyboardEvent> = {}) => ({ key: 'Escape', defaultPrevented: false, ...more })
+  const idle = { typing: false, popover: false }
+
+  it('clears the selection', () => {
+    selectMany([1, 2])
+    clearOnEscape(escape(), idle)
+    expect(selected.size).toBe(0)
+  })
+
+  it('leaves it when something else used the key, a popover is open or the user types', () => {
+    selectMany([1])
+    clearOnEscape(escape({ defaultPrevented: true }), idle)
+    clearOnEscape(escape(), { ...idle, popover: true })
+    clearOnEscape(escape(), { ...idle, typing: true })
+    clearOnEscape(escape({ key: 'a' }), idle)
     expect([...selected]).toEqual([1])
   })
 })

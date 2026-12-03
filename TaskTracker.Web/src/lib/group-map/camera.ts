@@ -5,8 +5,8 @@ import { fitRects, pan, zoomAt, type Size, type Viewport } from './viewport'
 
 type Point = { x: number; y: number }
 
-/** Screen pixels left free around what the camera fits. */
-export const FIT_PADDING = 48
+/** Screen pixels left free around what the camera fits: room for the names above the top groups, clear of the buttons. */
+export const FIT_PADDING = 72
 /** How long a flight to a rectangle takes. */
 export const FLIGHT_MS = 220
 

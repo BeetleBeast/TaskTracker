@@ -1,22 +1,22 @@
 # Graph Report - TaskTracker  (2026-12-03)
 
 ## Corpus Check
-- 305 files · ~254,989 words
+- 307 files · ~260,200 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 4 file(s) not represented in the graph (top: (none) 2, .http 1, .config 1)
 
 ## Summary
-- 4034 nodes · 15294 edges · 119 communities (81 shown, 38 thin omitted)
-- Extraction: 92% EXTRACTED · 8% INFERRED · 0% AMBIGUOUS · INFERRED: 1272 edges (avg confidence: 0.85)
+- 4068 nodes · 15415 edges · 116 communities (74 shown, 42 thin omitted)
+- Extraction: 92% EXTRACTED · 8% INFERRED · 0% AMBIGUOUS · INFERRED: 1275 edges (avg confidence: 0.85)
 - Token cost: 109,739 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `9381b567`
+- Built from commit: `604f6684`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
 ## Community Hubs (Navigation)
-- TaskSort
+- TasksController.GetAll
 - ActionResult
 - Dashboard.svelte
 - TaskWorkflow
@@ -24,7 +24,7 @@
 - Task Workflow & Groups
 - Milestone Mappings
 - Task Copy Tests
-- Fact
+- NotesApiTests
 - TaskDbContext
 - Dependency Tests
 - Rank & Ordering Tests
@@ -34,7 +34,7 @@
 - Bulk Complete API Tests
 - Task Patch Tests
 - ImportTaskRequest
-- TaskMilestoneWorkflowTests
+- UpdateTaskRequest
 - DTO Namespace Imports
 - FakeMilestoneRepository
 - TaskDtoTests
@@ -55,44 +55,44 @@
 - Group Response & Concurrency Tests
 - colors.ts
 - viewport.ts
-- pointer.svelte.ts
+- pointer.svelte.test.ts
 - LinksRuleTests
 - AccountSignInTests
 - StatusMovesWorkflowTests
 - Test Infrastructure Imports
 - TaskService
 - GroupRequest
-- Auth-On Tests
+- IClassFixture
 - Progress & Assignee Rules
-- HardeningExtensions.UseApiHardening
+- TaskNote
 - Milestone
-- TaskCard.svelte
-- NoteWorkflow.AddAsync
+- card.test.ts
+- FakeNoteRepository
 - HardenedApiFactory
-- Authentication Handlers
+- ApiKeyAuthenticationHandler
 - TimeProvider
 - GroupMap.svelte
 - Task
-- Status Types
+- TaskService.cs
+- TaskMappings.ToResponse
 - CreateDoneApiTests
 - JsonSerializerOptions
 - Import Input Formatter
-- ApiKeyExtensions.AddApiKeyAuth
+- RecurrenceLimitTests
 - map.test.ts
 - TaskPatchRequest
 - NuGet Packages
 - FakeTaskRepository.Seed
 - Web app structure and first screens
-- Rate Limiting & Health
+- TaskWorkflow.ImportAsync
 - Launch Settings
 - LinksApiTests
 - UpdateTaskRequest
-- ApiKeyExtensions.AddApiKeyAuth
+- Theory
 - TaskInput
 - FakeGroupRepository
 - HttpClient
-- ImportNode
-- Error Handling
+- StatusType
 - HistoryModel
 - IReadOnlyCollection
 - compilerOptions
@@ -101,33 +101,29 @@
 - Copilot Instructions
 - License
 - TaskPersistenceTests
-- IEnumerable
 - TaskMappings
-- HardenedApiFactory.ConfigureWebHost
-- microsoft_aspnetcore_mvc
+- ApiFixture
+- LinkDto
 - geometry.ts
-- ControllerBase
+- MilestoneStatus
 - compilerOptions
-- HardenedApiFactory.InitializeAsync
-- WaitingAndReviewApiTests.The_status_filter_finds_Waiting_and_InReview_tasks
+- CompletionResponse.cs
+- TagResponse
 - BatchOrder.Sort
 - HealthExtensions
 - CreateTaskRequest
-- IClassFixture
-- vitest
-- MilestoneWorkflow.DeleteAsync
+- DateTime
+- group-changes.svelte.ts
+- MilestoneWorkflow
 - types.ts
 - schema.d.ts
-- GroupTaskCount
-- WebAppHostingTests.cs
-- NoteResponse
-- ApiFixture
+- NoPathSeparatorAttribute
+- RepeatFrom
+- NoteWorkflow.AddAsync
 - ETags.Version
 - CLAUDE.md
 - Login.svelte
 - MilestoneRequest
-- WaitRequest
-- SetTaskBlockedByRequest
 - TopBar.svelte
 - tsconfig.json
 - README.md
@@ -145,16 +141,16 @@
 10. `CopyApiTests` - 67 edges
 
 ## Surprising Connections (you probably didn't know these)
+- `Task 9: Selecting and adding to groups (rules and state)` --references--> `UnauthorizedError`  [INFERRED]
+  docs/superpowers/plans/2026-11-30-web-group-map.md → TaskTracker.Web/src/api/client.ts
+- `Task 9: Selecting and adding to groups (rules and state)` --references--> `ChangedElsewhereError`  [INFERRED]
+  docs/superpowers/plans/2026-11-30-web-group-map.md → TaskTracker.Web/src/api/client.ts
+- `Task 7: Map state (layout, tasks, stats)` --references--> `createApi()`  [INFERRED]
+  docs/superpowers/plans/2026-11-30-web-group-map.md → TaskTracker.Web/src/api/client.ts
 - `Task 10: Add popovers and Filter popover` --references--> `groupColor()`  [INFERRED]
   docs/superpowers/plans/2026-11-30-web-app-shell-and-views.md → TaskTracker.Web/src/lib/colors.ts
 - `Task 8: Map view (rendering, pan, zoom, key, minimap)` --references--> `groupColor()`  [INFERRED]
   docs/superpowers/plans/2026-11-30-web-group-map.md → TaskTracker.Web/src/lib/colors.ts
-- `Task 8: Map view (rendering, pan, zoom, key, minimap)` --references--> `groupTokens()`  [INFERRED]
-  docs/superpowers/plans/2026-11-30-web-group-map.md → TaskTracker.Web/src/lib/colors.ts
-- `Task 10: Add popovers and Filter popover` --references--> `colorDistance()`  [INFERRED]
-  docs/superpowers/plans/2026-11-30-web-app-shell-and-views.md → TaskTracker.Web/src/lib/colors.ts
-- `Task 7: Map state (layout, tasks, stats)` --references--> `localDate()`  [INFERRED]
-  docs/superpowers/plans/2026-11-30-web-group-map.md → TaskTracker.Web/src/lib/dashboard.ts
 
 ## Import Cycles
 - None detected.
@@ -164,39 +160,31 @@
 - **All-or-nothing multi-task operations** — readme_bulk_complete, readme_import, readme_templates_copy [EXTRACTED 0.95]
 - **Organisation-only changes allowed on Done tasks** — readme_done_task_lock, readme_groups, readme_links, readme_milestones, readme_assignee, readme_dependencies, readme_order_rank, readme_creating_done_task [EXTRACTED 0.95]
 
-## Communities (119 total, 38 thin omitted)
+## Communities (116 total, 42 thin omitted)
 
-### Community 0 - "TaskSort"
-Cohesion: 0.18
-Nodes (8): TaskSort, CreatedAt, DueDate, Priority, Rank, ScheduledDate, Title, UpdatedAt
+### Community 0 - "TasksController.GetAll"
+Cohesion: 0.10
+Nodes (16): SearchScope, Title, TitleAndDescription, SortOrder, Asc, Desc, TaskSort, CreatedAt (+8 more)
 
 ### Community 1 - "ActionResult"
-Cohesion: 0.11
-Nodes (8): ApiControllerBase, GroupsController, MilestonesController, TasksController, Now, BulkTasksResponse, CompletionRequest, Note
+Cohesion: 0.08
+Nodes (14): ApiControllerBase, GroupsController, MilestonesController, NotesController, ServiceResultExtensions, TagsController, TasksController, Now (+6 more)
 
 ### Community 2 - "Dashboard.svelte"
-Cohesion: 0.04
-Nodes (72): Global Constraints, Review Focus, Task 11: Dashboard view, Task 12: Board view, Task 13: Final check and graph, Task 6: Dashboard and Board logic (pure), Task 7: Shared state, Web app shell, popovers, Dashboard and Board: Implementation Plan (+64 more)
+Cohesion: 0.03
+Nodes (101): Global Constraints, Review Focus, Task 11: Dashboard view, Task 12: Board view, Task 13: Final check and graph, Task 1: Branch, folder skeleton, move Login, Task 6: Dashboard and Board logic (pure), Web app shell, popovers, Dashboard and Board: Implementation Plan (+93 more)
 
 ### Community 3 - "TaskWorkflow"
-Cohesion: 0.07
-Nodes (17): ServiceProblem, Detail, Errors, Kind, Title, ServiceResult, ServiceResult, Problem (+9 more)
+Cohesion: 0.08
+Nodes (21): CompletionListResponse, ImportResponse, SetTaskBlockedByRequest, BlockedBy, GroupWorkflow, ServiceProblem, Detail, Errors (+13 more)
 
 ### Community 5 - "Task Workflow & Groups"
 Cohesion: 0.15
 Nodes (3): SetTaskGroupsRequest, GroupIds, TaskWorkflowTests
 
-### Community 7 - "Task Copy Tests"
-Cohesion: 0.10
-Nodes (6): CompletionListResponse, CompletionMappings, CompletionResponse, CopyTaskResponse, ImportResponse, CopyApiTests
-
-### Community 8 - "Fact"
-Cohesion: 0.07
-Nodes (3): AuthOffTests, NotesApiTests, WebAppHostingTests
-
 ### Community 9 - "TaskDbContext"
-Cohesion: 0.11
-Nodes (12): TaskDbContext, Dependencies, Groups, Milestones, TaskGroups, Tasks, TaskDependency, BlockedById (+4 more)
+Cohesion: 0.06
+Nodes (23): TaskDbContext, Completions, Dependencies, Groups, Milestones, TaskGroups, Tasks, AccountTool (+15 more)
 
 ### Community 11 - "Rank & Ordering Tests"
 Cohesion: 0.15
@@ -204,34 +192,34 @@ Nodes (3): TaskListResponse, TaskResponse, RankApiTests
 
 ### Community 12 - "Group"
 Cohesion: 0.10
-Nodes (10): Group, Archived, Color, Description, Id, Links, Name, OwnerId (+2 more)
+Nodes (11): GroupMappings, Group, Archived, Color, Description, Id, Links, Name (+3 more)
 
 ### Community 14 - "ImportNames"
-Cohesion: 0.12
-Nodes (7): GroupName, MilestoneName, ImportNames, NewGroups, NewMilestones, NameMatch, ImportNamesTests
+Cohesion: 0.13
+Nodes (6): GroupName, ImportNames, NewGroups, NewMilestones, NameMatch, ImportNamesTests
 
 ### Community 15 - "Bulk Complete API Tests"
 Cohesion: 0.10
 Nodes (4): CommandCounter, Count, BulkCompleteApiTests, SaveGate
 
 ### Community 17 - "ImportTaskRequest"
-Cohesion: 0.06
-Nodes (38): ImportNoteRequest, Body, CreatedAt, Kind, ImportRequest, CreateMissing, Tasks, ImportTaskRequest (+30 more)
+Cohesion: 0.08
+Nodes (26): ImportTaskRequest, Assignee, BlockedBy, CompletedAt, CreatedAt, Description, DueDate, FollowUpDate (+18 more)
 
-### Community 18 - "TaskMilestoneWorkflowTests"
-Cohesion: 0.36
-Nodes (3): SetTaskMilestoneRequest, MilestoneId, TaskMilestoneWorkflowTests
+### Community 18 - "UpdateTaskRequest"
+Cohesion: 0.15
+Nodes (8): SetTaskMilestoneRequest, MilestoneId, UpdateTaskRequest, Status, WaitRequest, FollowUpDate, WaitingOn, TaskMilestoneWorkflowTests
 
 ### Community 19 - "DTO Namespace Imports"
 Cohesion: 0.08
-Nodes (3): TaskTracker.Api.Dtos, ReachMilestoneRequest, MoveOpenTasksTo
+Nodes (4): TaskTracker.Api.Dtos, TaskTracker.Api.Controllers, ReachMilestoneRequest, MoveOpenTasksTo
 
 ### Community 20 - "FakeMilestoneRepository"
 Cohesion: 0.10
 Nodes (8): IMilestoneRepository, MilestoneRepository, FakeMilestoneRepository, All, GroupIds, Notes, Saves, Tasks
 
 ### Community 21 - "TaskDtoTests"
-Cohesion: 0.10
+Cohesion: 0.11
 Nodes (5): CreateTaskRequest, CompletedAt, CreatedAt, Status, TaskDtoTests
 
 ### Community 22 - "README Concepts"
@@ -243,128 +231,120 @@ Cohesion: 0.07
 Nodes (34): openapi-fetch, openapi-typescript, svelte-check, @sveltejs/vite-plugin-svelte, @tsconfig/svelte, @types/node, typescript, vite (+26 more)
 
 ### Community 26 - "map.svelte.ts"
-Cohesion: 0.03
-Nodes (99): Task 6: Hints and loading rules (pure), Block, cardBlock(), chainsOf(), join(), order(), root(), cleanWeight() (+91 more)
+Cohesion: 0.04
+Nodes (95): Task 8: Map view (rendering, pan, zoom, key, minimap), browserStorage(), coversExactly(), isRect(), loadLayout(), saveLayout(), structureKey(), broken (+87 more)
 
 ### Community 28 - "TaskTracker.Api.Model"
-Cohesion: 0.09
-Nodes (6): TaskTracker.Tests.Fakes, TaskTracker.Api.Http, TaskTracker.Api.Model, TaskTracker.Api.Infrastructure, TaskTracker.Api.Service, TaskTracker.Api.Repositories
-
-### Community 29 - "Task Service Recurrence Tests"
-Cohesion: 0.09
-Nodes (6): RecurrenceLimitTests, FixedClock, LocalTimeZone, TaskServiceTests, FixedClock, LocalTimeZone
+Cohesion: 0.10
+Nodes (7): TaskTracker.Tests.Fakes, TaskTracker.Api.Http, TaskTracker.Api.Model, TaskTracker.Api.Infrastructure, TaskTracker.Api.Service, TaskTracker.Api.Repositories, GroupTaskCounts
 
 ### Community 32 - "TaskItem Entity"
-Cohesion: 0.04
-Nodes (43): Completions, TaskCompletion, CompletedAt, DueDate, Id, Note, ScheduledDate, Skipped (+35 more)
+Cohesion: 0.05
+Nodes (32): TaskItem, Assignee, CompletionCount, Dependencies, Description, DueDate, FollowUpDate, History (+24 more)
 
 ### Community 33 - "Task Copy Request"
-Cohesion: 0.14
-Nodes (9): CopyTaskRequest, AnchorDate, GroupIds, IncludeSubtasks, MilestoneId, ParentId, Title, Ranks (+1 more)
+Cohesion: 0.19
+Nodes (8): CopyTaskRequest, AnchorDate, GroupIds, IncludeSubtasks, MilestoneId, ParentId, Title, CopyWorkflowTests
 
 ### Community 34 - "Move Position DTOs"
-Cohesion: 0.13
+Cohesion: 0.11
 Nodes (13): MovePosition, First, Last, MoveTaskRequest, After, Before, Position, ProblemKind (+5 more)
 
 ### Community 35 - "HashSet"
-Cohesion: 0.11
-Nodes (7): HistoryRequest, CompletedAt, CreatedAt, NoteListResponse, GroupMembership, GroupTree, GroupTaskCounts
+Cohesion: 0.10
+Nodes (9): HistoryRequest, CompletedAt, CreatedAt, GroupLink, GroupMembership, GroupTree, GroupTaskCount, GroupWithCount (+1 more)
 
 ### Community 36 - "Group Response & Concurrency Tests"
 Cohesion: 0.12
 Nodes (4): DbErrors, GroupResponse, ConcurrencyApiTests, ListLogger
 
 ### Community 37 - "colors.ts"
-Cohesion: 0.08
-Nodes (34): Task 4: Colours and marks (pure), Task 9: Shared components, Global Constraints, Web Group map: Implementation Plan, colors, { groups, size = 16 }, names, chromaOf() (+26 more)
+Cohesion: 0.07
+Nodes (43): Task 4: Colours and marks (pure), Task 9: Shared components, Global Constraints, Web Group map: Implementation Plan, Group, colors, { groups, size = 16 }, names (+35 more)
 
 ### Community 38 - "viewport.ts"
-Cohesion: 0.07
-Nodes (45): Task 8: Map view (rendering, pan, zoom, key, minimap), distance(), FIT_PADDING, FLIGHT_MS, flightAt(), focusRect(), gesture(), keyViewport() (+37 more)
+Cohesion: 0.05
+Nodes (56): distance(), FIT_PADDING, FLIGHT_MS, flightAt(), focusRect(), gesture(), keyViewport(), middle() (+48 more)
 
-### Community 39 - "pointer.svelte.ts"
+### Community 39 - "pointer.svelte.test.ts"
 Cohesion: 0.07
-Nodes (28): Task 10: Selecting and dragging in the view, groupParents(), clearSelection(), select(), selected, selectMany(), selectOnClick(), toggle() (+20 more)
+Nodes (28): add(), blocked, groupsById, matches, notOnMap, onsubmit(), tasks, text (+20 more)
 
 ### Community 40 - "LinksRuleTests"
-Cohesion: 0.15
-Nodes (9): LinkDto, Label, ThumbnailUrl, Url, LinkMappings, SetTaskLinksRequest, Links, Link (+1 more)
+Cohesion: 0.23
+Nodes (4): SetTaskLinksRequest, Links, Link, LinksRuleTests
 
 ### Community 43 - "Test Infrastructure Imports"
 Cohesion: 0.12
-Nodes (3): TaskTracker.Tests, TaskTracker.Api.Data, SaveGuard
+Nodes (4): TaskTracker.Tests, TaskTracker.Api.Data, SaveGuard, TestWebRoot
 
 ### Community 44 - "TaskService"
 Cohesion: 0.21
 Nodes (4): RecurrenceOptions, MaxOccurrencesScanned, ScanTimeBudgetMs, TaskService
 
 ### Community 45 - "GroupRequest"
-Cohesion: 0.17
-Nodes (8): GroupMappings, GroupRequest, Archived, Color, Description, Links, Name, ParentId
+Cohesion: 0.14
+Nodes (10): BulkCompleteRequest, Ids, Note, GroupRequest, Archived, Color, Description, Links (+2 more)
 
-### Community 46 - "Auth-On Tests"
-Cohesion: 0.15
-Nodes (3): AuthOnTests, CorsAllowListTests, ETagTests
+### Community 46 - "IClassFixture"
+Cohesion: 0.12
+Nodes (7): AuthOnTests, CorsAllowListTests, CorsDefaultTests, FixedWindowRateLimitTests, RateLimitBeforeAuthTests, RateLimitOffTests, SlidingWindowRateLimitTests
 
 ### Community 47 - "Progress & Assignee Rules"
-Cohesion: 0.17
+Cohesion: 0.14
 Nodes (3): SetTaskAssigneeRequest, Assignee, ProgressAndAssigneeRuleTests
 
-### Community 48 - "HardeningExtensions.UseApiHardening"
-Cohesion: 0.24
-Nodes (3): TaskTracker.Api.Hosting, CorsHardening, WebAppHosting
+### Community 48 - "TaskNote"
+Cohesion: 0.13
+Nodes (8): Notes, NoteMappings, TaskNote, Body, CreatedAt, Id, Kind, TaskId
 
 ### Community 49 - "Milestone"
-Cohesion: 0.08
+Cohesion: 0.09
 Nodes (11): Milestone, Description, GroupId, Id, Kind, Name, OwnerId, ReachedAt (+3 more)
 
-### Community 50 - "TaskCard.svelte"
-Cohesion: 0.08
-Nodes (24): chipTitle, dimmed, due, interactive, onkeydown(), overdue, removable, {
-    task,
-    groups,
-    size = 'compact',
-    selected = false,
-    onselect,
-    onopen,
-    onremovegroup,
-  } (+16 more)
+### Community 50 - "card.test.ts"
+Cohesion: 0.28
+Nodes (7): onkeydown(), cardKeyAction(), isRepeatClick(), both, neither, openOnly, selectOnly
 
-### Community 51 - "NoteWorkflow.AddAsync"
-Cohesion: 0.07
-Nodes (20): NotesController, Notes, NoteRequest, Body, Kind, TaskNote, Body, CreatedAt (+12 more)
+### Community 51 - "FakeNoteRepository"
+Cohesion: 0.16
+Nodes (7): INoteRepository, NotePage, NoteRepository, FakeNoteRepository, All, Saves, TaskIds
 
 ### Community 52 - "HardenedApiFactory"
 Cohesion: 0.08
-Nodes (16): AuthEnvironmentVariableStyleTests, Factory, Factory, AllowedHostsTests, Factory, Factory, HardenedApiFactory, Logs (+8 more)
+Nodes (17): AccountsTests, AuthEnvironmentVariableStyleTests, Factory, Factory, AllowedHostsTests, Factory, Factory, HardenedApiFactory (+9 more)
 
-### Community 53 - "Authentication Handlers"
-Cohesion: 0.11
-Nodes (5): ApiKeyAuthenticationHandler, ApiKeyExtensions, ApiKeyStore, Count, Enabled
+### Community 53 - "ApiKeyAuthenticationHandler"
+Cohesion: 0.05
+Nodes (19): AccountEndpoints, AccountDefaults, ApiKeyAuthenticationHandler, ApiKeyAuthorizationHandler, ApiKeyExtensions, ApiKeyRequirement, ApiKeyStore, Count (+11 more)
 
 ### Community 54 - "TimeProvider"
 Cohesion: 0.09
-Nodes (12): TimeZoneHardening, ZonedTimeProvider, LocalTimeZone, TimestampFrequency, TestClock, LocalTimeZone, Now, FixedClock (+4 more)
+Nodes (13): TimeZoneHardening, ZonedTimeProvider, LocalTimeZone, TimestampFrequency, TestClock, LocalTimeZone, Now, FixedClock (+5 more)
 
 ### Community 55 - "GroupMap.svelte"
 Cohesion: 0.06
-Nodes (40): isTextEntry(), mapShortcut(), selectionBounds(), free, groupsOf(), glide(), places, addSelectionToGroup() (+32 more)
+Nodes (38): onkeydown(), isTextEntry(), mapShortcut(), selectionBounds(), free, glide(), places, addSelectionToGroup() (+30 more)
 
-### Community 58 - "Status Types"
-Cohesion: 0.18
-Nodes (10): StatusType, Backlog, Cancelled, Done, InProgress, InReview, ToDo, Waiting (+2 more)
+### Community 56 - "Task"
+Cohesion: 0.06
+Nodes (4): AuthOffTests, OperabilityApiTests, ProgressAndAssigneeApiTests, WebAppHostingTests
+
+### Community 58 - "TaskMappings.ToResponse"
+Cohesion: 0.17
+Nodes (8): ReminderDto, MinutesBefore, Of, ReminderMappings, Reminder, ReminderAnchor, Due, Scheduled
 
 ### Community 61 - "Import Input Formatter"
 Cohesion: 0.13
 Nodes (4): ImportInputFormatter, Setup, MergePatchInputFormatter, Setup
 
-### Community 62 - "ApiKeyExtensions.AddApiKeyAuth"
-Cohesion: 0.15
-Nodes (4): AccountEndpoints, AccountDefaults, ApiKeyAuthorizationHandler, ApiKeyRequirement
+### Community 62 - "RecurrenceLimitTests"
+Cohesion: 0.22
+Nodes (3): RecurrenceLimitTests, FixedClock, LocalTimeZone
 
 ### Community 63 - "map.test.ts"
-Cohesion: 0.13
-Nodes (19): gate(), group(), groupOf(), instantApi(), isSample(), json(), laidOut(), loaded() (+11 more)
+Cohesion: 0.14
+Nodes (21): gate(), group(), groupOf(), instantApi(), isCount(), isSample(), json(), laidOut() (+13 more)
 
 ### Community 64 - "TaskPatchRequest"
 Cohesion: 0.08
@@ -378,145 +358,125 @@ Nodes (17): coverlet.collector (6.0.2), Ical.Net (5.2.4), Microsoft.AspNetCore.I
 Cohesion: 0.11
 Nodes (17): Anti-goals, API changes that may come later (not in this round, ask the owner first), Approaches, Decided by the owner, Folder structure, Folders, routing and state (my calls, not discussed with the owner), Goals, Group map behaviour (+9 more)
 
-### Community 68 - "Rate Limiting & Health"
-Cohesion: 0.29
-Nodes (7): RateLimitOptions, Enabled, Mode, PermitLimit, QueueLimit, SegmentsPerWindow, WindowSeconds
+### Community 68 - "TaskWorkflow.ImportAsync"
+Cohesion: 0.21
+Nodes (8): ImportNoteRequest, Body, CreatedAt, Kind, ImportRequest, CreateMissing, Tasks, ImportWorkflowTests
 
 ### Community 69 - "Launch Settings"
 Cohesion: 0.13
 Nodes (15): ASPNETCORE_ENVIRONMENT, applicationUrl, commandName, dotnetRunMessages, environmentVariables, launchBrowser, applicationUrl, commandName (+7 more)
 
-### Community 71 - "UpdateTaskRequest"
-Cohesion: 0.19
-Nodes (4): TaskPatchMappings, UpdateTaskRequest, Status, TaskPatchDtoTests
-
-### Community 72 - "ApiKeyExtensions.AddApiKeyAuth"
-Cohesion: 0.20
-Nodes (3): AccountsExtensions, ConfigList, HardeningExtensions
-
 ### Community 73 - "TaskInput"
-Cohesion: 0.08
-Nodes (25): BulkCompleteRequest, Ids, Note, TaskInput, Assignee, BlockedBy, Description, DueDate (+17 more)
+Cohesion: 0.09
+Nodes (22): TaskInput, Assignee, BlockedBy, Description, DueDate, FollowUpDate, GroupIds, LinkedTaskId (+14 more)
 
 ### Community 74 - "FakeGroupRepository"
-Cohesion: 0.10
-Nodes (8): GroupLink, GroupRepository, IGroupRepository, FakeGroupRepository, All, MilestoneCounts, Saves, TaskCounts
+Cohesion: 0.08
+Nodes (10): ICurrentUser, Id, GroupRepository, GroupParentLink, IGroupRepository, FakeGroupRepository, All, MilestoneCounts (+2 more)
 
-### Community 76 - "ImportNode"
-Cohesion: 0.12
-Nodes (14): ImportNode, Blockers, Children, GroupIds, Index, Key, MilestoneId, Parent (+6 more)
+### Community 76 - "StatusType"
+Cohesion: 0.06
+Nodes (27): StatusType, Backlog, Cancelled, Done, InProgress, InReview, ToDo, Waiting (+19 more)
 
 ### Community 78 - "HistoryModel"
-Cohesion: 0.29
+Cohesion: 0.25
 Nodes (4): HistoryModel, CompletedAt, CreatedAt, UpdatedAt
 
 ### Community 79 - "IReadOnlyCollection"
-Cohesion: 0.03
-Nodes (33): SearchScope, Title, TitleAndDescription, SortOrder, Asc, Desc, GroupMilestones, CompletionPage (+25 more)
+Cohesion: 0.04
+Nodes (26): GroupMilestones, CompletionPage, ITaskRepository, MilestoneName, ParentLink, TagCount, TaskDependencyView, Blocked (+18 more)
 
 ### Community 80 - "compilerOptions"
 Cohesion: 0.12
 Nodes (16): compilerOptions, allowImportingTsExtensions, erasableSyntaxOnly, lib, module, moduleDetection, noEmit, noFallthroughCasesInSwitch (+8 more)
 
 ### Community 81 - "ApiKeyAuthentication.cs"
-Cohesion: 0.07
-Nodes (9): TaskTracker.Api.Hardening, ApiKeyDefaults, RateLimitHardening, HttpCurrentUser, Id, ICurrentUser, Id, NoCurrentUser (+1 more)
+Cohesion: 0.06
+Nodes (11): TaskTracker.Api.Hardening, TaskTracker.Api.Formatters, TaskTracker.Api.Hosting, AccountsExtensions, ApiKeyDefaults, ConfigList, WebAppHosting, HttpCurrentUser (+3 more)
 
-### Community 82 - "ReminderRuleTests"
-Cohesion: 0.22
-Nodes (5): Reminder, ReminderAnchor, Due, Scheduled, ReminderRuleTests
+### Community 88 - "ApiFixture"
+Cohesion: 0.13
+Nodes (7): Program, ApiFixture, Clock, Commands, SaveGate, ListLoggerProvider, WebRootFilter
 
-### Community 86 - "IEnumerable"
-Cohesion: 0.16
-Nodes (5): NoPathSeparatorAttribute, ReminderDto, MinutesBefore, Of, ReminderMappings
+### Community 89 - "LinkDto"
+Cohesion: 0.29
+Nodes (5): LinkDto, Label, ThumbnailUrl, Url, LinkMappings
 
 ### Community 90 - "geometry.ts"
 Cohesion: 0.03
-Nodes (112): Review Focus, Task 12: Final check and notes, Task 1: Geometry, Task 2: Regions (where a card may go), Task 3: Group layout, Task 4: Placing cards, Task 5: Viewport maths, DRAG_THRESHOLD (+104 more)
+Nodes (134): Task 1: Geometry, Task 2: Regions (where a card may go), Task 4: Placing cards, DRAG_THRESHOLD, dragNote(), DropPreview, dropText(), echoNotes() (+126 more)
 
-### Community 91 - "ControllerBase"
+### Community 91 - "MilestoneStatus"
 Cohesion: 0.32
-Nodes (3): ServiceResultExtensions, TagsController, BoomController
+Nodes (4): MilestoneStatus, Active, Planned, Reached
 
 ### Community 92 - "compilerOptions"
 Cohesion: 0.14
 Nodes (13): @tsconfig/svelte/tsconfig.json, compilerOptions, allowArbitraryExtensions, allowJs, checkJs, module, moduleDetection, noEmit (+5 more)
 
-### Community 93 - "HardenedApiFactory.InitializeAsync"
-Cohesion: 0.22
-Nodes (3): AccountTool, AppUser, AccountsTests
-
 ### Community 97 - "CreateTaskRequest"
 Cohesion: 0.17
 Nodes (10): CopyNode, Index, Parent, Path, Place, Request, ShiftFailed, Source (+2 more)
 
-### Community 98 - "IClassFixture"
-Cohesion: 0.19
-Nodes (6): CorsDefaultTests, FixedWindowRateLimitTests, RateLimitBeforeAuthTests, RateLimitOffTests, SlidingWindowRateLimitTests, RecurrenceLimitApiTests
+### Community 98 - "DateTime"
+Cohesion: 0.16
+Nodes (4): LastOccurrenceException, Step, RecurrenceLimitApiTests, Factory
 
-### Community 99 - "vitest"
-Cohesion: 0.04
-Nodes (93): Task 2: API layer, Task 11: Removing, keyboard, search, cached layout, Task 7: Map state (layout, tasks, stats), Task 9: Selecting and adding to groups (rules and state), Constraints, vitest, ChangedElsewhereError, createApi() (+85 more)
+### Community 99 - "group-changes.svelte.ts"
+Cohesion: 0.07
+Nodes (56): Review Focus, Task 10: Selecting and dragging in the view, Task 11: Removing, keyboard, search, cached layout, Task 12: Final check and notes, Task 3: Group layout, Task 5: Viewport maths, Task 9: Selecting and adding to groups (rules and state), setTaskGroups() (+48 more)
 
 ### Community 101 - "types.ts"
 Cohesion: 0.05
-Nodes (81): Task 10: Add popovers and Filter popover, Task 5: Form drafts and validation (pure), Task 8: App shell, api, createGroup(), listGroups(), createMilestone(), listMilestones() (+73 more)
+Nodes (87): Task 10: Add popovers and Filter popover, Task 2: API layer, Task 5: Form drafts and validation (pure), Task 7: Shared state, Task 8: App shell, Constraints, vitest, api (+79 more)
 
 ### Community 102 - "schema.d.ts"
-Cohesion: 0.25
-Nodes (7): RFC-7396, Task 1: Branch, folder skeleton, move Login, components, $defs, operations, paths, webhooks
+Cohesion: 0.33
+Nodes (5): RFC-7396, $defs, operations, paths, webhooks
 
-### Community 103 - "GroupTaskCount"
-Cohesion: 0.18
-Nodes (4): GroupTaskCount, GroupParentLink, GroupWithCount, Milestones
+### Community 104 - "RepeatFrom"
+Cohesion: 0.67
+Nodes (3): RepeatFrom, Completion, Schedule
 
-### Community 105 - "NoteResponse"
-Cohesion: 0.22
-Nodes (6): NoteMappings, NoteResponse, NoteKind, Decision, Feedback, Log
-
-### Community 106 - "ApiFixture"
-Cohesion: 0.25
-Nodes (5): Program, ApiFixture, Clock, Commands, SaveGate
+### Community 105 - "NoteWorkflow.AddAsync"
+Cohesion: 0.20
+Nodes (9): NoteRequest, Body, Kind, NoteKind, Decision, Feedback, Log, NoteWorkflow (+1 more)
 
 ### Community 109 - "Login.svelte"
 Cohesion: 0.29
 Nodes (6): busy, email, error, { onsignedin }, password, submit()
 
 ### Community 110 - "MilestoneRequest"
-Cohesion: 0.11
-Nodes (12): MilestoneMappings, MilestoneRequest, Description, GroupId, Kind, Name, Status, TargetDate (+4 more)
-
-### Community 111 - "WaitRequest"
-Cohesion: 0.40
-Nodes (3): WaitRequest, FollowUpDate, WaitingOn
+Cohesion: 0.18
+Nodes (8): MilestoneMappings, MilestoneRequest, Description, GroupId, Kind, Name, Status, TargetDate
 
 ### Community 114 - "TopBar.svelte"
-Cohesion: 0.08
-Nodes (23): Task 3: View and filter logic (pure), svelte, groups, task, parseView(), View, viewHash(), VIEWS (+15 more)
+Cohesion: 0.05
+Nodes (36): Task 3: View and filter logic (pure), svelte, groups, task, parseView(), View, viewHash(), VIEWS (+28 more)
 
 ### Community 118 - "README.md"
 Cohesion: 0.50
 Nodes (3): Folder guide, TaskTracker.Web, The Group map
 
 ## Knowledge Gaps
-- **330 isolated node(s):** `Title`, `TitleAndDescription`, `Asc`, `Desc`, `CreatedAt` (+325 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 906 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **38 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **330 isolated node(s):** `CreatedAt`, `DueDate`, `Priority`, `Rank`, `ScheduledDate` (+325 more)
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 914 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **42 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `StatusType` connect `Status Types` to `ActionResult`, `TaskWorkflow`, `Task Workflow & Groups`, `Milestone Mappings`, `Rank & Ordering Tests`, `WaitingAndReviewApiTests`, `Bulk Complete API Tests`, `ImportTaskRequest`, `DTO Namespace Imports`, `TaskDtoTests`, `Task Service Recurrence Tests`, `TaskItem Entity`, `Task Copy Request`, `Move Position DTOs`, `HashSet`, `StatusMovesWorkflowTests`, `CreateDoneApiTests`, `TaskPatchRequest`, `UpdateTaskRequest`, `IReadOnlyCollection`, `IEnumerable`, `vitest`, `TheoryData`?**
-  _High betweenness centrality (0.257) - this node is a cross-community bridge._
+- **Why does `StatusType` connect `StatusType` to `TasksController.GetAll`, `ActionResult`, `TaskWorkflow`, `Task Workflow & Groups`, `Milestone Mappings`, `Rank & Ordering Tests`, `WaitingAndReviewApiTests`, `Bulk Complete API Tests`, `ImportTaskRequest`, `UpdateTaskRequest`, `DTO Namespace Imports`, `TaskDtoTests`, `Task Service Recurrence Tests`, `TaskItem Entity`, `Task Copy Request`, `Move Position DTOs`, `HashSet`, `StatusMovesWorkflowTests`, `CreateDoneApiTests`, `TaskPatchRequest`, `Theory`, `IReadOnlyCollection`, `IEnumerable`, `types.ts`, `TheoryData`?**
+  _High betweenness centrality (0.256) - this node is a cross-community bridge._
 - **Are the 33 inferred relationships involving `TaskItem` (e.g. with `LinksRuleTests.Patch_replaces_clears_or_keeps_links()` and `LinksRuleTests.Update_with_no_links_clears_them_and_the_response_returns_them()`) actually correct?**
   _`TaskItem` has 33 INFERRED edges - model-reasoned connections that need verification._
-- **What connects `Title`, `TitleAndDescription`, `Asc` to the rest of the system?**
+- **What connects `CreatedAt`, `DueDate`, `Priority` to the rest of the system?**
   _330 weakly-connected nodes found - possible documentation gaps or missing edges._
-- **Should `ActionResult` be split into smaller, more focused modules?**
-  _Cohesion score 0.10843373493975904 - nodes in this community are weakly interconnected._
-- **Why does `Task 2: API layer` connect `vitest` to `Dashboard.svelte`, `Status Types`?**
+- **Should `TasksController.GetAll` be split into smaller, more focused modules?**
+  _Cohesion score 0.0967741935483871 - nodes in this community are weakly interconnected._
+- **Why does `Task 2: API layer` connect `types.ts` to `Dashboard.svelte`, `StatusType`?**
   _High betweenness centrality (0.253) - this node is a cross-community bridge._
-- **Should `Dashboard.svelte` be split into smaller, more focused modules?**
-  _Cohesion score 0.04163554891710231 - nodes in this community are weakly interconnected._
+- **Should `ActionResult` be split into smaller, more focused modules?**
+  _Cohesion score 0.08483676975945018 - nodes in this community are weakly interconnected._
 - **Why does `Task 5: Form drafts and validation (pure)` connect `types.ts` to `Dashboard.svelte`, `GroupRequest`, `MilestoneRequest`?**
-  _High betweenness centrality (0.142) - this node is a cross-community bridge._
+  _High betweenness centrality (0.154) - this node is a cross-community bridge._

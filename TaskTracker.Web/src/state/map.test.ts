@@ -395,6 +395,52 @@ describe('archived subgroups', () => {
   })
 })
 
+describe('archived top-level groups', () => {
+  const gone = { ...group(2), archived: true } as Group
+  const byGroup = { 1: [task(1, [1])], 2: [task(2, [2])] }
+
+  it('leave their tasks in the no-group area instead of off the map', async () => {
+    data.archivedGroups = [gone]
+    await laidOut([group(1)], byGroup)
+    await state.ensureLoaded([1, NO_GROUP], 'full', stubApi(serving(byGroup)).client)
+
+    expect(placedIds()).toEqual([1, 2])
+    expect(state.map.placed.find((p) => p.id === 2)!.main).toBe(NO_GROUP)
+  })
+})
+
+describe('reset after a filter change', () => {
+  it('drops the dots of the old filter, which nothing would otherwise replace', async () => {
+    const byGroup = { 1: [task(1, [1])] }
+    await laidOut([group(1)], byGroup)
+    const { client } = stubApi(serving(byGroup))
+    await state.ensureLoaded([1], 'full', client)
+
+    filter.statuses = ['ToDo']
+    state.reset()
+    await state.ensureLoaded([1], 'dot', client)
+
+    expect(state.map.tasks.size).toBe(0)
+    expect(state.map.placed).toEqual([])
+  })
+})
+
+describe('a layout from partial counts', () => {
+  it('is used but not saved for the next visit', async () => {
+    data.groups = [group(1), group(2)]
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const stub = stubApi((q) => {
+      if (isCount(q)) return q.get('groupId') === '2' ? json({ title: 'No' }, 500) : json({ items: [], total: 3 })
+      return serving({ 1: [task(1, [1])] })(q)
+    })
+
+    await state.initMap(stub.client)
+
+    expect(state.map.rects.size).toBeGreaterThan(0)
+    expect(stored.size).toBe(0)
+  })
+})
+
 describe('ensureLoaded', () => {
   it('loads each visible group once and places the tasks', async () => {
     const byGroup = { 1: [task(1, [1]), task(3, [1, 2])], 2: [task(2, [2]), task(3, [1, 2])], 3: [task(4, [3])] }

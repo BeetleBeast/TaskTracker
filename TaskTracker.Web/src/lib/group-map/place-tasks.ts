@@ -17,7 +17,10 @@ import { placementFor, type Placement } from './regions'
  * is counted in the Overflow of its main group, which takes no space on the map.
  */
 
-/** A full card in world units, and the gap kept after it to the right and below. */
+/**
+ * A full card in world units, and the gap around it: a slot holds the gap, then the card, so that
+ * cards are a gap apart from each other and from the left and top edges of where they are.
+ */
 export const CARD = { w: 160, h: 44, gap: 8 }
 
 export type PlaceTask = { id: number; groupIds: number[]; createdAt: string }
@@ -117,7 +120,7 @@ export function placeTasks(
   const put = (task: PlaceTask, region: Region, slot: Rect) => {
     taken.add(slot)
     const { main, echoes } = region.placement
-    placed.push({ id: task.id, x: slot.x, y: slot.y, main, echoes: [...echoes], region: region.key })
+    placed.push({ id: task.id, x: slot.x + CARD.gap, y: slot.y + CARD.gap, main, echoes: [...echoes], region: region.key })
   }
 
   // First the cards already on the map, where they still apply.
@@ -127,8 +130,8 @@ export function placeTasks(
     const task = byId.get(p.id)
     if (!task || kept.has(p.id)) continue
     const region = regionOf(task)
-    const slot = { x: p.x, y: p.y, ...SLOT }
-    if (region.key !== p.region || !region.slotKeys.has(`${p.x},${p.y}`) || taken.has(slot)) continue
+    const slot = { x: p.x - CARD.gap, y: p.y - CARD.gap, ...SLOT }
+    if (region.key !== p.region || !region.slotKeys.has(`${slot.x},${slot.y}`) || taken.has(slot)) continue
     kept.add(p.id)
     put(task, region, slot)
   }

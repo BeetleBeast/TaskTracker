@@ -3,7 +3,7 @@ import { gesture } from '../../lib/group-map/camera'
 import { edgeVelocity, loadedText, movedPast, rectBetween } from '../../lib/group-map/drag'
 import { contains, type Rect } from '../../lib/group-map/geometry'
 import { cardsInRect, groupsAt } from '../../lib/group-map/hit'
-import { NO_GROUP, withAncestors } from '../../lib/group-map/regions'
+import { hasDrawnGroup, NO_GROUP, withAncestors } from '../../lib/group-map/regions'
 import { pan, screenToWorld, worldToScreen } from '../../lib/group-map/viewport'
 import { data } from '../../state/data.svelte'
 import { addToGroups } from '../../state/group-changes.svelte'
@@ -128,7 +128,8 @@ export class MapPointer {
     }
     if (!slot) this.#capture(event.pointerId)
     this.#panners.set(event.pointerId, { ...point, start: point })
-    this.#tap = this.#panners.size === 1 && !slot && !modified(event)
+    const onCard = slot !== null || (event.target as Element).closest('.task-dot') !== null
+    this.#tap = this.#panners.size === 1 && !onCard && !modified(event)
     this.panning = true
   }
 
@@ -222,11 +223,11 @@ export class MapPointer {
     if (id !== NO_GROUP && !group) return
 
     const ids = [...map.tasks.values()]
-      .filter((t) => (group ? withAncestors(t.groupIds, parents).has(group.id) : t.groupIds.length === 0))
+      .filter((t) => (group ? withAncestors(t.groupIds, parents).has(group.id) : !hasDrawnGroup(t.groupIds, parents, map.rects)))
       .map((t) => t.id)
     selectMany(ids)
     this.note = group
-      ? loadedText(group.name, ids.length, map.stats.get(group.id)?.open ?? group.taskCount)
+      ? loadedText(group.name, ids.length, map.stats.get(group.id)?.open)
       : loadedText('No group', ids.length)
   }
 

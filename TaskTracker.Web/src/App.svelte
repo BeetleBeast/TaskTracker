@@ -1,9 +1,12 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import Login from './account/Login.svelte'
+  import { isTextEntry } from './lib/group-map/drag'
   import PopoverHost from './shell/PopoverHost.svelte'
   import TopBar from './shell/TopBar.svelte'
   import { bump, data, loadReference } from './state/data.svelte'
+  import { popover } from './state/popover.svelte'
+  import { clearOnEscape } from './state/selection.svelte'
   import { checkSignedIn, session, signedIn } from './state/session.svelte'
   import { view } from './state/view.svelte'
   import Board from './views/board/Board.svelte'
@@ -21,11 +24,18 @@
     bump()
   }
 
+  function onkeydown(event: KeyboardEvent) {
+    const typing = event.target instanceof Element && isTextEntry(event.target)
+    clearOnEscape(event, { typing, popover: popover.open !== null })
+  }
+
   onMount(() => {
     checkSignedIn()
     load()
   })
 </script>
+
+<svelte:window {onkeydown} />
 
 {#if session.needsLogin}
   <Login {onsignedin} />

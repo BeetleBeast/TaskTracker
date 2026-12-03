@@ -209,6 +209,17 @@ describe('undoChange', () => {
     expect(data.revision).toBe(revision + 1)
   })
 
+  it('says that it is undoing while the requests run', async () => {
+    const { client } = server()
+    map.tasks.set(1, task(1, [1]))
+    await addToGroups([map.tasks.get(1)!], [2], client)
+
+    const undoing = undoChange(client)
+
+    expect(changes).toMatchObject({ message: 'Undoing 1…', undoable: false })
+    await undoing
+  })
+
   it('does nothing when there is nothing to undo', async () => {
     const { client, puts } = server()
     changes.message = 'kept'

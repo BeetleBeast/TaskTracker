@@ -10,18 +10,25 @@ export class UnauthorizedError extends Error {
 
 /** The task changed elsewhere: 412 (stale version) or 409 (lost race). */
 export class ChangedElsewhereError extends Error {
-  constructor() {
+  /** What the API said was wrong, if it did: a 409 can also be a name already in use. */
+  detail: string | undefined
+
+  constructor(detail?: string) {
     super('Changed elsewhere')
     this.name = 'ChangedElsewhereError'
+    this.detail = detail
   }
 }
 
 export const ifMatch = (version: string) => ({ 'If-Match': `"${version}"` })
 
 const throwOnAuthAndConflict: Middleware = {
-  onResponse({ response }) {
+  async onResponse({ response }) {
     if (response.status === 401) throw new UnauthorizedError()
-    if (response.status === 409 || response.status === 412) throw new ChangedElsewhereError()
+    if (response.status !== 409 && response.status !== 412) return
+    const problem: unknown = await response.clone().json().catch(() => null)
+    const detail = (problem as { detail?: unknown } | null)?.detail
+    throw new ChangedElsewhereError(typeof detail === 'string' ? detail : undefined)
   },
 }
 

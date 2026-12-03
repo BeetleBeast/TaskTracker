@@ -23,6 +23,18 @@ export function selectMany(ids: number[]): void {
   for (const id of ids) selected.add(id)
 }
 
+/**
+ * Escape clears the selection, unless something else has used the key (`handled`), a popover is open,
+ * or the user is typing.
+ */
+export function clearOnEscape(
+  event: Pick<KeyboardEvent, 'key' | 'defaultPrevented'>,
+  where: { typing: boolean; popover: boolean },
+): void {
+  if (event.key !== 'Escape' || event.defaultPrevented || where.typing || where.popover) return
+  selected.clear()
+}
+
 export function clearSelection(): void {
   selected.clear()
 }

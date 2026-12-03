@@ -66,7 +66,7 @@ describe('fallbackColor', () => {
   })
 
   it('never lands in the overdue band', () => {
-    for (let id = 0; id <= 200; id++) {
+    for (let id = 0; id <= 20000; id++) {
       const color = fallbackColor(id)
       expect(color).toMatch(/^#[0-9a-f]{6}$/)
       expect(inOverdueBand(hueOf(color)), `id ${id} -> ${color}`).toBe(false)

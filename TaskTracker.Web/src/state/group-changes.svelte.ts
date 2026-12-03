@@ -118,7 +118,8 @@ export async function removeFromGroup(task: Task, groupId: number, client = api)
 export async function undoChange(client = api): Promise<void> {
   if (changes.busy || undo.entries.length === 0) return
   changes.busy = true
-  changes.message = ''
+  changes.message = `Undoing ${undo.entries[undo.entries.length - 1].changes.length}…`
+  changes.undoable = false
   const changed = undoChanges()
   try {
     const result = await undoLast(client)
@@ -126,6 +127,7 @@ export async function undoChange(client = api): Promise<void> {
     changes.undoable = false
     refresh(result, changed)
   } catch (e) {
+    changes.message = ''
     if (e instanceof DropInterruptedError) refresh(e.result)
     if (!handleApiError(e)) throw e
   } finally {

@@ -146,7 +146,7 @@
 
   function onundokey(event: KeyboardEvent) {
     // A field has an undo of its own.
-    if (isTextEntry(event.target) || (undo.entries.length === 0 && !changes.busy)) return
+    if (isTextEntry(event.target) || popover.open !== null || (undo.entries.length === 0 && !changes.busy)) return
     event.preventDefault()
     // Nor while dragging; and a key held down undoes one change only.
     if (!event.repeat && !pointer.carried) void undoChange()
@@ -180,6 +180,11 @@
     untrack(() => seek.follow())
   })
 
+  // So is opening a popover: the card found must not take the focus from it.
+  $effect(() => {
+    if (popover.open !== null) untrack(() => seek.stop())
+  })
+
   // Keys, buttons and the card menu.
 
   function addSelectionToGroup(opener: HTMLElement | null) {
@@ -207,7 +212,7 @@
     }
     const target = event.target as Node
     const shortcut = mapShortcut(event, {
-      typing: isTextEntry(target),
+      typing: isTextEntry(target) || (target instanceof Element && target.closest('.search') !== null),
       overlay: popover.open !== null || menu !== null,
       onMap: target === document.body || (surface?.contains(target) ?? false),
     })
@@ -249,9 +254,12 @@
     untrack(() => (menu = null))
   })
 
-  // A menu whose task has gone shows nothing, and would still keep the shortcuts off.
+  // A menu whose task has gone, or has no group of its own left, offers nothing, and would still keep
+  // the shortcuts off.
   $effect(() => {
-    if (menu && !map.tasks.has(menu.taskId)) menu = null
+    if (!menu) return
+    const task = map.tasks.get(menu.taskId)
+    if (!task || groupsOf(task, data.groups).length === 0) menu = null
   })
 
   function oncontextmenu(event: MouseEvent & { currentTarget: HTMLElement }) {
