@@ -1,0 +1,21 @@
+/**
+ * Whether a click is the second or a later one of a double click. A button whose first click takes it
+ * away must ignore those, as they land on whatever has moved into its place.
+ */
+export const isRepeatClick = (event: Pick<MouseEvent, 'detail'>): boolean => event.detail > 1
+
+/**
+ * What a key does on a focused task card. Enter opens it, or selects it where there is nothing to open;
+ * Space selects it. 'repeat' is a held key: still the card's, so that the page does not scroll, but it
+ * does nothing more. Null for a key the card leaves alone.
+ */
+export function cardKeyAction(
+  key: string,
+  repeat: boolean,
+  can: { open: boolean; select: boolean },
+): 'open' | 'select' | 'repeat' | null {
+  const open = key === 'Enter' && can.open
+  const select = !open && (key === 'Enter' || key === ' ') && can.select
+  if (!open && !select) return null
+  return repeat ? 'repeat' : open ? 'open' : 'select'
+}

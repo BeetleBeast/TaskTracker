@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Group, Task } from '../api/types'
+  import { cardKeyAction, isRepeatClick } from '../lib/card'
   import { isOverdue } from '../lib/due'
   import { isInGroup } from '../lib/groups'
   import { STATUS_LABELS } from '../lib/status'
@@ -14,18 +15,41 @@
     size = 'compact',
     selected = false,
     onselect,
+    onopen,
+    onremovegroup,
   }: {
     task: Task
     /** The task's groups, resolved from `task.groupIds` by the caller. */
     groups: Group[]
     size?: 'chip' | 'compact' | 'full'
     selected?: boolean
-    onselect?: (e: MouseEvent) => void
+    /** A click, or Space on the focused card; Enter too without `onopen`. */
+    onselect?: (e: MouseEvent | KeyboardEvent) => void
+    /** Enter on the focused card. */
+    onopen?: () => void
+    /** Where the marks show (size 'full'), puts a button beside each to take the task out of that group. */
+    onremovegroup?: (groupId: number) => void
   } = $props()
+
+  const interactive = $derived(onselect !== undefined || onopen !== undefined)
+  const removable = $derived(onremovegroup !== undefined && size === 'full' && groups.length > 0)
+
+  // Not a button element: it could not hold what the card may need to.
+  function onkeydown(event: KeyboardEvent) {
+    if (event.target !== event.currentTarget) return
+    const can = { open: onopen !== undefined, select: onselect !== undefined }
+    const action = cardKeyAction(event.key, event.repeat, can)
+    if (!action) return
+    // Space would scroll the page.
+    event.preventDefault()
+    if (action === 'open') onopen!()
+    else if (action === 'select') onselect!(event)
+  }
 
   const overdue = $derived(isOverdue(task, new Date()))
   const dimmed = $derived(
-    ui.highlightGroupId !== null && !isInGroup(task.groupIds, ui.highlightGroupId, data.groups),
+    ui.highlightGroupId !== null &&
+      !isInGroup(task.groupIds, ui.highlightGroupId, [...data.groups, ...data.archivedGroups]),
   )
   const due = $derived(task.dueDate === null ? null : new Date(task.dueDate))
   const chipTitle = $derived(size === 'chip' ? `${task.title} (${STATUS_LABELS[task.status]})` : undefined)
@@ -70,26 +94,54 @@
             <span class="sr-only">Priority {task.priority}</span>
           </span>
         {/if}
-        <span class="end"><GroupMark {groups} /></span>
+        {#if !removable}
+          <span class="end"><GroupMark {groups} /></span>
+        {/if}
       {/if}
     </span>
   {/if}
 {/snippet}
 
-{#if onselect}
-  <button
-    type="button"
+{#snippet card()}
+  <!-- It takes focus only when it has the button role, which the compiler cannot see. -->
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+  <div
     class={['card', size, { selected, dimmed }]}
-    aria-pressed={selected}
+    role={interactive ? 'button' : undefined}
+    tabindex={interactive ? 0 : undefined}
+    aria-pressed={onselect ? selected : undefined}
     title={chipTitle}
     onclick={onselect}
+    onkeydown={interactive ? onkeydown : undefined}
   >
     {@render content()}
-  </button>
-{:else}
-  <div class={['card', size, { selected, dimmed }]} title={chipTitle}>
-    {@render content()}
   </div>
+{/snippet}
+
+{#if removable}
+  <!-- The buttons lie over the card but outside it: a button cannot hold other buttons. -->
+  <div class="frame">
+    {@render card()}
+    <span class={['removals', { dimmed }]}>
+      {#each groups.slice(0, 3) as group (group.id)}
+        <span class="removal">
+          <GroupMark groups={[group]} />
+          <button
+            type="button"
+            class="remove"
+            aria-label="Remove from {group.name}"
+            title="Remove from {group.name}"
+            onclick={(event) => !isRepeatClick(event) && onremovegroup!(group.id)}>×</button
+          >
+        </span>
+      {/each}
+      {#if groups.length > 3}
+        <span>+{groups.length - 3}</span>
+      {/if}
+    </span>
+  </div>
+{:else}
+  {@render card()}
 {/if}
 
 <style>
@@ -100,7 +152,6 @@
     display: flex;
     flex-direction: column;
     justify-content: center;
-    /* A button would otherwise shrink its rows to their content. */
     align-items: stretch;
     gap: 0.125rem;
     width: 100%;
@@ -117,8 +168,13 @@
     border-radius: 0.4rem;
   }
 
+  .card[role='button'] {
+    cursor: pointer;
+    /* A double click would otherwise select the text. */
+    user-select: none;
+  }
+
   .selected {
-    /* Also replaces the underline app.css gives pressed buttons. */
     box-shadow: 0 0 0 2.5px var(--accent);
   }
 
@@ -159,6 +215,51 @@
   .overdue {
     color: var(--overdue);
     font-weight: 800;
+  }
+
+  .frame {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .frame > .card {
+    flex: 1;
+  }
+
+  /* Where the mark would be. */
+  .removals {
+    position: absolute;
+    right: 0.25rem;
+    bottom: 1px;
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    font-size: 0.75rem;
+    background: var(--bg);
+  }
+
+  .removal {
+    display: flex;
+    align-items: center;
+  }
+
+  /*
+   * Shown only where the card is pointed at, focused or selected (a tap selects): all the time they
+   * would cover the date.
+   */
+  .frame:not(:hover, :focus-within, :has(> .selected)) .remove {
+    display: none;
+  }
+
+  .remove {
+    min-width: 1rem;
+    height: 1.125rem;
+    padding: 0;
+    line-height: 1;
+    background: transparent;
+    border: 0;
   }
 
   .chip {

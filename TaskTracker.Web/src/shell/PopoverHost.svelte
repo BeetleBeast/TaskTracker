@@ -2,6 +2,7 @@
   import AddGroupPopover from '../popovers/AddGroupPopover.svelte'
   import AddMilestonePopover from '../popovers/AddMilestonePopover.svelte'
   import AddTaskPopover from '../popovers/AddTaskPopover.svelte'
+  import AddToGroupPopover from '../popovers/AddToGroupPopover.svelte'
   import FilterPopover from '../popovers/FilterPopover.svelte'
   import Popover from '../popovers/Popover.svelte'
   import { closePopover, popover, type PopoverKind } from '../state/popover.svelte'
@@ -20,7 +21,6 @@
   {#key popover.open}
     <Popover title={titles[popover.open]} onclose={closePopover}>
       {#snippet children()}
-        <!-- 'addToGroup' has no form yet. -->
         {#if popover.open === 'task'}
           <AddTaskPopover />
         {:else if popover.open === 'group'}
@@ -29,6 +29,8 @@
           <AddMilestonePopover />
         {:else if popover.open === 'filter'}
           <FilterPopover />
+        {:else if popover.open === 'addToGroup'}
+          <AddToGroupPopover />
         {/if}
       {/snippet}
     </Popover>

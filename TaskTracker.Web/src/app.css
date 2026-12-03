@@ -130,12 +130,6 @@ button[aria-pressed='true'] {
   text-decoration: none;
 }
 
-.topbar input[type='search'] {
-  flex: 1 1 10rem;
-  min-width: 0;
-  max-width: 24rem;
-}
-
 .view-switcher {
   display: flex;
   flex-wrap: wrap;

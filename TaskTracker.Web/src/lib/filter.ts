@@ -58,8 +58,9 @@ export function isFilterActive(f: Filter): boolean {
 
 /**
  * Narrows a view's query by the shared filter's query. The two can set the same fields, so spreading
- * one over the other would drop the filter: statuses and due ranges are intersected instead, and the
- * rest combine with AND, as in the API. Returns null when nothing can match, so no request is needed.
+ * one over the other would drop the filter: statuses and due ranges are intersected, the group ids of
+ * both are sent (the API matches tasks in all of them), and the rest combine with AND, as in the API.
+ * Returns null when nothing can match, so no request is needed.
  */
 export function combineQueries(view: TaskQuery, filter: TaskQuery): TaskQuery | null {
   // A task has one milestone, so asking for two different ones matches nothing.
@@ -67,6 +68,8 @@ export function combineQueries(view: TaskQuery, filter: TaskQuery): TaskQuery | 
     return null
   }
   const query: TaskQuery = { ...filter, ...view }
+
+  if (view.groupId && filter.groupId) query.groupId = [...new Set([...view.groupId, ...filter.groupId])]
 
   if (filter.status) {
     // An overdue query names no statuses, but only open tasks can match it.

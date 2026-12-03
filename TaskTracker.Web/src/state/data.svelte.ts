@@ -5,7 +5,10 @@ import type { Group, Milestone } from '../api/types'
 import { handleApiError } from './session.svelte'
 
 export const data = $state({
+  /** The groups that are not archived: the only ones shown or offered. */
   groups: [] as Group[],
+  /** The rest. The map needs them to know where a task in one of them belongs. */
+  archivedGroups: [] as Group[],
   milestones: [] as Milestone[],
   revision: 0,
   loading: false,
@@ -17,8 +20,9 @@ export const data = $state({
 export async function loadReference(client = api): Promise<void> {
   data.loading = true
   try {
-    const [groups, milestones] = await Promise.all([listGroups({ archived: false }, client), listMilestones(undefined, client)])
-    data.groups = groups
+    const [groups, milestones] = await Promise.all([listGroups(undefined, client), listMilestones(undefined, client)])
+    data.groups = groups.filter((g) => !g.archived)
+    data.archivedGroups = groups.filter((g) => g.archived)
     data.milestones = milestones
     data.loadError = ''
   } catch (e) {

@@ -13,6 +13,7 @@ const json = (body: unknown, status = 200) =>
 
 beforeEach(() => {
   data.groups = []
+  data.archivedGroups = []
   data.milestones = []
   data.revision = 0
   data.loading = false
@@ -26,12 +27,18 @@ describe('loadReference', () => {
     const urls: string[] = []
     const client = stubApi((url) => {
       urls.push(url)
-      return url.includes('/api/Groups') ? json([{ id: 1, name: 'Home' }]) : json([{ id: 5, name: 'Beta' }])
+      if (!url.includes('/api/Groups')) return json([{ id: 5, name: 'Beta' }])
+      return json([
+        { id: 1, name: 'Home', archived: false },
+        { id: 2, name: 'Old', archived: true },
+      ])
     })
     await loadReference(client)
     expect(data.groups.map((g) => g.name)).toEqual(['Home'])
     expect(data.milestones.map((m) => m.name)).toEqual(['Beta'])
-    expect(urls.some((u) => u.includes('/api/Groups') && u.includes('archived=false'))).toBe(true)
+    // Archived groups are kept apart: nothing offers them, but the map needs where they are.
+    expect(data.archivedGroups.map((g) => g.name)).toEqual(['Old'])
+    expect(urls.filter((u) => u.includes('/api/Groups'))).toEqual([expect.not.stringContaining('archived')])
     expect(data.loading).toBe(false)
   })
 

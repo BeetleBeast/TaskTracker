@@ -7,6 +7,7 @@
   import { session, signOut } from '../state/session.svelte'
   import { ui } from '../state/ui.svelte'
   import { view } from '../state/view.svelte'
+  import SearchBox from './SearchBox.svelte'
   import ViewSwitcher from './ViewSwitcher.svelte'
 
   const addButtons = [
@@ -16,7 +17,7 @@
   ] as const
 
   let bar: HTMLElement
-  let search: HTMLInputElement
+  let search: SearchBox
   let height = $state(0)
   let signOutError = $state('')
 
@@ -65,14 +66,7 @@
     <button type="button" aria-pressed={ui.keyOpen} onclick={() => (ui.keyOpen = !ui.keyOpen)}>Group key</button>
   {/if}
 
-  <input
-    type="search"
-    aria-label="Search tasks"
-    aria-keyshortcuts="Control+K"
-    placeholder="Search (Ctrl+K)"
-    bind:this={search}
-    bind:value={filter.search}
-  />
+  <SearchBox bind:this={search} />
 
   <button
     type="button"

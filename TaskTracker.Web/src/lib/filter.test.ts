@@ -137,6 +137,18 @@ describe('combineQueries', () => {
     expect(combineQueries({ milestoneId: 4 }, { milestoneId: 4 })).toEqual({ milestoneId: 4 })
   })
 
+  it('keeps the groups of both, without duplicates', () => {
+    const view = { groupId: [3, 1] }
+    const filter = { groupId: [1, 2] }
+    expect(combineQueries(view, filter)?.groupId).toEqual([3, 1, 2])
+    expect(view).toEqual({ groupId: [3, 1] })
+    expect(filter).toEqual({ groupId: [1, 2] })
+  })
+
+  it('keeps the groups that only the view names', () => {
+    expect(combineQueries({ groupId: [3] }, { search: 'plants' })?.groupId).toEqual([3])
+  })
+
   it('does not change its arguments', () => {
     const view = { status: ['Waiting' as const, 'ToDo' as const] }
     const filter = { status: ['ToDo' as const] }
