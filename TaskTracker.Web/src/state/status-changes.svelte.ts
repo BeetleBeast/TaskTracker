@@ -1,6 +1,7 @@
-import { api, ChangedElsewhereError, UnauthorizedError } from '../api/client'
+import { api, UnauthorizedError } from '../api/client'
 import { completeTask, patchTask, reopenTask } from '../api/tasks'
 import type { Status, Task, TaskPatch } from '../api/types'
+import { reasonOf } from '../api/unwrap'
 import { STATUS_LABELS } from '../lib/status'
 import { canMove } from '../lib/status-moves'
 import { bump } from './data.svelte'
@@ -42,6 +43,9 @@ function send(task: Task, to: Status, more: TaskPatch, client: typeof api): Prom
   return patchTask(task, { status: to, ...more }, client)
 }
 
+/** An undo that reopened a task and was then refused the rest; the message says so. */
+class HalfUndone extends Error {}
+
 type Outcome = { changes: Change[]; refused: number; reason: string; signedOut: unknown }
 
 /** Runs `step` over the items, a few at a time. A refused one does not stop the rest; a 401 does. */
@@ -58,7 +62,7 @@ async function each<T extends { id: number }>(items: T[], step: (item: T) => Pro
         else {
           console.error('Could not change a task.', e)
           outcome.refused++
-          outcome.reason ||= (e instanceof ChangedElsewhereError && e.detail) || 'it could not be saved.'
+          outcome.reason ||= (e instanceof HalfUndone ? e.message : reasonOf(e)) || 'it could not be saved.'
         }
       }
     }
@@ -146,7 +150,15 @@ async function takeBack({ before, after }: Change, client: typeof api): Promise<
     return patchTask(after, earlier(before), client)
   }
   const reopened = await reopenTask(after, client)
-  return before.status === 'ToDo' ? reopened : patchTask(reopened, earlier(before), client)
+  if (before.status === 'ToDo') return reopened
+  try {
+    return await patchTask(reopened, earlier(before), client)
+  } catch (e) {
+    if (e instanceof UnauthorizedError) throw e
+    updateTasks([reopened])
+    const left = `It was reopened as To do, but not moved back to ${STATUS_LABELS[before.status]}.`
+    throw new HalfUndone([left, reasonOf(e)].filter(Boolean).join(' '))
+  }
 }
 
 export async function undoMove(client = api): Promise<void> {
@@ -163,7 +175,9 @@ export async function undoMove(client = api): Promise<void> {
     )
     statusNotice.message =
       outcome.refused === 0 ? 'Undone.' : `${outcome.refused} could not be put back: ${outcome.reason}`
-    saved(outcome.changes)
+    updateTasks(outcome.changes.map((c) => c.after))
+    // A refused one is not as the views show it either: it changed elsewhere, or was left half way.
+    if (outcome.changes.length + outcome.refused > 0) bump()
     if (outcome.signedOut) handleApiError(outcome.signedOut)
   } finally {
     statusNotice.busy = false

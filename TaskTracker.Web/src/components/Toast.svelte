@@ -18,7 +18,8 @@
   })
 </script>
 
-<div role="status">
+<!-- Undo here must not close the popover it undoes something in. -->
+<div role="status" data-keeps-popover>
   {#if message && !expired}
     <div class="toast">
       <span>{message}</span>

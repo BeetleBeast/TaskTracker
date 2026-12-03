@@ -19,6 +19,8 @@ dotnet run --project TaskTracker.Api
 
 Already have a database from V0.0.4? `schema.sql` doesn't upgrade one. Back it up, then run [`TaskTracker.Api/Data/upgrade-to-v0.1.0.sql`](TaskTracker.Api/Data/upgrade-to-v0.1.0.sql) once (`sqlcmd -S . -E -i TaskTracker.Api\Data\upgrade-to-v0.1.0.sql`). It adds what V0.1.0 needs and leaves your data as it is, and running it twice is harmless.
 
+A database from V0.2.0 needs [`TaskTracker.Api/Data/upgrade-to-v0.3.0.sql`](TaskTracker.Api/Data/upgrade-to-v0.3.0.sql) too (`sqlcmd -S . -E -b -i TaskTracker.Api\Data\upgrade-to-v0.3.0.sql`): a task's location and the calendar feed. Back it up first; running it twice is harmless.
+
 - API: `http://localhost:5167/api/tasks`, `http://localhost:5167/api/groups` and `http://localhost:5167/api/milestones`
 - Health: `http://localhost:5167/health` and `http://localhost:5167/health/live` (see "Errors and health")
 - Swagger UI (Development only): `http://localhost:5167/swagger`
@@ -71,6 +73,9 @@ Sign-in is `POST /api/account/login?useCookies=true` with `{ "email", "password"
 | `tags` | Up to 20, each up to 50 characters; matched ignoring case |
 | `links` | Web links, up to 20: `[{ "url": "https://...", "label": "Ticket", "thumbnailUrl": "https://.../preview.png" }]`. `url` is required; `url` and `thumbnailUrl` must be absolute `http` or `https` URLs of at most 2000 characters; `label` is optional, up to 200. Kept in the order sent. Replaced as a whole list, like `tags` (see "Links"). |
 | `assignee` | Who the task is for, or who did it. Optional, free text, up to 100 characters; leading and trailing spaces are removed and blank becomes `null`. Filterable, and changeable on a `Done` task (see "Assignee") |
+| `location` | Where it happens: a place name or address. Optional, up to 200 characters; leading and trailing spaces are removed and blank becomes `null` (see "Location") |
+| `latitude`, `longitude` | The place's coordinates in decimal degrees (-90 to 90, -180 to 180), kept to 6 decimal places. Send both or neither |
+| `subtaskCount`, `subtasksDone` | Read-only: how many direct subtasks the task has, and how many of them are `Done`. `Cancelled` subtasks are in neither |
 | `reminders` | Up to 5 of `{ "minutesBefore": 60, "of": "Due" }`: a time before the due or scheduled date. Replaced as a whole list (see "Reminders") |
 | `reminderTimes` | Read-only: the times the reminders fire, sorted, for the task's current dates |
 | `progress` | Optional, a number from 0: how far along it is, in `progressUnit` (see "Progress") |
@@ -127,6 +132,11 @@ Enums are sent and returned by name (`"InProgress"`), never as numbers. Dates ar
 | `POST /api/tasks/{id}/notes` | Add a note to the task (see "Notes"): 201 with `Location`, 404 for an unknown task. Works on `Done` and `Cancelled` tasks. The task itself is not touched. |
 | `GET /api/tasks/{id}/notes` | The task's notes, oldest first, as `{ "items": [...], "total": n }`; `limit` (1 to 500, default 100) and `offset` page through them. 404 for an unknown task. |
 | `GET /api/tasks/{id}/notes/{noteId}` | One note, or 404 |
+| `GET /api/tasks/{id}/calendar.ics` | The task's dates as a calendar file; 404 when it has neither date (see "Calendar") |
+| `GET /api/calendar` | Whether the calendar feed is on: `{ "enabled": true, "createdAt": "..." }` |
+| `POST /api/calendar/token` | Make a new feed address: `{ "token", "url", "createdAt" }`. Shown only here; the earlier one stops working |
+| `DELETE /api/calendar/token` | Switch the feed off (204) |
+| `GET /api/calendar/feed/{token}.ics` | The feed, with no key or sign-in; 404 for a wrong or replaced token. `dates=Both` (default), `Due` or `Scheduled` |
 
 `overdue=true` returns the tasks whose `dueDate` is before right now (the server's clock, time of day included: a task due at 09:00 is overdue from 09:01) and that are still open (any status but `Done` and `Cancelled`, so `Waiting` and `InReview` tasks count). `overdue=false` is the same as leaving it out. It combines with the other filters like any of them, so `overdue=true&minPriority=8` is the urgent backlog.
 
@@ -361,7 +371,7 @@ Content-Type: application/json
 }
 ```
 
-- **Each task** has the fields of a create: `title`, `description`, `status` (any, `Done` included), `priority`, `tags`, `links`, `assignee`, `reminders`, `progress`, `progressTarget`, `progressUnit`, `dueDate`, `scheduledDate`, `recurrence`, `repeatFrom`, `waitingOn` and `followUpDate` (for a `Waiting` task), and `createdAt` and `completedAt` as in "Creating a Done task". Every task is checked exactly as `POST /api/tasks` checks one: it is the same code. In place of ids it has:
+- **Each task** has the fields of a create: `title`, `description`, `status` (any, `Done` included), `priority`, `tags`, `links`, `assignee`, `location`, `latitude`, `longitude`, `reminders`, `progress`, `progressTarget`, `progressUnit`, `dueDate`, `scheduledDate`, `recurrence`, `repeatFrom`, `waitingOn` and `followUpDate` (for a `Waiting` task), and `createdAt` and `completedAt` as in "Creating a Done task". Every task is checked exactly as `POST /api/tasks` checks one: it is the same code. In place of ids it has:
   - `groups`: up to 20 groups by name (see below), counted once resolved: two spellings of one group count once;
   - `milestone`: its milestone by name (see below);
   - `notes`: up to 100 notes, `{ "body", "kind", "createdAt" }`, added in the order sent. `body` and `kind` follow the rules of `POST /api/tasks/{id}/notes`; `createdAt` is optional (now when left out) and can't be in the future (up to 14 hours past the server's clock is allowed, as for a task's own dates). They are inserted in the order sent, so notes with the same `createdAt` (listed by id) keep that order;
@@ -438,7 +448,7 @@ All fields are optional, and the body can be left out altogether (a plain copy, 
 
 **`UNTIL` moves with the dates.** When the dates move, the `UNTIL` in a task's recurrence rule moves by the same amount, so a series ends the same distance after its dates as it did (a copy due in 2027 does not end in 2026, which would finish it at its first completion). It keeps its format: `UNTIL=20261231T180000` and `UNTIL=20261231T180000Z` move by exactly the delta; a date-only `UNTIL=20261231` lasts to the end of that day, so the end of the day moves by the delta and the new `UNTIL` is the day that lands on. That is the delta itself when it is a whole number of days, and otherwise rounds so the date is never *before* the moved dates (the template's last occurrence, and the copy's matching one, stay in the series): for due `2026-12-01 18:00` and `UNTIL=20261201`, moved to `2027-01-01 09:00` (30 days 15 hours), the new `UNTIL` is `20270101`. `COUNT` is a number of occurrences, not a date, and is left as stored. With no new anchor the dates, and the `UNTIL`, are copied as they are. An `UNTIL` that would move out of range is the 400 above.
 
-**What is copied, per task:** title, description, priority, tags, links, assignee, reminders, `progressTarget` and `progressUnit` (its `progress` starts at 0, see "Progress"), the groups it is directly in, `recurrence` and `repeatFrom`, its place among its siblings (the same order), and the moved dates, plus `blockedBy` (see below). Recurring tasks are copied as open recurring tasks with their rule as stored (only its `UNTIL` moves, see above), so a template whose series has run out (`COUNT` used up) has a copy whose series has run out too.
+**What is copied, per task:** title, description, priority, tags, links, assignee, location and coordinates, reminders, `progressTarget` and `progressUnit` (its `progress` starts at 0, see "Progress"), the groups it is directly in, `recurrence` and `repeatFrom`, its place among its siblings (the same order), and the moved dates, plus `blockedBy` (see below). Recurring tasks are copied as open recurring tasks with their rule as stored (only its `UNTIL` moves, see above), so a template whose series has run out (`COUNT` used up) has a copy whose series has run out too.
 
 **Not copied:** notes, the completion log, `completionCount`, `createdAt` and `completedAt` (the copies are created now, `updatedAt` too), the wait (`waitingOn`, `followUpDate`) and `linkedTaskId`. `linkedTaskId` says "this task follows up on that earlier one"; the copy is a new, independent piece of work that follows up on nothing, and keeping the link would also stop the earlier task from being deleted for no reason the copy's owner chose.
 
@@ -506,6 +516,33 @@ Progress says how far a task has got towards a measure: 120 of 300 pages, 40 of 
 - `GET /api/tasks?assignee=Sam` returns the tasks whose assignee is `Sam`. It is an exact match ignoring case, so `sam` finds the same tasks and `Sam Jr` does not. An empty `assignee=` is no restriction, as with every other filter, so there is no filter for unassigned tasks.
 - `PUT /api/tasks/{id}/assignee` sets it on its own, **Done tasks included**. Who did a task is often only known after it was finished, so the assignee is organisation, not part of the finished work. The body is `{ "assignee": "Sam" }`, or `{ "assignee": null }` to clear it. It works exactly like `PUT /api/tasks/{id}/milestone`: `updatedAt` is left alone, `version` moves on, and `If-Match` applies.
 - On create, `PUT`, `PATCH`, import and copy it behaves like the other fields: a `PUT` that leaves it out clears it, a `PATCH` that leaves it out keeps it, and `null` clears it.
+
+## Location
+
+A task can say where it happens: `location` is free text (a place name or an address), and `latitude` and `longitude` are optional coordinates that come together. Neither needs the other. The API only stores them: it looks nothing up and calls no map service.
+
+```json
+{ "title": "Collect the parcel", "location": "Korenmarkt 1, Gent", "latitude": 51.0545, "longitude": 3.7219 }
+```
+
+On create, `PUT`, `PATCH`, import and copy they behave like the other fields, and they are locked while the task is `Done`.
+
+## Calendar
+
+Tasks with a date can show up in Google Calendar, Outlook, Apple Calendar or any app that subscribes to a calendar address.
+
+1. `POST /api/calendar/token` makes the address and returns it. It is shown only once, because only its hash is stored.
+2. Give that address to the calendar app ("subscribe" or "from URL"). The app needs no key or sign-in.
+3. `POST` again to replace it, or `DELETE /api/calendar/token` to switch the feed off.
+
+- The feed has the open tasks (subtasks included) that have a due or scheduled date. A due date is the event `Due: <title>`, a scheduled date the event `<title>`; the description, location and coordinates go along.
+- Times are wall-clock values without a time zone, like the tasks' own. A time of `00:00` or `23:59` makes an all-day event; any other time lasts 30 minutes.
+- A repeating task shows its current occurrence only.
+- There is one feed for the whole task list, not one per account.
+- **The address is a password.** Anyone who has it can read the dated tasks, and it is part of the request path, so a proxy that logs paths logs it.
+- An online calendar can only read the feed if it can reach the server, and the name it uses must be in `AllowedHosts` (see "Deployment / security"). Calendar apps refresh subscriptions on their own schedule, sometimes hours apart.
+
+`GET /api/tasks/{id}/calendar.ics` downloads one task as a file instead: a copy that later changes don't follow.
 
 ## Groups
 

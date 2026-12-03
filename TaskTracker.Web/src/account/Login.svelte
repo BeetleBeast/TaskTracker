@@ -1,5 +1,5 @@
 <script lang="ts">
-  let { onsignedin }: { onsignedin: () => void } = $props()
+  let { onsignedin }: { onsignedin: (email: string) => void } = $props()
 
   let email = $state('')
   let password = $state('')
@@ -18,7 +18,7 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password }),
       })
-      if (response.ok) onsignedin()
+      if (response.ok) onsignedin(email)
       else if (response.status === 401) error = 'Wrong email or password, or the account is locked for a few minutes.'
       else if (response.status === 429) error = 'Too many attempts, try again in a minute.'
       else error = `Sign-in failed (${response.status}).`

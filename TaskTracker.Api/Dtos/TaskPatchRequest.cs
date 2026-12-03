@@ -34,6 +34,9 @@ namespace TaskTracker.Api.Dtos
         private decimal? _progressTarget;
         private string? _progressUnit;
         private string? _assignee;
+        private string? _location;
+        private decimal? _latitude;
+        private decimal? _longitude;
         private List<int>? _groupIds;
         private int? _parentId;
         private int? _linkedTaskId;
@@ -82,6 +85,15 @@ namespace TaskTracker.Api.Dtos
 
         [Description("New assignee, up to 100 characters (after trimming). null clears it.")]
         public string? Assignee { get => _assignee; set => Set(ref _assignee, value); }
+
+        [Description("New location, up to 200 characters (after trimming). null clears it.")]
+        public string? Location { get => _location; set => Set(ref _location, value); }
+
+        [Description("New latitude, -90 to 90. null clears it. The task must end up with both coordinates or neither (400 otherwise).")]
+        public decimal? Latitude { get => _latitude; set => Set(ref _latitude, value); }
+
+        [Description("New longitude, -180 to 180. null clears it.")]
+        public decimal? Longitude { get => _longitude; set => Set(ref _longitude, value); }
 
         [Description("The complete new list of group ids (up to 20). Replaces the current groups; null or [] takes the task out of all of them.")]
         public List<int>? GroupIds { get => _groupIds; set => Set(ref _groupIds, value); }

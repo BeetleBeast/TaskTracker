@@ -1,7 +1,8 @@
-import { api, ChangedElsewhereError } from '../api/client'
+import { api } from '../api/client'
 import { createGroup } from '../api/groups'
 import { createMilestone } from '../api/milestones'
 import { createTask } from '../api/tasks'
+import { reasonOf } from '../api/unwrap'
 import { groupRequest, milestoneRequest, taskRequest, validateGroup, validateMilestone, validateTask } from '../lib/forms'
 import { bump, loadReference } from './data.svelte'
 import { clearDraft, closePopover, drafts, popover, submission, unseenFailures } from './popover.svelte'
@@ -21,8 +22,7 @@ async function submit(kind: Kind, invalid: string[], create: () => Promise<unkno
   } catch (e) {
     // On a 401 the draft and the popover stay, to be sent again after signing in.
     if (!handleApiError(e)) {
-      const why = e instanceof ChangedElsewhereError && e.detail ? ` ${e.detail}` : ''
-      const message = `Could not add the ${kind}.${why}`
+      const message = [`Could not add the ${kind}.`, reasonOf(e)].filter(Boolean).join(' ')
       console.error(message, e)
       form.problems = [message]
       if (popover.open !== kind) unseenFailures.add(kind)

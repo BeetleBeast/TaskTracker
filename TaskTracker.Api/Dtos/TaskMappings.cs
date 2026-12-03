@@ -67,6 +67,8 @@ namespace TaskTracker.Api.Dtos
             task.Links.ToDtos(),
             task.Memberships.Select(m => m.GroupId).Order().ToList(),
             task.ParentId,
+            dependencies?.SubtaskCount ?? 0,
+            dependencies?.SubtasksDone ?? 0,
             task.Rank,
             task.LinkedTaskId,
             task.MilestoneId,
@@ -84,6 +86,9 @@ namespace TaskTracker.Api.Dtos
             task.ProgressUnit,
             ProgressPercent(task.Progress, task.ProgressTarget),
             task.Assignee,
+            task.Location,
+            task.Latitude,
+            task.Longitude,
             task.CompletionCount,
             task.History.CreatedAt,
             task.History.UpdatedAt,
@@ -118,6 +123,9 @@ namespace TaskTracker.Api.Dtos
             task.ProgressTarget = AsProgress(input.ProgressTarget);
             task.ProgressUnit = CleanText(input.ProgressUnit);
             task.Assignee = CleanText(input.Assignee);
+            task.Location = CleanText(input.Location);
+            task.Latitude = AsCoordinate(input.Latitude);
+            task.Longitude = AsCoordinate(input.Longitude);
         }
 
         /// <summary>Trims the text and turns blank into null, as stored.</summary>
@@ -130,6 +138,10 @@ namespace TaskTracker.Api.Dtos
         /// <summary>A progress as stored: rounded to the 4 decimal places the column keeps.</summary>
         public static decimal? AsProgress(decimal? value) =>
             value is { } v ? Math.Round(v, 4, MidpointRounding.AwayFromZero) : null;
+
+        /// <summary>A coordinate as stored: rounded to the 6 decimal places the column keeps.</summary>
+        public static decimal? AsCoordinate(decimal? value) =>
+            value is { } v ? Math.Round(v, 6, MidpointRounding.AwayFromZero) : null;
 
         /// <summary>
         /// progress as a percentage of its target, rounded to 1 decimal place (it can go over 100). Null when either

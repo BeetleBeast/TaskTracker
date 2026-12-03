@@ -150,3 +150,37 @@ describe('askWait', () => {
     expect(waiting.tasks.map((t) => t.id)).toEqual([1])
   })
 })
+
+describe('a refused change says why', () => {
+  const invalid = () => json({ title: 'Invalid', errors: { Status: ['Not allowed here.'] } }, 400)
+
+  it('gives the API’s message for a refused move', async () => {
+    const { client } = server(invalid)
+    await moveTasks([task(1, 'ToDo')], 'InProgress', undefined, client)
+    expect(statusNotice.message).toBe('1 was not changed: Not allowed here.')
+  })
+
+  it('says in plain words that an undo found the task changed elsewhere, and has the views reload', async () => {
+    const done = server()
+    await moveTasks([task(1, 'ToDo')], 'InProgress', undefined, done.client)
+    const stale = server(() => json({ detail: 'The If-Match header does not match.' }, 412))
+    const revision = data.revision
+
+    await undoMove(stale.client)
+
+    expect(statusNotice.message).toBe('1 could not be put back: It was changed elsewhere.')
+    expect(data.revision).toBe(revision + 1)
+  })
+
+  it('says when an undo reopened the task but could not move it back', async () => {
+    const done = server()
+    await moveTasks([task(1, 'InProgress')], 'Done', undefined, done.client)
+    const half = server((call) => (call.method === 'PATCH' ? json({ detail: 'It is blocked.' }, 409) : undefined))
+
+    await undoMove(half.client)
+
+    expect(statusNotice.message).toBe(
+      '1 could not be put back: It was reopened as To do, but not moved back to In progress. It is blocked.',
+    )
+  })
+})

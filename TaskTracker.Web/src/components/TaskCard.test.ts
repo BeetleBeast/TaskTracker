@@ -96,3 +96,21 @@ describe('TaskCard with content to show', () => {
     expect(body.indexOf('aria-label="Complete')).toBeGreaterThan(body.indexOf('role="button"'))
   })
 })
+
+describe('TaskCard with subtasks', () => {
+  const parent = { ...task, subtaskCount: 5, subtasksDone: 2 } as Task
+
+  it('says how many are done, except on a chip', () => {
+    for (const size of ['compact', 'full'] as const) {
+      const body = html({ task: parent, size })
+      expect(body).toContain('2 of 5')
+      expect(body).toContain('subtasks done')
+    }
+    expect(html({ task: parent, size: 'chip' })).not.toContain('2 of 5')
+  })
+
+  it('says nothing for a task without any', () => {
+    const body = html({ task: { ...task, subtaskCount: 0, subtasksDone: 0 } as Task, size: 'full' })
+    expect(body).not.toContain('subtasks done')
+  })
+})

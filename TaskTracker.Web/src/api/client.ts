@@ -12,11 +12,13 @@ export class UnauthorizedError extends Error {
 export class ChangedElsewhereError extends Error {
   /** What the API said was wrong, if it did: a 409 can also be a name already in use. */
   detail: string | undefined
+  status: number | undefined
 
-  constructor(detail?: string) {
+  constructor(detail?: string, status?: number) {
     super('Changed elsewhere')
     this.name = 'ChangedElsewhereError'
     this.detail = detail
+    this.status = status
   }
 }
 
@@ -28,7 +30,7 @@ const throwOnAuthAndConflict: Middleware = {
     if (response.status !== 409 && response.status !== 412) return
     const problem: unknown = await response.clone().json().catch(() => null)
     const detail = (problem as { detail?: unknown } | null)?.detail
-    throw new ChangedElsewhereError(typeof detail === 'string' ? detail : undefined)
+    throw new ChangedElsewhereError(typeof detail === 'string' ? detail : undefined, response.status)
   },
 }
 

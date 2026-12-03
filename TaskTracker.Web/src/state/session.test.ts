@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { UnauthorizedError } from '../api/client'
 import { checkSignedIn, handleApiError, session, signedIn, signOut } from './session.svelte'
 
@@ -60,7 +60,37 @@ describe('checkSignedIn', () => {
 describe('signedIn', () => {
   it('clears needsLogin', () => {
     session.needsLogin = true
-    signedIn()
+    signedIn('ann@example.com')
     expect(session.needsLogin).toBe(false)
+  })
+})
+
+describe('signing in again', () => {
+  const info = (email: string) => (async () => new Response(JSON.stringify({ email }), { status: 200 })) as unknown as typeof fetch
+
+  beforeEach(async () => {
+    session.needsLogin = true
+    await checkSignedIn(info('ann@example.com'))
+  })
+
+  it('goes straight back for the same user, so that unsent typing is still there', () => {
+    const reload = vi.fn()
+    signedIn(' Ann@Example.com', reload)
+    expect(reload).not.toHaveBeenCalled()
+    expect(session.needsLogin).toBe(false)
+  })
+
+  it('starts the page afresh for another user, without showing the last one’s screen first', () => {
+    const reload = vi.fn()
+    signedIn('bob@example.com', reload)
+    expect(reload).toHaveBeenCalledOnce()
+    expect(session.needsLogin).toBe(true)
+  })
+
+  it('remembers who signed in last', () => {
+    const reload = vi.fn()
+    signedIn('bob@example.com', reload)
+    signedIn('bob@example.com', reload)
+    expect(reload).toHaveBeenCalledOnce()
   })
 })

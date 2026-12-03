@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApi } from '../api/client'
 import type { Task } from '../api/types'
-import { clearSearch, findTasks, search } from './search.svelte'
+import { filter, resetFilter } from './filter.svelte'
+import { clearSearch, findTasks, pickResult, search } from './search.svelte'
 import { session } from './session.svelte'
 
 const json = (body: unknown, status = 200) =>
@@ -83,5 +84,30 @@ describe('findTasks', () => {
     await findTasks('web', stubApi(() => new Response(null, { status: 401 })).client)
     expect(session.needsLogin).toBe(true)
     expect(search.failed).toBe(false)
+  })
+})
+
+describe('pickResult', () => {
+  const result = (more: Partial<Task> = {}) => ({ id: 4, title: 'Web', status: 'ToDo', parentId: null, ...more }) as Task
+
+  beforeEach(() => {
+    resetFilter()
+    search.picked = null
+  })
+
+  it('hands the task to the map and empties the box, so that the other tasks show again', () => {
+    filter.search = 'web'
+    filter.statuses = ['ToDo']
+    pickResult(result())
+    expect(search.picked?.id).toBe(4)
+    expect(filter.search).toBe('')
+    expect(filter.statuses).toEqual(['ToDo'])
+  })
+
+  it.each([{ status: 'Done' as const }, { parentId: 2 }])('keeps the text for a task the map cannot show (%o)', (more) => {
+    filter.search = 'web'
+    pickResult(result(more))
+    expect(search.picked?.id).toBe(4)
+    expect(filter.search).toBe('web')
   })
 })

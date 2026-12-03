@@ -214,3 +214,17 @@ describe('a save that fails after the popover was closed', () => {
     expect(statusNotice.message).toBe('“t32” was not saved. What you typed is kept: open it again.')
   })
 })
+
+describe('a save the API rejects', () => {
+  it('says why', async () => {
+    const errors = { ScheduledDate: ['ScheduledDate must be on or before DueDate.'] }
+    const { client } = server({ 40: task(40) }, () => json({ title: 'One or more validation errors occurred.', errors }, 400))
+    await openTask(40, null, client)
+    editor.form!.dueDate = '2026-12-01'
+
+    await saveTask(client)
+
+    expect(editor.problems).toEqual(['Could not save the task. ScheduledDate must be on or before DueDate.'])
+    expect(popover.open).toBe('edit')
+  })
+})

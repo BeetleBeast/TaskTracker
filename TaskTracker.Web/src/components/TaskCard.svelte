@@ -5,6 +5,7 @@
   import { isOverdue } from '../lib/due'
   import { isInGroup } from '../lib/groups'
   import { STATUS_LABELS } from '../lib/status'
+  import { progressLabel } from '../lib/subtasks'
   import { data } from '../state/data.svelte'
   import { ui } from '../state/ui.svelte'
   import GroupMark from './GroupMark.svelte'
@@ -109,6 +110,11 @@
       {/if}
       {#if overdue}
         {@render overdueMark()}
+      {/if}
+      {#if task.subtaskCount > 0}
+        <span title="{progressLabel(task.subtasksDone, task.subtaskCount)} subtasks done">
+          {progressLabel(task.subtasksDone, task.subtaskCount)}<span class="sr-only">&nbsp;subtasks done</span>
+        </span>
       {/if}
       {#if size === 'full'}
         {#if task.priority !== null}

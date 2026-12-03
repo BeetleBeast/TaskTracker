@@ -5,7 +5,7 @@
   import { groupsOf } from '../lib/groups'
   import { data } from '../state/data.svelte'
   import { filter } from '../state/filter.svelte'
-  import { findTasks, search } from '../state/search.svelte'
+  import { findTasks, pickResult, search } from '../state/search.svelte'
   import { view } from '../state/view.svelte'
 
   // The search box. What is typed filters every view; on the Group map it also lists the matching
@@ -41,7 +41,7 @@
     // Focus would be lost with the list.
     input.focus()
     open = false
-    search.picked = $state.snapshot(task)
+    pickResult($state.snapshot(task))
   }
 
   const buttons = () => [...(list?.querySelectorAll('button') ?? [])]

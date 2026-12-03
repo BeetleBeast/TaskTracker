@@ -1,6 +1,7 @@
 import { api, ChangedElsewhereError } from '../api/client'
 import { getTask, patchTask, setTaskGroups, setTaskMilestone } from '../api/tasks'
 import type { Task } from '../api/types'
+import { reasonOf } from '../api/unwrap'
 import { formOf, patchOf, rebase, validateEdit, type TaskForm } from '../lib/task-edit'
 import { bump } from './data.svelte'
 import { updateTasks } from './map.svelte'
@@ -136,7 +137,7 @@ export async function saveTask(client = api, { keepStatus = false } = {}): Promi
       statusNotice.undoable = false
       statusNotice.message = `“${task.title}” was not saved. What you typed is kept: open it again.`
     } else if (e instanceof ChangedElsewhereError) await takeNewer(task, form, e.detail, client)
-    else editor.problems = ['Could not save the task.']
+    else editor.problems = [['Could not save the task.', reasonOf(e)].filter(Boolean).join(' ')]
     return null
   } finally {
     editor.saving = false

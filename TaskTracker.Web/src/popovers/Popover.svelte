@@ -33,6 +33,8 @@
     const startedInside = pressedInside
     pressedInside = false
     if (startedInside || frame.contains(event.target as Node)) return
+    // What is said about a change made in the popover, and its Undo, belong with it.
+    if ((event.target as Element).closest?.('[data-keeps-popover]')) return
     // onclose returns focus to the opener, but a click on another control should keep focus there.
     const clicked = document.activeElement
     const keep = clicked instanceof HTMLElement && clicked !== document.body && !frame.contains(clicked)

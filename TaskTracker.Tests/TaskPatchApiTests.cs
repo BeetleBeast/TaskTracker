@@ -334,6 +334,8 @@ public class TaskPatchApiTests : IClassFixture<ApiFixture>
         var grandparent = await Create(new { title = "grandparent" });
         var parent = await Create(new { title = "parent", parentId = grandparent.Id });
         var child = await Create(new { title = "child", parentId = parent.Id });
+        // Read again: it has a subtask to count now.
+        grandparent = await Get(grandparent.Id);
 
         await AssertBadRequestOn(await Patch(grandparent.Id, $$"""{ "parentId": {{grandparent.Id}} }"""), "ParentId");
         await AssertBadRequestOn(await Patch(grandparent.Id, $$"""{ "parentId": {{child.Id}} }"""), "ParentId"); // a loop

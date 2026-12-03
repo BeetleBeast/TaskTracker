@@ -201,6 +201,9 @@ public partial class TaskWorkflow
             ProgressTarget = source.ProgressTarget,
             ProgressUnit = source.ProgressUnit,
             Assignee = source.Assignee,
+            Location = source.Location,
+            Latitude = source.Latitude,
+            Longitude = source.Longitude,
         };
     }
 

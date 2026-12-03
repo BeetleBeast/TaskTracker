@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from 'svelte'
+  import { tick, untrack } from 'svelte'
   import { listTasks, type TaskQuery } from '../../api/tasks'
   import type { Status, Task } from '../../api/types'
   import StatusGlyph from '../../components/StatusGlyph.svelte'
@@ -94,6 +94,26 @@
     }
   })
 
+  let section: HTMLElement
+  let list = $state<HTMLUListElement>()
+
+  // A card that leaves the column takes the keyboard focus with it, so the card now in its place gets
+  // it, or the column when there is none.
+  $effect.pre(() => {
+    void column.items
+    const held = untrack(() => list)
+    const card = held?.contains(document.activeElement) ? document.activeElement!.closest('li') : null
+    if (!held || !card) return
+    const at = [...held.children].indexOf(card)
+    void tick().then(() => {
+      // Focus that went somewhere is left there.
+      if (document.activeElement !== document.body) return
+      const next = card.isConnected ? card : held.children[Math.min(at, held.children.length - 1)]
+      const target = next?.querySelector<HTMLElement>('[role="button"]') ?? section
+      target?.focus()
+    })
+  })
+
   // An observer reports only changes, except when it starts. The element it watches is removed while a
   // page loads, so each page gets a new observer, which asks again if the end is still in view.
   function watchEnd(end: Element) {
@@ -106,6 +126,8 @@
 </script>
 
 <section
+  bind:this={section}
+  tabindex="-1"
   aria-label={name}
   class={{ takes: takes && over, refuses: dragging !== null && !takes }}
   {ondragover}
@@ -122,7 +144,7 @@
   </h2>
 
   <div class="scroll">
-    <ul>
+    <ul bind:this={list}>
       {#each column.items as task (task.id)}
         <li draggable="true" ondragstart={(event) => ondragstart(event, task.id)} ondragend={() => ondragtasks(null)}>
           <TaskCard

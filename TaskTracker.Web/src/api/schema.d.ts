@@ -4,6 +4,220 @@
  */
 
 export interface paths {
+    "/api/calendar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Whether the calendar feed is on
+         * @description Says whether a feed address exists and since when. The address itself can't be read back.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["CalendarFeedResponse"];
+                        "application/json": components["schemas"]["CalendarFeedResponse"];
+                        "text/json": components["schemas"]["CalendarFeedResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/calendar/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make a new calendar feed address
+         * @description Switches the feed on and returns its address, to give to a calendar app (Google, Outlook, Apple and others can subscribe to it). The address is shown only in this answer and works like a password: whoever has it can read the dated tasks. An earlier address stops working. There is one feed for the whole task list.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["CalendarTokenResponse"];
+                        "application/json": components["schemas"]["CalendarTokenResponse"];
+                        "text/json": components["schemas"]["CalendarTokenResponse"];
+                    };
+                };
+            };
+        };
+        /** Switch the calendar feed off */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/calendar/feed/{token}.ics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The calendar feed
+         * @description An iCalendar file of the open tasks that have a due or scheduled date, subtasks included. A due date is the event "Due: <title>", a scheduled date the event "<title>"; times are wall-clock values without a time zone, 00:00 and 23:59 make an all-day event, any other time lasts 30 minutes, and a repeating task shows its current occurrence. Needs no key or sign-in: the token in the address is the credential. 404 for a token that is wrong, replaced or switched off.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Which dates to include: Both (default), Due or Scheduled. */
+                    dates?: components["schemas"]["CalendarDates"];
+                };
+                header?: never;
+                path: {
+                    token: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ValidationProblemDetails"];
+                        "application/json": components["schemas"]["ValidationProblemDetails"];
+                        "text/json": components["schemas"]["ValidationProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{id}/calendar.ics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download one task as a calendar file
+         * @description The task's due and scheduled dates as an iCalendar file, whatever its status: a copy, which later changes don't follow. 404 for an unknown task or one with neither date.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/Groups": {
         parameters: {
             query?: never;
@@ -2963,6 +3177,32 @@ export interface components {
             /** @description The tasks as they are after the change, in the order their ids were sent (a repeated id counts at its first place). A task that repeats comes back already moved on to its next occurrence. */
             items: components["schemas"]["TaskResponse"][];
         };
+        /**
+         * @description Which of a task's dates go in a calendar: Both, Due or Scheduled.
+         * @default Both
+         * @enum {string}
+         */
+        CalendarDates: "Both" | "Due" | "Scheduled";
+        CalendarFeedResponse: {
+            /** @description True when a feed address exists. */
+            enabled: boolean;
+            /**
+             * Format: date-time
+             * @description When the current address was made (a wall-clock time), or null when the feed is off.
+             */
+            createdAt: string | null;
+        };
+        CalendarTokenResponse: {
+            /** @description The new secret. It is shown only here: the API stores its hash. */
+            token: string;
+            /** @description The address to give a calendar app, built from the address this request came in on. */
+            url: string;
+            /**
+             * Format: date-time
+             * @description When it was made (a wall-clock time).
+             */
+            createdAt: string;
+        };
         CompletionListResponse: {
             /** @description The entries on this page, newest first. */
             items: components["schemas"]["CompletionResponse"][];
@@ -3079,6 +3319,18 @@ export interface components {
             progressUnit?: string | null;
             /** @description Who the task is for, or who did it, e.g. Sam: free text, up to 100 characters after trimming; blank clears it. There are no accounts, so it grants nothing. Changeable on a Done task with PUT /api/tasks/{id}/assignee. Optional. */
             assignee?: string | null;
+            /** @description Where the task happens: a place name or address, up to 200 characters after trimming; blank clears it. Optional. */
+            location?: string | null;
+            /**
+             * Format: double
+             * @description The place's latitude in decimal degrees, -90 to 90, kept to 6 decimal places. Send it together with longitude or not at all. Optional; no location text is needed.
+             */
+            latitude?: number | null;
+            /**
+             * Format: double
+             * @description The place's longitude in decimal degrees, -180 to 180, kept to 6 decimal places. Send it together with latitude or not at all. Optional.
+             */
+            longitude?: number | null;
             /** @description Ids of existing groups this task belongs to, e.g. a project and a general direction at once. Up to 20; duplicates are merged. Optional. A task in a subgroup also counts as being in the groups above it, and a subtask counts as being in every group its parent is in (and the groups above those), so list only the most specific one. */
             groupIds?: number[] | null;
             /**
@@ -3260,6 +3512,18 @@ export interface components {
             progressUnit?: string | null;
             /** @description Who the task is for, or who did it, as on create: up to 100 characters. Optional. */
             assignee?: string | null;
+            /** @description Where the task happens, as on create: up to 200 characters. Optional. */
+            location?: string | null;
+            /**
+             * Format: double
+             * @description The place's latitude, as on create: -90 to 90, together with longitude. Optional.
+             */
+            latitude?: number | null;
+            /**
+             * Format: double
+             * @description The place's longitude, as on create: -180 to 180. Optional.
+             */
+            longitude?: number | null;
             /**
              * Format: date-time
              * @description A wall-clock time, as on create. Optional.
@@ -3554,6 +3818,18 @@ export interface components {
             progressUnit?: string | null;
             /** @description New assignee, up to 100 characters (after trimming). null clears it. */
             assignee?: string | null;
+            /** @description New location, up to 200 characters (after trimming). null clears it. */
+            location?: string | null;
+            /**
+             * Format: double
+             * @description New latitude, -90 to 90. null clears it. The task must end up with both coordinates or neither (400 otherwise).
+             */
+            latitude?: number | null;
+            /**
+             * Format: double
+             * @description New longitude, -180 to 180. null clears it.
+             */
+            longitude?: number | null;
             /** @description The complete new list of group ids (up to 20). Replaces the current groups; null or [] takes the task out of all of them. */
             groupIds?: number[] | null;
             /**
@@ -3619,6 +3895,16 @@ export interface components {
             /** Format: int32 */
             parentId: number | null;
             /**
+             * Format: int32
+             * @description How many direct subtasks the task has, Cancelled ones not counted. Read-only.
+             */
+            subtaskCount: number;
+            /**
+             * Format: int32
+             * @description How many of those direct subtasks are Done. Read-only.
+             */
+            subtasksDone: number;
+            /**
              * Format: int64
              * @description The task's manual position among its siblings (the tasks with the same parentId; all top-level tasks are one list). Lower comes first; ties are broken by id. Read-only: place a task with POST /api/tasks/{id}/move. Only the order matters: the numbers have gaps and may be renumbered, so don't treat them as positions.
              */
@@ -3676,6 +3962,18 @@ export interface components {
             progressPercent: number | null;
             /** @description Who the task is for, or who did it, or null. */
             assignee: string | null;
+            /** @description Where the task happens (a place name or address), or null. */
+            location: string | null;
+            /**
+             * Format: double
+             * @description The place's latitude in decimal degrees, or null. Set together with longitude.
+             */
+            latitude: number | null;
+            /**
+             * Format: double
+             * @description The place's longitude in decimal degrees, or null.
+             */
+            longitude: number | null;
             /**
              * Format: int32
              * @description How many times this task has been completed. Repeating tasks reset after each completion, so this is their only history.
@@ -3718,6 +4016,16 @@ export interface components {
             /** Format: int32 */
             parentId: number | null;
             /**
+             * Format: int32
+             * @description How many direct subtasks the task has, Cancelled ones not counted. Read-only.
+             */
+            subtaskCount: number;
+            /**
+             * Format: int32
+             * @description How many of those direct subtasks are Done. Read-only.
+             */
+            subtasksDone: number;
+            /**
              * Format: int64
              * @description The task's manual position among its siblings (the tasks with the same parentId; all top-level tasks are one list). Lower comes first; ties are broken by id. Read-only: place a task with POST /api/tasks/{id}/move. Only the order matters: the numbers have gaps and may be renumbered, so don't treat them as positions.
              */
@@ -3775,6 +4083,18 @@ export interface components {
             progressPercent: number | null;
             /** @description Who the task is for, or who did it, or null. */
             assignee: string | null;
+            /** @description Where the task happens (a place name or address), or null. */
+            location: string | null;
+            /**
+             * Format: double
+             * @description The place's latitude in decimal degrees, or null. Set together with longitude.
+             */
+            latitude: number | null;
+            /**
+             * Format: double
+             * @description The place's longitude in decimal degrees, or null.
+             */
+            longitude: number | null;
             /**
              * Format: int32
              * @description How many times this task has been completed. Repeating tasks reset after each completion, so this is their only history.
@@ -3830,6 +4150,18 @@ export interface components {
             progressUnit?: string | null;
             /** @description Who the task is for, or who did it, e.g. Sam: free text, up to 100 characters after trimming; blank clears it. There are no accounts, so it grants nothing. Changeable on a Done task with PUT /api/tasks/{id}/assignee. Optional. */
             assignee?: string | null;
+            /** @description Where the task happens: a place name or address, up to 200 characters after trimming; blank clears it. Optional. */
+            location?: string | null;
+            /**
+             * Format: double
+             * @description The place's latitude in decimal degrees, -90 to 90, kept to 6 decimal places. Send it together with longitude or not at all. Optional; no location text is needed.
+             */
+            latitude?: number | null;
+            /**
+             * Format: double
+             * @description The place's longitude in decimal degrees, -180 to 180, kept to 6 decimal places. Send it together with latitude or not at all. Optional.
+             */
+            longitude?: number | null;
             /** @description Ids of existing groups this task belongs to, e.g. a project and a general direction at once. Up to 20; duplicates are merged. Optional. A task in a subgroup also counts as being in the groups above it, and a subtask counts as being in every group its parent is in (and the groups above those), so list only the most specific one. */
             groupIds?: number[] | null;
             /**

@@ -20,8 +20,8 @@
     loadReference().catch((e) => console.error('Could not load groups and milestones.', e))
   }
 
-  function onsignedin() {
-    signedIn()
+  function onsignedin(email: string) {
+    signedIn(email)
     load()
     bump()
   }

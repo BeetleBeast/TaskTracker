@@ -78,12 +78,11 @@ describe('nextOffset', () => {
 })
 
 describe('columnQuery', () => {
-  it('keeps the base filter and adds status, topLevel, limit and offset', () => {
+  it('keeps the base filter and adds status, limit and offset, so that subtasks count too', () => {
     expect(columnQuery('Waiting', { search: 'plants', groupId: [1] }, 100)).toEqual({
       search: 'plants',
       groupId: [1],
       status: ['Waiting'],
-      topLevel: true,
       limit: 50,
       offset: 100,
     })
@@ -127,7 +126,7 @@ describe('columnPager', () => {
     const { pager, requests, last } = setup(filter)
     const loading = pager.next()
     expect(last().column.loading).toBe(true)
-    expect(requests[0].query).toEqual({ ...filter, status: ['ToDo'], topLevel: true, limit: 50, offset: 0 })
+    expect(requests[0].query).toEqual({ ...filter, status: ['ToDo'], limit: 50, offset: 0 })
     requests[0].resolve(page([1, 2], 3))
     await loading
     expect(last().column).toMatchObject({ total: 3, loading: false, done: false })

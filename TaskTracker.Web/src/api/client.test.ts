@@ -31,3 +31,10 @@ describe('api client', () => {
     expect(data).toEqual({ hello: 'world' })
   })
 })
+
+describe('ChangedElsewhereError', () => {
+  it.each([409, 412])('carries the status %i', async (status) => {
+    const api = createApi(reply(status, { detail: 'Why.' }), 'http://localhost')
+    await expect(api.GET('/api/Tasks', {})).rejects.toMatchObject({ status, detail: 'Why.' })
+  })
+})

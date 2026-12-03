@@ -402,6 +402,13 @@ namespace TaskTracker.Api.Repositories
                 .Select(d => new { d.BlockedById, d.TaskId })
                 .ToListAsync(ct);
 
+            // Their direct subtasks, counted in the database; Cancelled ones are no part of the work.
+            var subtasks = await db.Tasks.AsNoTracking()
+                .Where(s => s.ParentId != null && ids.Contains(s.ParentId.Value) && s.Status != StatusType.Cancelled)
+                .GroupBy(s => s.ParentId!.Value)
+                .Select(g => new { ParentId = g.Key, Total = g.Count(), Done = g.Count(s => s.Status == StatusType.Done) })
+                .ToDictionaryAsync(g => g.ParentId, ct);
+
             var blockedByOf = blockedBy.ToLookup(r => r.TaskId);
             var blockingOf = blocking.ToLookup(r => r.BlockedById, r => r.TaskId);
 
@@ -410,12 +417,17 @@ namespace TaskTracker.Api.Repositories
             {
                 var mine = blockedByOf[id].ToList();
                 var blocks = blockingOf[id].Order().ToList();
-                if (mine.Count == 0 && blocks.Count == 0) continue;
+                var counted = subtasks.GetValueOrDefault(id);
+                if (mine.Count == 0 && blocks.Count == 0 && counted is null) continue;
 
                 views[id] = new TaskDependencyView(
                     mine.Select(r => r.BlockedById).Order().ToList(),
                     mine.Where(r => StatusMoves.IsOpen(r.Status)).Select(r => r.BlockedById).Order().ToList(),
-                    blocks);
+                    blocks)
+                {
+                    SubtaskCount = counted?.Total ?? 0,
+                    SubtasksDone = counted?.Done ?? 0,
+                };
             }
 
             return views;

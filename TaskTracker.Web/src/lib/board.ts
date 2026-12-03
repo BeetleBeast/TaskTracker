@@ -33,7 +33,7 @@ export function nextOffset(col: Column): number {
 }
 
 export function columnQuery(status: Status, base: TaskQuery, offset: number): TaskQuery {
-  return { ...base, status: [status], topLevel: true, limit: PAGE_SIZE, offset }
+  return { ...base, status: [status], limit: PAGE_SIZE, offset }
 }
 
 export type ColumnState = { column: Column; failed: boolean }

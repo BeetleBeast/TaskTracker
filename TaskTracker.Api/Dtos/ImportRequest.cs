@@ -69,6 +69,15 @@ namespace TaskTracker.Api.Dtos
         [Description("Who the task is for, or who did it, as on create: up to 100 characters. Optional.")]
         public string? Assignee { get; set; }
 
+        [Description("Where the task happens, as on create: up to 200 characters. Optional.")]
+        public string? Location { get; set; }
+
+        [Description("The place's latitude, as on create: -90 to 90, together with longitude. Optional.")]
+        public decimal? Latitude { get; set; }
+
+        [Description("The place's longitude, as on create: -180 to 180. Optional.")]
+        public decimal? Longitude { get; set; }
+
         [Description("A wall-clock time, as on create. Optional.")]
         public DateTime? DueDate { get; set; }
 
@@ -128,6 +137,9 @@ namespace TaskTracker.Api.Dtos
             ProgressTarget = ProgressTarget,
             ProgressUnit = ProgressUnit,
             Assignee = Assignee,
+            Location = Location,
+            Latitude = Latitude,
+            Longitude = Longitude,
             DueDate = DueDate,
             ScheduledDate = ScheduledDate,
             Recurrence = Recurrence,

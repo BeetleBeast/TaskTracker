@@ -1,13 +1,16 @@
 <script lang="ts">
+  import { tick, untrack } from 'svelte'
   import { milestoneOptions } from '../lib/groups'
   import { ALL_STATUSES, STATUS_LABELS } from '../lib/status'
   import { buttonsFor, canMove, type MoveButton } from '../lib/status-moves'
   import { data } from '../state/data.svelte'
   import { popover } from '../state/popover.svelte'
   import { askWait, moveTasks, statusNotice } from '../state/status-changes.svelte'
-  import { discardTask, editor, saveTask } from '../state/task-popover.svelte'
+  import { loadSubtasks, subtasks } from '../state/subtasks.svelte'
+  import { discardTask, editor, openTask, saveTask } from '../state/task-popover.svelte'
   import FormProblems from './FormProblems.svelte'
   import GroupChecks from './GroupChecks.svelte'
+  import Subtasks from './Subtasks.svelte'
 
   const task = $derived(editor.task)
   /** A Done task takes no changes but to its groups and milestone. */
@@ -15,6 +18,26 @@
   const statuses = $derived(
     task ? ALL_STATUSES.filter((s) => s === task.status || (s !== 'Done' && canMove(task.status, s))) : [],
   )
+
+  const parent = $derived(task && subtasks.of === task.id ? subtasks.parent : null)
+
+  // Read again whenever something was saved.
+  $effect(() => {
+    void data.revision
+    void task?.id
+    void task?.parentId
+    untrack(() => {
+      if (task) void loadSubtasks(task)
+    })
+  })
+
+  /** Opens a subtask or the parent in this same popover; what is typed here is kept. */
+  async function show(id: number) {
+    await openTask(id, popover.opener)
+    await tick()
+    // The button that was pressed is gone, and the focus with it.
+    document.querySelector<HTMLElement>('.popover')?.focus()
+  }
 
   function onsubmit(event: SubmitEvent) {
     event.preventDefault()
@@ -45,6 +68,9 @@
     {/if}
     {#if locked}
       <p>This task is done. Reopen it to change anything but its groups and milestone.</p>
+    {/if}
+    {#if parent}
+      <button type="button" class="back" onclick={() => show(parent.id)}>← Parent: {parent.title}</button>
     {/if}
     <fieldset class="fields" disabled={locked}>
       <label>
@@ -86,6 +112,7 @@
         <input type="text" autocomplete="off" bind:value={editor.form.tags} />
       </label>
     </fieldset>
+    <Subtasks {task} onshow={show} />
     <GroupChecks bind:selected={editor.form.groupIds} />
     <label>
       Milestone
@@ -159,6 +186,14 @@
 
   textarea {
     resize: vertical;
+  }
+
+  .back {
+    justify-self: start;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   dl {

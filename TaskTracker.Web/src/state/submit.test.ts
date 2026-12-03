@@ -207,3 +207,16 @@ describe('submitMilestone', () => {
     expect(submission.milestone.problems).toEqual(['Could not add the milestone.'])
   })
 })
+
+describe('a rejected add says why', () => {
+  it('shows the API’s validation message', async () => {
+    const errors = { DueDate: ['DueDate is not a date.'] }
+    const { client } = stubApi(() => json({ title: 'One or more validation errors occurred.', errors }, 400))
+    popover.open = 'task'
+    drafts.task.title = 'Water plants'
+
+    await submitTask(client)
+
+    expect(submission.task.problems).toEqual(['Could not add the task. DueDate is not a date.'])
+  })
+})

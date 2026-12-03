@@ -5,6 +5,7 @@ import { unwrap } from './unwrap'
 export type TaskQuery = {
   status?: Status[]
   groupId?: number[]
+  parentId?: number
   topLevel?: boolean
   overdue?: boolean
   milestoneId?: number

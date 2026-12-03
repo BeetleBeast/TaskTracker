@@ -1,6 +1,8 @@
 import { api } from '../api/client'
 import { listTasks } from '../api/tasks'
 import type { Task } from '../api/types'
+import { offMapReason } from '../lib/group-map/find'
+import { filter } from './filter.svelte'
 import { handleApiError } from './session.svelte'
 
 /*
@@ -20,6 +22,13 @@ export const search = $state({
 })
 
 const SHOWN = 10
+
+/** Hands a chosen result to the Group map. */
+export function pickResult(task: Task): void {
+  search.picked = task
+  // Or the text would go on hiding every other task. For one the map cannot show it stays, to choose again.
+  if (offMapReason(task) === null) filter.search = ''
+}
 
 /** Goes up with every search, so that late answers to earlier ones are dropped. */
 let latest = 0
