@@ -65,3 +65,21 @@ describe('groupWeights', () => {
     expect(groupWeights([group(1), group(2, 1)], new Map([[1, 10]]), sample, tree).get(1)).toBe(8)
   })
 })
+
+describe('groups with cards that show content', () => {
+  const groups = [{ id: 1, parentId: null, taskCount: 40 }]
+
+  it('are sized for tall cards in the share the sample has them', () => {
+    const sample = [
+      { groupIds: [1], description: 'Long' },
+      { groupIds: [1], tags: ['a'] },
+      { groupIds: [1] },
+      { groupIds: [1] },
+    ]
+    expect(groupWeights(groups, new Map([[1, 40]]), sample, new Map()).get(1)).toBe(60)
+  })
+
+  it('are left alone with an empty sample', () => {
+    expect(groupWeights(groups, new Map([[1, 40]]), [], new Map()).get(1)).toBe(40)
+  })
+})

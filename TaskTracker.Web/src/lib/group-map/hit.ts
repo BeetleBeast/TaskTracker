@@ -1,12 +1,12 @@
 import { area, overlaps, type Rect } from './geometry'
-import { CARD, type Placed } from './place-tasks'
+import { cardBox, type Placed } from './place-tasks'
 import { NO_GROUP, withAncestors } from './regions'
 
 // What is under a selection rectangle or the pointer, in world units.
 
 /** The ids of the cards whose box shares area with `r` (`w` and `h` not negative), in the order given. */
 export function cardsInRect(placed: Placed[], r: Rect): number[] {
-  return placed.filter((p) => overlaps({ x: p.x, y: p.y, w: CARD.w, h: CARD.h }, r)).map((p) => p.id)
+  return placed.filter((p) => overlaps(cardBox(p), r)).map((p) => p.id)
 }
 
 /**

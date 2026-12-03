@@ -102,3 +102,11 @@ describe('coversExactly', () => {
     expect(coversExactly(rects, [1, 2])).toBe(false)
   })
 })
+
+describe('a layout saved before cards could be tall', () => {
+  it('is not used', () => {
+    const old = JSON.stringify({ key: 'k', rects: [[1, 0, 0, 200, 100]] })
+    const storage = { getItem: (name: string) => (name === 'tasktracker.groupMap.layout.2' ? old : null) } as Storage
+    expect(loadLayout('k', storage)).toBeNull()
+  })
+})

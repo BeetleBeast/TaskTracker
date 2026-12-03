@@ -1,0 +1,40 @@
+import type { Task } from '../api/types'
+
+/** The most lines a card grows by to show what is in a task. */
+export const EXTRA_LINES = 3
+
+/** What a card shows besides its title and date. `''` means none. */
+export type CardContent = {
+  description: string
+  /** How many of the extra lines the description may take. */
+  descriptionLines: 2 | 3
+  /** Tags, links and who or what the task waits on, on one line. */
+  info: string
+}
+
+type Source = Partial<Pick<Task, 'description' | 'tags' | 'links' | 'waitingOn'>>
+
+/** How many map slots high the task's card is. */
+export const cardRows = (task: Source): 1 | 2 => (cardContent(task) ? 2 : 1)
+
+/**
+ * Whether a map card shows its content: only at full zoom, and only in two slots. In one slot the
+ * content would push the title out of the card.
+ */
+export const showsContent = (lod: 'dot' | 'chip' | 'compact' | 'full', rows: 1 | 2): boolean =>
+  lod === 'full' && rows === 2
+
+/** Null for a task with nothing to show: its card stays the normal size. */
+export function cardContent(task: Source): CardContent | null {
+  const description = (task.description ?? '').replace(/\s+/g, ' ').trim()
+  const links = task.links?.length ?? 0
+  const info = [
+    (task.tags ?? []).map((tag) => `#${tag}`).join(' '),
+    links === 0 ? '' : `${links} ${links === 1 ? 'link' : 'links'}`,
+    task.waitingOn ? `Waiting on ${task.waitingOn}` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ')
+  if (!description && !info) return null
+  return { description, descriptionLines: info ? 2 : 3, info }
+}

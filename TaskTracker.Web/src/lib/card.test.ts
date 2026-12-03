@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cardKeyAction, isRepeatClick } from './card'
+import { cardClickAction, cardKeyAction, isRepeatClick } from './card'
 
 const both = { open: true, select: true }
 const selectOnly = { open: false, select: true }
@@ -44,5 +44,22 @@ describe('isRepeatClick', () => {
   it('is false for a single click and for a button pressed with the keyboard', () => {
     expect(isRepeatClick({ detail: 1 })).toBe(false)
     expect(isRepeatClick({ detail: 0 })).toBe(false)
+  })
+})
+
+describe('cardClickAction', () => {
+  const click = (more = {}) => ({ ctrlKey: false, metaKey: false, shiftKey: false, ...more })
+  const both = { open: true, select: true }
+
+  it('opens on a plain click', () => expect(cardClickAction(click(), both)).toBe('open'))
+
+  it.each(['ctrlKey', 'metaKey', 'shiftKey'])('selects with %s', (key) => {
+    expect(cardClickAction(click({ [key]: true }), both)).toBe('select')
+  })
+
+  it('selects where there is nothing to open, and does nothing where there is neither', () => {
+    expect(cardClickAction(click(), { open: false, select: true })).toBe('select')
+    expect(cardClickAction(click(), { open: false, select: false })).toBeNull()
+    expect(cardClickAction(click({ ctrlKey: true }), { open: true, select: false })).toBeNull()
   })
 })

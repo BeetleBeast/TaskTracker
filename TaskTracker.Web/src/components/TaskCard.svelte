@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Group, Task } from '../api/types'
-  import { cardKeyAction, isRepeatClick } from '../lib/card'
+  import { cardClickAction, cardKeyAction, isRepeatClick } from '../lib/card'
+  import { cardContent } from '../lib/card-content'
   import { isOverdue } from '../lib/due'
   import { isInGroup } from '../lib/groups'
   import { STATUS_LABELS } from '../lib/status'
@@ -17,22 +18,38 @@
     onselect,
     onopen,
     onremovegroup,
+    oncomplete,
+    showContent = true,
   }: {
     task: Task
     /** The task's groups, resolved from `task.groupIds` by the caller. */
     groups: Group[]
     size?: 'chip' | 'compact' | 'full'
     selected?: boolean
-    /** A click, or Space on the focused card; Enter too without `onopen`. */
+    /** Ctrl, Cmd or Shift-click, or Space on the focused card; any click and Enter too without `onopen`. */
     onselect?: (e: MouseEvent | KeyboardEvent) => void
-    /** Enter on the focused card. */
-    onopen?: () => void
+    /** A click, or Enter on the focused card. Gets the card, to give the focus back to. */
+    onopen?: (card: HTMLElement) => void
     /** Where the marks show (size 'full'), puts a button beside each to take the task out of that group. */
     onremovegroup?: (groupId: number) => void
+    /** Puts a button on the card that completes the task. */
+    oncomplete?: () => void
+    /** Whether a task's description, tags, links and wait are shown, where the size has room. */
+    showContent?: boolean
   } = $props()
 
   const interactive = $derived(onselect !== undefined || onopen !== undefined)
   const removable = $derived(onremovegroup !== undefined && size === 'full' && groups.length > 0)
+  const completable = $derived(
+    oncomplete !== undefined && size !== 'chip' && task.status !== 'Done' && task.status !== 'Cancelled',
+  )
+  const extra = $derived(showContent && size !== 'chip' ? cardContent(task) : null)
+
+  function onclick(event: MouseEvent & { currentTarget: HTMLElement }) {
+    const action = cardClickAction(event, { open: onopen !== undefined, select: onselect !== undefined })
+    if (action === 'open') onopen!(event.currentTarget)
+    else if (action === 'select') onselect!(event)
+  }
 
   // Not a button element: it could not hold what the card may need to.
   function onkeydown(event: KeyboardEvent) {
@@ -42,7 +59,7 @@
     if (!action) return
     // Space would scroll the page.
     event.preventDefault()
-    if (action === 'open') onopen!()
+    if (action === 'open') onopen!(event.currentTarget as HTMLElement)
     else if (action === 'select') onselect!(event)
   }
 
@@ -80,6 +97,12 @@
       <StatusGlyph status={task.status} size={14} />
       <span class="title" title={task.title}>{task.title}</span>
     </span>
+    {#if extra?.description}
+      <span class="description" style:--lines={extra.descriptionLines}>{extra.description}</span>
+    {/if}
+    {#if extra?.info}
+      <span class="info">{extra.info}</span>
+    {/if}
     <span class="row meta">
       {#if due}
         <time datetime={task.dueDate}>{shortDate(due)}</time>
@@ -94,9 +117,9 @@
             <span class="sr-only">Priority {task.priority}</span>
           </span>
         {/if}
-        {#if !removable}
-          <span class="end"><GroupMark {groups} /></span>
-        {/if}
+      {/if}
+      {#if !removable && groups.length > 0}
+        <span class="end"><GroupMark {groups} /></span>
       {/if}
     </span>
   {/if}
@@ -111,34 +134,45 @@
     tabindex={interactive ? 0 : undefined}
     aria-pressed={onselect ? selected : undefined}
     title={chipTitle}
-    onclick={onselect}
+    onclick={interactive ? onclick : undefined}
     onkeydown={interactive ? onkeydown : undefined}
   >
     {@render content()}
   </div>
 {/snippet}
 
-{#if removable}
+{#if removable || completable}
   <!-- The buttons lie over the card but outside it: a button cannot hold other buttons. -->
   <div class="frame">
     {@render card()}
-    <span class={['removals', { dimmed }]}>
-      {#each groups.slice(0, 3) as group (group.id)}
-        <span class="removal">
-          <GroupMark groups={[group]} />
-          <button
-            type="button"
-            class="remove"
-            aria-label="Remove from {group.name}"
-            title="Remove from {group.name}"
-            onclick={(event) => !isRepeatClick(event) && onremovegroup!(group.id)}>×</button
-          >
-        </span>
-      {/each}
-      {#if groups.length > 3}
-        <span>+{groups.length - 3}</span>
-      {/if}
-    </span>
+    {#if completable}
+      <button
+        type="button"
+        class="complete"
+        aria-label="Complete {task.title}"
+        title="Complete"
+        onclick={(event) => !isRepeatClick(event) && oncomplete!()}>✓</button
+      >
+    {/if}
+    {#if removable}
+      <span class={['removals', { dimmed }]}>
+        {#each groups.slice(0, 3) as group (group.id)}
+          <span class="removal">
+            <GroupMark groups={[group]} />
+            <button
+              type="button"
+              class="remove"
+              aria-label="Remove from {group.name}"
+              title="Remove from {group.name}"
+              onclick={(event) => !isRepeatClick(event) && onremovegroup!(group.id)}>×</button
+            >
+          </span>
+        {/each}
+        {#if groups.length > 3}
+          <span>+{groups.length - 3}</span>
+        {/if}
+      </span>
+    {/if}
   </div>
 {:else}
   {@render card()}
@@ -205,6 +239,46 @@
     color: var(--muted);
     font-size: 0.75rem;
     white-space: nowrap;
+  }
+
+  /* At most three lines between them, whatever is in them. */
+  .description {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: var(--lines);
+    line-clamp: var(--lines);
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    flex: none;
+    font-size: 0.75rem;
+    line-height: 0.9375rem;
+  }
+
+  .info {
+    flex: none;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--muted);
+    font-size: 0.75rem;
+    line-height: 0.9375rem;
+  }
+
+  .complete {
+    position: absolute;
+    top: 0.15rem;
+    right: 0.15rem;
+    min-width: 1.25rem;
+    height: 1.25rem;
+    padding: 0;
+    line-height: 1;
+    background: var(--surface);
+  }
+
+  /* Shown only where the card is pointed at, focused or selected, as the remove buttons are. */
+  .frame:not(:hover, :focus-within, :has(> .selected)) .complete {
+    opacity: 0;
+    pointer-events: none;
   }
 
   .end {

@@ -1,3 +1,4 @@
+import { cardRows } from '../lib/card-content'
 import { untrack } from 'svelte'
 import { SvelteMap } from 'svelte/reactivity'
 import { api, UnauthorizedError } from '../api/client'
@@ -21,7 +22,7 @@ import {
   sampleQuery,
   type Cursor,
 } from '../lib/group-map/loader'
-import { CARD, placeTasks, type Overflow, type Placed } from '../lib/group-map/place-tasks'
+import { cardBox, type Overflow, type Placed, placeTasks } from '../lib/group-map/place-tasks'
 import { hasDrawnGroup, NO_GROUP, placementFor, withAncestors } from '../lib/group-map/regions'
 import type { Lod } from '../lib/group-map/viewport'
 import { groupWeights } from '../lib/group-map/weights'
@@ -273,6 +274,9 @@ export async function retidy(client = api): Promise<boolean> {
 
 // Placement.
 
+/** A task with content to show gets a tall card. */
+const rowsOf = (task: object) => cardRows(task as Task)
+
 /** What map.placed holds, without the $state proxy, which is slow to read through. */
 let shown: Placed[] = []
 /** Where each task's card last was in this layout, so that a task loaded again goes back there. */
@@ -288,7 +292,7 @@ function place(): void {
   if (map.rects.size === 0) return
   // The shown cards come first, so that no task coming back takes the place of one of them.
   const previous = [...shown, ...remembered.values()]
-  const { placed, overflow } = placeTasks([...map.tasks.values()], map.rects, parents, previous)
+  const { placed, overflow } = placeTasks([...map.tasks.values()], map.rects, parents, previous, rowsOf)
   shown = placed
   for (const card of placed) remembered.set(card.id, card)
   map.placed = placed
@@ -658,7 +662,7 @@ export function evictFar(visibleWorld: Rect): void {
     const areas = new Map<string, Rect | undefined>()
     const areaOf = (task: Task): Rect | undefined => {
       const card = cards.get(task.id)
-      if (card) return { x: card.x, y: card.y, w: CARD.w, h: CARD.h }
+      if (card) return cardBox(card)
       const set = task.groupIds.join()
       if (!areas.has(set)) areas.set(set, map.rects.get(placementFor(task.groupIds, map.rects, parents).main))
       return areas.get(set)

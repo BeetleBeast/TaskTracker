@@ -1,3 +1,4 @@
+import { cardRows } from '../card-content'
 import { withAncestors } from './regions'
 
 /*
@@ -20,6 +21,7 @@ export function groupWeights(
   groups: readonly { id: number; parentId: number | null; taskCount: number }[],
   counts: ReadonlyMap<number, number>,
   sample: readonly { groupIds: number[] }[],
+  // The API cannot count the tasks with content, so their share of the sample stands for every group's.
   parentOf: Parents,
 ): Map<number, number> {
   const drawn = new Set(groups.map((g) => g.id))
@@ -41,12 +43,15 @@ export function groupWeights(
     if (parentId !== null) below.set(parentId, (below.get(parentId) ?? 0) + (counts.get(id) ?? within.get(id) ?? 0))
   }
 
+  const tall = sample.length === 0 ? 0 : sample.filter((t) => cardRows(t as object) === 2).length / sample.length
+
   return new Map(
     groups.map(({ id, taskCount }) => {
       const count = counts.get(id)
       const weight =
         count === undefined ? Math.min(taskCount, own.get(id) ?? 0) : Math.max(0, count - (below.get(id) ?? 0))
-      return [id, weight]
+      // A tall card takes two slots.
+      return [id, Math.round(weight * (1 + tall))]
     }),
   )
 }

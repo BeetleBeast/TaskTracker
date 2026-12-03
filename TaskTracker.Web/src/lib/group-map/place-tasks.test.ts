@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { contains, overlaps, type Rect } from './geometry'
 import { layoutGroups, type LayoutGroup, type OverlapHint } from './groups-layout'
-import { CARD, placeTasks, type Overflow, type Placed, type PlaceTask } from './place-tasks'
+import { CARD, cardBox, placeTasks, type Overflow, type Placed, type PlaceTask } from './place-tasks'
 import { NO_GROUP, withAncestors } from './regions'
 
 const rect = (x: number, y: number, w: number, h: number): Rect => ({ x, y, w, h })
@@ -15,7 +15,7 @@ const task = (id: number, groupIds: number[], minute = id): PlaceTask => ({
   createdAt: new Date(Date.UTC(2026, 0, 1, 0, minute)).toISOString(),
 })
 
-const box = (p: Placed): Rect => ({ x: p.x, y: p.y, w: CARD.w, h: CARD.h })
+const box = (p: Placed): Rect => cardBox(p)
 /** The corner of the card's slot, which is a gap above and left of the card: slots are what these tests count in. */
 const slotCorner = (p: Placed): Placed => ({ ...p, x: p.x - CARD.gap, y: p.y - CARD.gap })
 const byId = (placed: Placed[]) => new Map(placed.map((p) => [p.id, p]))
@@ -171,6 +171,60 @@ function expectStable(
 /** The full task list after each page, when `tasks` load `size` at a time in the given order. */
 const paged = (tasks: PlaceTask[], size: number) =>
   Array.from({ length: Math.ceil(tasks.length / size) }, (_, i) => tasks.slice(0, (i + 1) * size))
+
+describe('tall cards', () => {
+  const room = (columns: number, rows: number) => new Map([[1, rect(0, 0, columns * SLOT_W + 10, rows * SLOT_H + 10)]])
+  const tall = (...ids: number[]) => (t: PlaceTask) => (ids.includes(t.id) ? 2 : 1) as 1 | 2
+  const at = (p: Placed) => [slotCorner(p).x / SLOT_W, slotCorner(p).y / SLOT_H]
+
+  it('take two slots, one above the other', () => {
+    const tasks = [task(1, [1]), task(2, [1]), task(3, [1])]
+    const result = placeTasks(tasks, room(2, 2), noParents, [], tall(1))
+    const placed = byId(result.placed)
+
+    expect(placed.get(1)).toMatchObject({ rows: 2, wants: 2 })
+    expect(cardBox(placed.get(1)!).h).toBe(2 * CARD.h + CARD.gap)
+    expect([at(placed.get(2)!), at(placed.get(3)!)]).toEqual([[1, 0], [1, 1]])
+    expectSound(tasks, room(2, 2), noParents, result)
+  })
+
+  it('are drawn as normal cards where there is no room for two slots, not hidden', () => {
+    const result = placeTasks([task(1, [1])], room(2, 1), noParents, [], tall(1))
+    expect(result.placed[0]).toMatchObject({ rows: 1, wants: 2 })
+    expect(result.overflow).toEqual([])
+  })
+
+  it('leave the slots they pass over to normal cards', () => {
+    const tasks = [task(1, [1]), task(2, [1]), task(3, [1])]
+    const placed = byId(placeTasks(tasks, room(2, 2), noParents, [], tall(2)).placed)
+    expect([at(placed.get(2)!), at(placed.get(3)!)]).toEqual([[1, 0], [0, 1]])
+  })
+
+  it('stay put when older tasks arrive, and move only when their own size changes', () => {
+    const rects = room(3, 4)
+    const first = placeTasks([task(5, [1]), task(6, [1])], rects, noParents, [], tall(5))
+    const more = [task(1, [1]), task(5, [1]), task(6, [1])]
+    const second = placeTasks(more, rects, noParents, first.placed, tall(5))
+    for (const p of first.placed) expect(byId(second.placed).get(p.id)).toEqual(p)
+
+    const third = placeTasks(more, rects, noParents, second.placed, tall(5, 6))
+    expect(byId(third.placed).get(6)).toMatchObject({ rows: 2, wants: 2 })
+    expect(byId(third.placed).get(5)).toEqual(byId(second.placed).get(5))
+    expectSound(more, rects, noParents, third)
+  })
+
+  it('never break the rules, whatever the layout', () => {
+    for (let seed = 1; seed <= 60; seed++) {
+      const { rects, parentOf, tasks } = randomWorld(seed * 977, 4 + (seed % 9), 30 + (seed % 60))
+      const rows = (t: PlaceTask) => ((t.id * seed) % 3 === 0 ? 2 : 1) as 1 | 2
+      const first = placeTasks(tasks.slice(0, 20), rects, parentOf, [], rows)
+      const second = placeTasks(tasks, rects, parentOf, first.placed, rows)
+      expectSound(tasks, rects, parentOf, second, `seed ${seed}`)
+      for (const p of first.placed) expect(byId(second.placed).get(p.id), `seed ${seed}`).toEqual(p)
+      expect(placeTasks(tasks, rects, parentOf, second.placed, rows), `seed ${seed}`).toEqual(second)
+    }
+  })
+})
 
 describe('placeTasks', () => {
   // Room for 3 columns and 2 rows of slots.

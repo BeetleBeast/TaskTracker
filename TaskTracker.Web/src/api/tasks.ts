@@ -1,5 +1,5 @@
 import { api, ifMatch } from './client'
-import type { NewTask, Status, Task } from './types'
+import type { NewTask, Status, Task, TaskPatch } from './types'
 import { unwrap } from './unwrap'
 
 export type TaskQuery = {
@@ -42,4 +42,34 @@ export async function setTaskGroups(
       body: { groupIds },
     }),
   )
+}
+
+/** The path and If-Match header of a write to one task. */
+const writing = (task: Pick<Task, 'id' | 'version'>) => ({
+  params: { path: { id: task.id }, header: ifMatch(task.version) },
+})
+
+export async function getTask(id: number, client = api): Promise<Task> {
+  return unwrap(await client.GET('/api/Tasks/{id}', { params: { path: { id } } }))
+}
+
+/** Changes only the fields in `patch`; a null clears one. */
+export async function patchTask(task: Pick<Task, 'id' | 'version'>, patch: TaskPatch, client = api): Promise<Task> {
+  return unwrap(await client.PATCH('/api/Tasks/{id}', { ...writing(task), body: patch }))
+}
+
+export async function completeTask(task: Pick<Task, 'id' | 'version'>, client = api): Promise<Task> {
+  return unwrap(await client.POST('/api/Tasks/{id}/complete', writing(task)))
+}
+
+export async function reopenTask(task: Pick<Task, 'id' | 'version'>, client = api): Promise<Task> {
+  return unwrap(await client.POST('/api/Tasks/{id}/reopen', writing(task)))
+}
+
+export async function setTaskMilestone(
+  task: Pick<Task, 'id' | 'version'>,
+  milestoneId: number | null,
+  client = api,
+): Promise<Task> {
+  return unwrap(await client.PUT('/api/Tasks/{id}/milestone', { ...writing(task), body: { milestoneId } }))
 }

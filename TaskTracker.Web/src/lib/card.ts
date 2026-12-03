@@ -19,3 +19,16 @@ export function cardKeyAction(
   if (!open && !select) return null
   return repeat ? 'repeat' : open ? 'open' : 'select'
 }
+
+/**
+ * What a click on a task card does: it opens the task, or with Ctrl, Cmd or Shift selects it. Where
+ * there is nothing to open, every click selects.
+ */
+export function cardClickAction(
+  event: Pick<MouseEvent, 'ctrlKey' | 'metaKey' | 'shiftKey'>,
+  can: { open: boolean; select: boolean },
+): 'open' | 'select' | null {
+  const modified = event.ctrlKey || event.metaKey || event.shiftKey
+  if (can.open && !modified) return 'open'
+  return can.select ? 'select' : null
+}

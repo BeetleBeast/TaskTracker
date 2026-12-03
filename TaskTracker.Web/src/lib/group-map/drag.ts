@@ -1,3 +1,5 @@
+import type { Task } from '../../api/types'
+import { cardRows } from '../card-content'
 import { addGroupIds, BULK_CAP, listOf, MAX_GROUPS } from './drop'
 import type { Rect } from './geometry'
 import { placeTasks, type Placed, type PlaceTask } from './place-tasks'
@@ -171,8 +173,9 @@ export function landingSlots(
 ): Placed[] {
   if (changes.length === 0) return []
   const next = new Map(changes.map((c) => [c.id, c.groupIds]))
-  const after = tasks.map(({ id, createdAt, groupIds }) => ({ id, createdAt, groupIds: next.get(id) ?? groupIds }))
-  return placeTasks(after, rects, parentOf, previous).placed.filter((p) => next.has(p.id))
+  // The whole of each task: what it has to show decides how big its card is.
+  const after = tasks.map((task) => ({ ...task, groupIds: next.get(task.id) ?? task.groupIds }))
+  return placeTasks(after, rects, parentOf, previous, (t) => cardRows(t as object as Task)).placed.filter((p) => next.has(p.id))
 }
 
 /** What double-clicking a group says. `total` is not known for the tasks in no group. */

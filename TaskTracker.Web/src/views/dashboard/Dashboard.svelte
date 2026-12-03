@@ -10,6 +10,8 @@
   import { data } from '../../state/data.svelte'
   import { filter } from '../../state/filter.svelte'
   import { selected, selectOnClick } from '../../state/selection.svelte'
+  import { moveTasks } from '../../state/status-changes.svelte'
+  import { openTask } from '../../state/task-popover.svelte'
   import { handleApiError } from '../../state/session.svelte'
 
   async function fetchDashboard(narrow: TaskQuery, milestoneIds: number[]) {
@@ -121,6 +123,8 @@
               size="compact"
               selected={selected.has(task.id)}
               onselect={(event) => selectOnClick(task.id, event)}
+              onopen={(card) => void openTask(task.id, card)}
+              oncomplete={() => void moveTasks([task], 'Done')}
             />
           </li>
         {/each}

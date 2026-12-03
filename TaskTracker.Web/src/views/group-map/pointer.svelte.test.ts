@@ -116,9 +116,9 @@ beforeEach(() => {
   map.stats.clear()
   for (const t of [task(10, [1]), task(11, [1]), task(12, [2])]) map.tasks.set(t.id, t)
   map.placed = [
-    { id: 10, x: 100, y: 100, main: 1, echoes: [], region: 'a' },
-    { id: 11, x: 100, y: 200, main: 1, echoes: [], region: 'a' },
-    { id: 12, x: 500, y: 100, main: 2, echoes: [], region: 'b' },
+    { id: 10, x: 100, y: 100, main: 1, echoes: [], region: 'a', rows: 1 as const, wants: 1 as const },
+    { id: 11, x: 100, y: 200, main: 1, echoes: [], region: 'a', rows: 1 as const, wants: 1 as const },
+    { id: 12, x: 500, y: 100, main: 2, echoes: [], region: 'b', rows: 1 as const, wants: 1 as const },
   ]
   camera = new Camera(() => {})
   camera.width = 800

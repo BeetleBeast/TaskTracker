@@ -8,7 +8,8 @@
   import { dragNote, isTextEntry, isUndoKey, landingSlots, previewDrop } from '../../lib/group-map/drag'
   import { aboveLabelWidth, drawOrder, labelArea, overlapAreas, readingOrder, visibleCards } from '../../lib/group-map/draw'
   import { mapShortcut, selectionBounds } from '../../lib/group-map/keys'
-  import { CARD } from '../../lib/group-map/place-tasks'
+  import { showsContent } from '../../lib/card-content'
+  import { CARD, cardBox } from '../../lib/group-map/place-tasks'
   import { NO_GROUP } from '../../lib/group-map/regions'
   import { countableGroupIds, fitRects, lodFor, visibleGroupIds, visibleWorldRect } from '../../lib/group-map/viewport'
   import { groupsOf, isInGroup } from '../../lib/groups'
@@ -29,6 +30,8 @@
   import { closePopover, openPopover, popover } from '../../state/popover.svelte'
   import { search } from '../../state/search.svelte'
   import { selected, selectOnClick } from '../../state/selection.svelte'
+  import { moveTasks } from '../../state/status-changes.svelte'
+  import { openTask } from '../../state/task-popover.svelte'
   import { session } from '../../state/session.svelte'
   import { ui } from '../../state/ui.svelte'
   import { undo } from '../../state/undo.svelte'
@@ -41,7 +44,7 @@
   import Minimap from './Minimap.svelte'
   import { MapPointer } from './pointer.svelte'
   import { Seek } from './seek.svelte'
-  import Toast from './Toast.svelte'
+  import Toast from '../../components/Toast.svelte'
 
   // The camera and what moves it.
 
@@ -163,7 +166,10 @@
 
   const seek = new Seek({
     schedule: scheduleLoad,
-    flyTo: (card) => camera.flyTo({ cx: card.x + CARD.w / 2, cy: card.y + CARD.h / 2, scale: 1 }),
+    flyTo: (card) => {
+      const box = cardBox(card)
+      camera.flyTo({ cx: box.x + box.w / 2, cy: box.y + box.h / 2, scale: 1 })
+    },
   })
 
   $effect(() => {
@@ -400,7 +406,7 @@
               <span
                 class={['task-dot', { dimmed, selected: selected.has(card.id), lifted: lifted.has(card.id) }]}
                 style:left="{card.x + CARD.w / 2}px"
-                style:top="{card.y + CARD.h / 2}px"
+                style:top="{card.y + cardBox(card).h / 2}px"
                 style:background="var(--status-{task.status})"
               ></span>
             {:else}
@@ -412,7 +418,7 @@
                 style:left="{card.x}px"
                 style:top="{card.y}px"
                 style:width="{CARD.w}px"
-                style:height="{CARD.h}px"
+                style:height="{cardBox(card).h}px"
               >
                 <TaskCard
                   {task}
@@ -420,6 +426,9 @@
                   size={lod}
                   selected={selected.has(card.id)}
                   onselect={(event) => selectOnClick(card.id, event)}
+                  onopen={(element) => void openTask(card.id, element)}
+                  oncomplete={() => void moveTasks([task], 'Done')}
+                  showContent={showsContent(lod, card.rows)}
                   onremovegroup={(groupId) => remove(card.id, groupId)}
                 />
                 {#if card.echoes.length > 0}
@@ -450,7 +459,7 @@
             style:left="{slot.x}px"
             style:top="{slot.y}px"
             style:width="{CARD.w}px"
-            style:height="{CARD.h}px"
+            style:height="{cardBox(slot).h}px"
           ></div>
         {/each}
       </div>
@@ -553,6 +562,7 @@
 
   <div class="toast-place">
     <Toast
+      shortcut="Control+Z"
       message={changes.message}
       lasting={changes.busy}
       onundo={changes.undoable ? () => void undoChange() : undefined}

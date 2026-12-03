@@ -1,7 +1,12 @@
 <script lang="ts">
   // Says what a change did, for 8 seconds, or for as long as it is `lasting`. It stays in the page while
   // empty, so that screen readers hear what is put into it.
-  let { message, lasting = false, onundo }: { message: string; lasting?: boolean; onundo?: () => void } = $props()
+  let {
+    message,
+    lasting = false,
+    onundo,
+    shortcut,
+  }: { message: string; lasting?: boolean; onundo?: () => void; shortcut?: string } = $props()
 
   let expired = $state(false)
 
@@ -18,7 +23,7 @@
     <div class="toast">
       <span>{message}</span>
       {#if onundo}
-        <button type="button" aria-keyshortcuts="Control+Z" onclick={onundo}>Undo</button>
+        <button type="button" aria-keyshortcuts={shortcut} onclick={onundo}>Undo</button>
       {/if}
     </div>
   {/if}

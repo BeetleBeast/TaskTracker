@@ -68,3 +68,31 @@ describe('TaskCard under a highlighted group', () => {
     ui.highlightGroupId = null
   })
 })
+
+describe('TaskCard with content to show', () => {
+  const full = { ...task, description: 'Ask about the quote', tags: ['phone'], links: [] } as Task
+
+  it('shows the description and the info line, at most as many lines as there is room for', () => {
+    const body = html({ task: full })
+    expect(body).toContain('Ask about the quote')
+    expect(body).toContain('#phone')
+    expect(body).toContain('--lines: 2')
+  })
+
+  it('shows neither for a card with only a title, as a chip, or when told not to', () => {
+    expect(html()).not.toContain('description')
+    expect(html({ task: full, size: 'chip' })).not.toContain('Ask about')
+    expect(html({ task: full, showContent: false })).not.toContain('Ask about')
+  })
+
+  it('shows the group mark on a compact card', () => {
+    expect(html({ size: 'compact' })).toContain('coding')
+    expect(html({ size: 'compact', groups: [] })).not.toContain('class="end')
+  })
+
+  it('has a complete button outside the clickable area', () => {
+    const body = html({ onopen: noop, oncomplete: noop })
+    expect(body).toContain('aria-label="Complete Write it"')
+    expect(body.indexOf('aria-label="Complete')).toBeGreaterThan(body.indexOf('role="button"'))
+  })
+})

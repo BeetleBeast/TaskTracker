@@ -1,5 +1,5 @@
 import { union, type Rect } from './geometry'
-import { CARD, type Placed } from './place-tasks'
+import { cardBox, type Placed } from './place-tasks'
 
 // The map's keyboard shortcuts.
 
@@ -29,6 +29,6 @@ export function mapShortcut(
 
 /** The box around the selected tasks' cards, or null when none of them has one. */
 export function selectionBounds(placed: readonly Placed[], selected: ReadonlySet<number>): Rect | null {
-  const boxes = placed.filter((p) => selected.has(p.id)).map((p) => ({ x: p.x, y: p.y, w: CARD.w, h: CARD.h }))
+  const boxes = placed.filter((p) => selected.has(p.id)).map(cardBox)
   return boxes.length > 0 ? union(boxes) : null
 }

@@ -228,3 +228,25 @@ describe('columnPager', () => {
     expect(requests).toHaveLength(1)
   })
 })
+
+describe('columnPager reloading', () => {
+  const kept = { ...emptyColumn('ToDo'), items: Array.from({ length: 60 }, (_, i) => task(i + 1)), total: 80 }
+
+  it('keeps what is shown until the answer is there, and asks for as many tasks as before', async () => {
+    const queries: TaskQuery[] = []
+    const shown: ColumnState[] = []
+    const fetchPage = async (query: TaskQuery) => {
+      queries.push(query)
+      return { items: [task(2), task(3)], total: 2 }
+    }
+    const pager = columnPager('ToDo', {}, fetchPage, (s) => shown.push(s), () => false, kept)
+    expect(shown).toEqual([])
+
+    await pager.next()
+
+    expect(queries[0]).toMatchObject({ offset: 0, limit: 60 })
+    expect(shown).toHaveLength(1)
+    expect(shown[0].column.items.map((t) => t.id)).toEqual([2, 3])
+    expect(shown[0].column.done).toBe(true)
+  })
+})

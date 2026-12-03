@@ -1,0 +1,152 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createApi } from '../api/client'
+import type { Task } from '../api/types'
+import { data } from './data.svelte'
+import { popover } from './popover.svelte'
+import { session } from './session.svelte'
+import { askWait, moveTasks, statusNotice, undoMove, waiting } from './status-changes.svelte'
+
+const task = (id: number, status: string, more: Partial<Task> = {}) =>
+  ({ id, title: `t${id}`, status, version: `V${id}`, waitingOn: null, followUpDate: null, dueDate: null, ...more }) as Task
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+
+type Call = { method: string; path: string; ifMatch: string | null; body: unknown }
+
+/** Answers each write with the task in its new status and a new version. */
+function server(answer?: (call: Call, id: number) => Response | undefined) {
+  const calls: Call[] = []
+  const flight = { now: 0, most: 0 }
+  let saves = 0
+  const stub = async (req: Request) => {
+    const path = new URL(req.url).pathname
+    const text = await req.clone().text()
+    const call = { method: req.method, path, ifMatch: req.headers.get('If-Match'), body: text ? JSON.parse(text) : undefined }
+    calls.push(call)
+    flight.most = Math.max(flight.most, ++flight.now)
+    await new Promise((resolve) => setTimeout(resolve, 1))
+    flight.now--
+    const id = Number(path.split('/')[3])
+    const status = path.endsWith('/complete') ? 'Done' : path.endsWith('/reopen') ? 'ToDo' : (call.body as Task).status
+    return answer?.(call, id) ?? json(task(id, status, { version: `s${++saves}` }))
+  }
+  return { client: createApi(stub as unknown as typeof fetch, 'http://localhost'), calls, flight }
+}
+
+const short = (calls: Call[]) => calls.map((c) => `${c.method} ${c.path.replace('/api/Tasks/', '')} ${c.ifMatch}`)
+
+beforeEach(async () => {
+  statusNotice.message = ''
+  statusNotice.undoable = false
+  statusNotice.busy = false
+  session.needsLogin = false
+  popover.open = null
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  // Forget the undo of the test before.
+  await moveTasks([], 'ToDo')
+})
+afterEach(() => vi.restoreAllMocks())
+
+describe('moveTasks', () => {
+  it('patches the status with the version, says so and has the views reload', async () => {
+    const { client, calls } = server()
+    const revision = data.revision
+
+    await moveTasks([task(1, 'ToDo')], 'InProgress', undefined, client)
+
+    expect(short(calls)).toEqual(['PATCH 1 "V1"'])
+    expect(calls[0].body).toEqual({ status: 'InProgress' })
+    expect(statusNotice).toMatchObject({ message: 'Moved “t1” to In progress.', undoable: true, busy: false })
+    expect(data.revision).toBe(revision + 1)
+  })
+
+  it('sends the wait with a move to Waiting', async () => {
+    const { client, calls } = server()
+    await moveTasks([task(1, 'ToDo')], 'Waiting', { waitingOn: ' Sam ', followUpDate: '2026-12-05' }, client)
+    expect(calls[0].body).toEqual({ status: 'Waiting', waitingOn: 'Sam', followUpDate: '2026-12-05T09:00:00' })
+  })
+
+  it('leaves out the tasks that may not move there, and says how many', async () => {
+    const { client, calls } = server()
+    await moveTasks([task(1, 'Backlog'), task(2, 'ToDo')], 'InReview', undefined, client)
+    expect(short(calls)).toEqual(['PATCH 2 "V2"'])
+    expect(statusNotice.message).toBe('Moved “t2” to In review. 1 cannot move there.')
+  })
+
+  it('completes through complete, and reopens through reopen', async () => {
+    const { client, calls } = server()
+    await moveTasks([task(1, 'InProgress')], 'Done', undefined, client)
+    expect(statusNotice.message).toBe('Completed “t1”.')
+    await moveTasks([task(2, 'Cancelled')], 'ToDo', undefined, client)
+    expect(short(calls)).toEqual(['POST 1/complete "V1"', 'POST 2/reopen "V2"'])
+  })
+
+  it('does not call a repeating task done, nor offer to undo it', async () => {
+    const { client } = server((_, id) => json(task(id, 'ToDo', { dueDate: '2026-12-12T09:00:00', version: 's1' })))
+    await moveTasks([task(1, 'InProgress')], 'Done', undefined, client)
+    expect(statusNotice.message).toMatch(/^“t1” repeats: next due /)
+    expect(statusNotice.undoable).toBe(false)
+  })
+
+  it('shows why the API refused, and saves the others', async () => {
+    const { client } = server((_, id) =>
+      id === 1 ? json({ title: 'Task is blocked', detail: 'Blocked by task 9.' }, 409) : undefined,
+    )
+    await moveTasks([task(1, 'ToDo'), task(2, 'ToDo')], 'InProgress', undefined, client)
+    expect(statusNotice.message).toBe('Moved “t2” to In progress. 1 was not changed: Blocked by task 9.')
+  })
+
+  it('moves at most 200 tasks, 4 at a time, and ignores a second action meanwhile', async () => {
+    const { client, calls, flight } = server()
+    const many = Array.from({ length: 205 }, (_, i) => task(i + 1, 'ToDo'))
+
+    const first = moveTasks(many, 'InProgress', undefined, client)
+    await moveTasks([task(900, 'ToDo')], 'Done', undefined, client)
+    await first
+
+    expect(calls).toHaveLength(200)
+    expect(flight.most).toBe(4)
+    expect(statusNotice.message).toBe(
+      'Moved 200 tasks to In progress. 5 were left for another go. Another change was asked for while this one saved: do it again.',
+    )
+  })
+
+  it('signs out on a 401 and keeps what saved undoable', async () => {
+    const { client } = server((_, id) => (id === 2 ? json({}, 401) : undefined))
+    await moveTasks([task(1, 'ToDo'), task(2, 'ToDo')], 'InProgress', undefined, client)
+    expect(session.needsLogin).toBe(true)
+    expect(statusNotice.undoable).toBe(true)
+  })
+})
+
+describe('undoMove', () => {
+  it('reopens a completed task and puts its earlier status and wait back, with the new versions', async () => {
+    const { client, calls } = server()
+    const was = task(1, 'Waiting', { waitingOn: 'Sam', followUpDate: '2026-12-05T14:00:00' })
+    await moveTasks([was], 'Done', undefined, client)
+
+    await undoMove(client)
+
+    expect(short(calls)).toEqual(['POST 1/complete "V1"', 'POST 1/reopen "s1"', 'PATCH 1 "s2"'])
+    expect(calls[2].body).toEqual({ status: 'Waiting', waitingOn: 'Sam', followUpDate: '2026-12-05T14:00:00' })
+    expect(statusNotice).toMatchObject({ message: 'Undone.', undoable: false })
+  })
+
+  it('patches an ordinary move back, once', async () => {
+    const { client, calls } = server()
+    await moveTasks([task(1, 'Backlog')], 'InProgress', undefined, client)
+    await undoMove(client)
+    await undoMove(client)
+    expect(short(calls)).toEqual(['PATCH 1 "V1"', 'PATCH 1 "s1"'])
+    expect(calls[1].body).toEqual({ status: 'Backlog' })
+  })
+})
+
+describe('askWait', () => {
+  it('opens the waiting popover for the tasks', () => {
+    askWait([task(1, 'ToDo')], null)
+    expect(popover.open).toBe('waiting')
+    expect(waiting.tasks.map((t) => t.id)).toEqual([1])
+  })
+})

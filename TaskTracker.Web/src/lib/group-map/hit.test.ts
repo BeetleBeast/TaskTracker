@@ -4,7 +4,7 @@ import { cardsInRect, groupsAt } from './hit'
 import { CARD, type Placed } from './place-tasks'
 import { NO_GROUP } from './regions'
 
-const card = (id: number, x: number, y: number): Placed => ({ id, x, y, main: 1, echoes: [], region: 'r' })
+const card = (id: number, x: number, y: number): Placed => ({ id, x, y, main: 1, echoes: [], region: 'r', rows: 1 as const, wants: 1 as const })
 
 describe('cardsInRect', () => {
   const placed = [card(1, 0, 0), card(2, 300, 0), card(3, 0, 200)]

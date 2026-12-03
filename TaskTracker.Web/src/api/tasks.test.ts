@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import { createApi } from './client'
-import { countTasks, createTask, listTasks, setTaskGroups } from './tasks'
+import {
+  completeTask,
+  countTasks,
+  createTask,
+  getTask,
+  listTasks,
+  patchTask,
+  reopenTask,
+  setTaskGroups,
+  setTaskMilestone,
+} from './tasks'
 
 type Seen = { url: string; method: string; ifMatch: string | null; body: unknown }
 
@@ -71,5 +81,39 @@ describe('createTask', () => {
     expect(new URL(seen[0].url).pathname).toBe('/api/Tasks')
     expect(seen[0].body).toEqual({ title: 'Water plants' })
     expect(result).toEqual(task)
+  })
+})
+
+describe('changing one task', () => {
+  const task = { id: 5, version: 'V1' }
+  const path = (url: string) => new URL(url).pathname
+
+  it('getTask reads it fresh', async () => {
+    const { client, seen } = stubApi({ id: 5 })
+    await getTask(5, client)
+    expect([seen[0].method, path(seen[0].url)]).toEqual(['GET', '/api/Tasks/5'])
+  })
+
+  it('patchTask sends the fields given, nulls included, with If-Match', async () => {
+    const { client, seen } = stubApi({ id: 5 })
+    await patchTask(task, { priority: null }, client)
+    expect([seen[0].method, path(seen[0].url), seen[0].ifMatch]).toEqual(['PATCH', '/api/Tasks/5', '"V1"'])
+    expect(seen[0].body).toEqual({ priority: null })
+  })
+
+  it.each([
+    ['complete', completeTask],
+    ['reopen', reopenTask],
+  ])('%s posts with If-Match', async (action, call) => {
+    const { client, seen } = stubApi({ id: 5 })
+    await call(task, client)
+    expect([seen[0].method, path(seen[0].url), seen[0].ifMatch]).toEqual(['POST', `/api/Tasks/5/${action}`, '"V1"'])
+  })
+
+  it('setTaskMilestone puts the id, or null', async () => {
+    const { client, seen } = stubApi({ id: 5 })
+    await setTaskMilestone(task, null, client)
+    expect([seen[0].method, path(seen[0].url), seen[0].ifMatch]).toEqual(['PUT', '/api/Tasks/5/milestone', '"V1"'])
+    expect(seen[0].body).toEqual({ milestoneId: null })
   })
 })

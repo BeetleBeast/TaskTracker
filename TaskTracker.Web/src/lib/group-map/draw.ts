@@ -1,6 +1,6 @@
 import { groupTokens } from '../colors'
 import { intersect, overlaps, subtractAll, type Rect } from './geometry'
-import { CARD, type Placed } from './place-tasks'
+import { cardBox, type Placed } from './place-tasks'
 import { NO_GROUP, withAncestors } from './regions'
 
 // What the map draws, worked out from the layout and the placement.
@@ -55,7 +55,7 @@ export function aboveLabelWidth(id: number, areas: ReadonlyMap<number, Rect>, pa
 
 /** The cards that reach into `view`. */
 export function visibleCards(placed: readonly Placed[], view: Rect): Placed[] {
-  return placed.filter((p) => overlaps({ x: p.x, y: p.y, w: CARD.w, h: CARD.h }, view))
+  return placed.filter((p) => overlaps(cardBox(p), view))
 }
 
 /**

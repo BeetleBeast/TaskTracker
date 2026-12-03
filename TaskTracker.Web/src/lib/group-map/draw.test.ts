@@ -78,7 +78,7 @@ describe('aboveLabelWidth', () => {
 })
 
 describe('visibleCards', () => {
-  const card = (id: number, x: number, y: number) => ({ id, x, y, main: 1, echoes: [], region: '' })
+  const card = (id: number, x: number, y: number) => ({ id, x, y, main: 1, echoes: [], region: '', rows: 1 as const, wants: 1 as const })
 
   it('keeps the cards whose box reaches into the view', () => {
     const cards = [card(1, 0, 0), card(2, -159, -43), card(3, -160, 0), card(4, 500, 0), card(5, 0, 300)]
@@ -104,7 +104,7 @@ describe('milestoneText', () => {
 })
 
 describe('readingOrder', () => {
-  const card = (id: number, main: number, x: number, y: number) => ({ id, main, x, y, echoes: [], region: 'r' })
+  const card = (id: number, main: number, x: number, y: number) => ({ id, main, x, y, echoes: [], region: 'r', rows: 1 as const, wants: 1 as const })
   const rects = new Map([
     [1, { x: 500, y: 0, w: 400, h: 300 }],
     [2, { x: 0, y: 0, w: 400, h: 300 }],

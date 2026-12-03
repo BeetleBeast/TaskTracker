@@ -1,7 +1,6 @@
 {
   "4": "Milestone API Tests",
   "5": "Task Workflow & Groups",
-  "6": "Milestone Mappings",
   "7": "Task Copy Tests",
   "10": "Dependency Tests",
   "11": "Rank & Ordering Tests",
@@ -13,19 +12,13 @@
   "25": "Group Request DTO",
   "29": "Task Service Recurrence Tests",
   "32": "TaskItem Entity",
-  "33": "Task Copy Request",
   "34": "Move Position DTOs",
   "36": "Group Response & Concurrency Tests",
   "43": "Test Infrastructure Imports",
-  "46": "Auth-On Tests",
   "47": "Progress & Assignee Rules",
-  "53": "Authentication Handlers",
-  "58": "Status Types",
   "61": "Import Input Formatter",
   "65": "NuGet Packages",
-  "68": "Rate Limiting & Health",
   "69": "Launch Settings",
-  "77": "Error Handling",
   "83": "Copilot Instructions",
   "84": "License"
 }

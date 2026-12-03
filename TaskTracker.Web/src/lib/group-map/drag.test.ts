@@ -246,3 +246,22 @@ describe('dragNote', () => {
     expect(dragNote([], 1, false)).toBe('1 selected task is not on the map and stays as it is')
   })
 })
+
+describe('landingSlots with a tall card', () => {
+  it('places the cards as they will be, tall ones included', () => {
+    // Group 1 is one card wide and three high, so a tall card in it leaves exactly the third slot.
+    const narrow = new Map([
+      [1, { x: 0, y: 0, w: 168, h: 156 }],
+      [2, { x: 1000, y: 0, w: 168, h: 52 }],
+    ])
+    const flat = new Map<number, number | null>()
+    const tasks = [{ ...task(1, [1]), description: 'Long' }, task(2, [2])]
+    const rows = (t: { id: number }) => (t.id === 1 ? 2 : 1) as 1 | 2
+    const { placed } = placeTasks(tasks, narrow, flat, [], rows)
+
+    const slots = landingSlots(tasks, [{ id: 2, groupIds: [1] }], narrow, flat, placed)
+
+    const real = placeTasks([tasks[0], { ...tasks[1], groupIds: [1] }], narrow, flat, placed, rows)
+    expect(slots).toEqual(real.placed.filter((p) => p.id === 2))
+  })
+})

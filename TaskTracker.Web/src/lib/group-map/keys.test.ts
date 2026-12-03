@@ -51,8 +51,8 @@ describe('mapShortcut', () => {
 
 describe('selectionBounds', () => {
   const placed = [
-    { id: 1, x: 0, y: 0, main: 1, echoes: [], region: 'a' },
-    { id: 2, x: 500, y: 300, main: 1, echoes: [], region: 'a' },
+    { id: 1, x: 0, y: 0, main: 1, echoes: [], region: 'a', rows: 1 as const, wants: 1 as const },
+    { id: 2, x: 500, y: 300, main: 1, echoes: [], region: 'a', rows: 1 as const, wants: 1 as const },
   ]
 
   it('is the box around the selected cards', () => {

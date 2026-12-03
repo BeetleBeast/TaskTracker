@@ -1,20 +1,65 @@
 <script lang="ts">
   import { untrack } from 'svelte'
   import { listTasks, type TaskQuery } from '../../api/tasks'
-  import type { Status } from '../../api/types'
+  import type { Status, Task } from '../../api/types'
   import StatusGlyph from '../../components/StatusGlyph.svelte'
   import TaskCard from '../../components/TaskCard.svelte'
   import { columnPager, emptyColumn, type ColumnState } from '../../lib/board'
+  import { draggedTasks, dropTarget } from '../../lib/board-drag'
   import { searchDebounce } from '../../lib/filter'
   import { groupsOf } from '../../lib/groups'
   import { STATUS_LABELS } from '../../lib/status'
   import { data } from '../../state/data.svelte'
   import { filter } from '../../state/filter.svelte'
   import { selected, selectOnClick } from '../../state/selection.svelte'
+  import { moveTasks } from '../../state/status-changes.svelte'
+  import { openTask } from '../../state/task-popover.svelte'
   import { handleApiError } from '../../state/session.svelte'
 
-  /** `filterKey` is the shared filter's task query as JSON. */
-  let { status, filterKey }: { status: Status; filterKey: string } = $props()
+  let {
+    status,
+    filterKey,
+    dragging,
+    loaded,
+    ondragtasks,
+    ondroptasks,
+  }: {
+    status: Status
+    /** The shared filter's task query as JSON. */
+    filterKey: string
+    /** The tasks under the pointer, if a card is being dragged. */
+    dragging: Task[] | null
+    /** Every column's loaded tasks: a selection can span columns. */
+    loaded: Map<Status, Task[]>
+    ondragtasks: (tasks: Task[] | null) => void
+    ondroptasks: (status: Status) => void
+  } = $props()
+
+  const takes = $derived(dragging !== null && dropTarget(dragging, status).allowed > 0)
+  let over = $state(false)
+
+  $effect(() => {
+    loaded.set(status, column.items)
+  })
+
+  function ondragstart(event: DragEvent, id: number) {
+    // Without data some browsers do not start the drag at all.
+    event.dataTransfer?.setData('text/plain', String(id))
+    ondragtasks(draggedTasks(id, selected, [...loaded.values()].flat()))
+  }
+
+  function ondragover(event: DragEvent) {
+    if (!takes) return
+    // Says that a drop is welcome here.
+    event.preventDefault()
+    over = true
+  }
+
+  function ondrop(event: DragEvent) {
+    event.preventDefault()
+    over = false
+    ondroptasks(status)
+  }
 
   const name = $derived(STATUS_LABELS[status])
 
@@ -26,15 +71,21 @@
 
   let pager: ReturnType<typeof columnPager> | undefined
   const debounce = searchDebounce(filter.search)
+  /** The filter of the cards shown. */
+  let shownFor = ''
 
   $effect(() => {
     // Read so that new data reloads the column.
     void data.revision
     const narrow: TaskQuery = JSON.parse(filterKey)
+    const key = filterKey
     let current: typeof pager
     const timer = setTimeout(() => {
       debounce.loaded(narrow)
-      current = pager = columnPager(status, narrow, listTasks, (next) => (shown = next), handleApiError)
+      // Only new data, not a new filter, keeps the cards while they reload.
+      const kept = key === shownFor ? shown.column : undefined
+      shownFor = key
+      current = pager = columnPager(status, narrow, listTasks, (next) => (shown = next), handleApiError, kept)
       current.next()
     }, debounce.delay(narrow))
     return () => {
@@ -54,7 +105,13 @@
   }
 </script>
 
-<section aria-label={name}>
+<section
+  aria-label={name}
+  class={{ takes: takes && over, refuses: dragging !== null && !takes }}
+  {ondragover}
+  ondragleave={(event) => !event.currentTarget.contains(event.relatedTarget as Node | null) && (over = false)}
+  {ondrop}
+>
   <h2>
     <!-- The name is written next to the glyph, so screen readers need it only once. -->
     <span class="glyph" aria-hidden="true"><StatusGlyph {status} /></span>
@@ -67,13 +124,15 @@
   <div class="scroll">
     <ul>
       {#each column.items as task (task.id)}
-        <li>
+        <li draggable="true" ondragstart={(event) => ondragstart(event, task.id)} ondragend={() => ondragtasks(null)}>
           <TaskCard
             {task}
             groups={groupsOf(task, data.groups)}
             size="compact"
             selected={selected.has(task.id)}
             onselect={(event) => selectOnClick(task.id, event)}
+            onopen={(card) => void openTask(task.id, card)}
+            oncomplete={() => void moveTasks([task], 'Done')}
           />
         </li>
       {/each}
@@ -104,6 +163,15 @@
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: 0.6rem;
+  }
+
+  /* Where the dragged cards would land, and where they cannot. */
+  section.takes {
+    border: 2px dashed var(--accent);
+  }
+
+  section.refuses {
+    opacity: 0.55;
   }
 
   h2 {

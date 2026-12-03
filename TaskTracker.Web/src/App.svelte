@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import Login from './account/Login.svelte'
+  import Toast from './components/Toast.svelte'
   import { isTextEntry } from './lib/group-map/drag'
   import PopoverHost from './shell/PopoverHost.svelte'
   import TopBar from './shell/TopBar.svelte'
@@ -8,6 +9,7 @@
   import { popover } from './state/popover.svelte'
   import { clearOnEscape } from './state/selection.svelte'
   import { checkSignedIn, session, signedIn } from './state/session.svelte'
+  import { statusNotice, undoMove } from './state/status-changes.svelte'
   import { view } from './state/view.svelte'
   import Board from './views/board/Board.svelte'
   import Dashboard from './views/dashboard/Dashboard.svelte'
@@ -52,4 +54,11 @@
     {/if}
   </main>
   <PopoverHost />
+  <div class="notice">
+    <Toast
+      message={statusNotice.message}
+      lasting={statusNotice.busy}
+      onundo={statusNotice.undoable ? () => void undoMove() : undefined}
+    />
+  </div>
 {/if}

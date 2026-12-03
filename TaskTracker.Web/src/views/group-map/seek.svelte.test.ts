@@ -10,7 +10,7 @@ import { Seek } from './seek.svelte'
 const task = (id: number, more: Partial<Task> = {}) =>
   ({ id, title: `t${id}`, status: 'ToDo', parentId: null, groupIds: [1], ...more }) as Task
 
-const card: Placed = { id: 1, x: 100, y: 200, main: 1, echoes: [], region: 'a' }
+const card: Placed = { id: 1, x: 100, y: 200, main: 1, echoes: [], region: 'a', rows: 1 as const, wants: 1 as const }
 const found: Found = { state: 'found', card }
 
 /** A seek whose answers the test gives, when it likes. */

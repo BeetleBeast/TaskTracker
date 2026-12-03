@@ -7,7 +7,7 @@ import type { Rect } from './geometry'
  */
 
 /** Change the number when the map lays out differently, so that old layouts are not used. */
-const STORAGE_KEY = 'tasktracker.groupMap.layout.2'
+const STORAGE_KEY = 'tasktracker.groupMap.layout.3'
 
 /** The same for the same non-archived groups with the same parents, in any order. */
 export function structureKey(groups: { id: number; parentId: number | null; archived?: boolean }[]): string {

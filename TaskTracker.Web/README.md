@@ -15,6 +15,12 @@ Everything lives under `src/`. A `.svelte` file is a component: markup, script a
 - `components/`: small reusable pieces used by several views and popovers, such as task cards and status icons.
 - `account/`: sign-in. The login form and anything else that only matters when accounts are switched on.
 
+### Opening, editing and moving tasks
+
+- `state/task-popover.svelte.ts` holds the open task and saves it; `popovers/TaskPopover.svelte` is its form.
+- `state/status-changes.svelte.ts` moves and completes tasks, with undo; `popovers/WaitingPopover.svelte` asks what a task waits on.
+- The rules are in plain TypeScript: `lib/task-edit.ts` (form to changed fields), `lib/status-moves.ts` (which moves are allowed), `lib/board-drag.ts` (dragging on the Board) and `lib/card-content.ts` (what a card shows).
+
 ### The Group map
 
 It is split in two so the drawing rules can be read and tested without knowing Svelte.

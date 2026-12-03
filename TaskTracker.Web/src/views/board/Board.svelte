@@ -1,20 +1,86 @@
 <script lang="ts">
+  import type { Status, Task } from '../../api/types'
   import { BOARD_STATUSES } from '../../lib/board'
+  import { dropTarget } from '../../lib/board-drag'
   import { toTaskQuery } from '../../lib/filter'
   import { filter } from '../../state/filter.svelte'
+  import { askWait, moveTasks } from '../../state/status-changes.svelte'
   import BoardColumn from './BoardColumn.svelte'
 
   // As text, so that a change which leaves the query the same does not reload the columns.
   const filterKey = $derived(JSON.stringify(toTaskQuery(filter)))
+
+  let dragging = $state.raw<Task[] | null>(null)
+  /** The Done area shows a moment later: changing the page as a drag starts can cancel it. */
+  let doneShown = $state(false)
+  let overDone = $state(false)
+  const loaded = new Map<Status, Task[]>()
+
+  function ondragtasks(tasks: Task[] | null) {
+    dragging = tasks
+    overDone = false
+    if (!tasks) doneShown = false
+    else requestAnimationFrame(() => (doneShown = dragging !== null))
+  }
+
+  function ondroptasks(status: Status) {
+    const tasks = dragging
+    ondragtasks(null)
+    if (!tasks || dropTarget(tasks, status).allowed === 0) return
+    // Asked about only those that can wait; a drop has no opener to give the focus back to.
+    if (status === 'Waiting') askWait(tasks.filter((t) => dropTarget([t], status).allowed > 0), null)
+    else void moveTasks(tasks, status)
+  }
 </script>
 
 <div class="board">
   {#each BOARD_STATUSES as status (status)}
-    <BoardColumn {status} {filterKey} />
+    <BoardColumn {status} {filterKey} {dragging} {loaded} {ondragtasks} {ondroptasks} />
   {/each}
 </div>
 
+{#if doneShown && dragging && dropTarget(dragging, 'Done').allowed > 0}
+  <!-- Dragging is for the pointer only; the Complete button does the same from the keyboard. -->
+  <div
+    class={['done', { over: overDone }]}
+    role="group"
+    aria-label="Drop here to complete"
+    ondragover={(event) => {
+      event.preventDefault()
+      overDone = true
+    }}
+    ondragleave={() => (overDone = false)}
+    ondrop={(event) => {
+      event.preventDefault()
+      ondroptasks('Done')
+    }}
+  >
+    ✓ Drop here to complete
+  </div>
+{/if}
+
 <style>
+  .done {
+    position: fixed;
+    bottom: 1rem;
+    left: 50%;
+    /* Above the notice of the last move, which sits in the same place. */
+    z-index: 40;
+    transform: translateX(-50%);
+    width: min(28rem, 100% - 2rem);
+    box-sizing: border-box;
+    padding: 1rem;
+    text-align: center;
+    background: var(--surface);
+    border: 2px dashed var(--border);
+    border-radius: 0.6rem;
+    box-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 0.35);
+  }
+
+  .done.over {
+    border-color: var(--accent);
+  }
+
   /* The board fills the window below the top bar, so that each column scrolls by itself. */
   .board {
     display: grid;

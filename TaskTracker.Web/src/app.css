@@ -232,3 +232,14 @@ details > .fields {
 .error {
   color: var(--error);
 }
+
+/* What the last status change did, with its Undo. */
+.notice {
+  position: fixed;
+  bottom: 1rem;
+  left: 50%;
+  z-index: 30;
+  width: max-content;
+  max-width: calc(100% - 1.5rem);
+  transform: translateX(-50%);
+}

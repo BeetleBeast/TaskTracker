@@ -5,7 +5,10 @@
   import AddToGroupPopover from '../popovers/AddToGroupPopover.svelte'
   import FilterPopover from '../popovers/FilterPopover.svelte'
   import Popover from '../popovers/Popover.svelte'
+  import TaskPopover from '../popovers/TaskPopover.svelte'
+  import WaitingPopover from '../popovers/WaitingPopover.svelte'
   import { closePopover, popover, type PopoverKind } from '../state/popover.svelte'
+  import { closeTask } from '../state/task-popover.svelte'
 
   const titles: Record<PopoverKind, string> = {
     task: 'Add task',
@@ -13,13 +16,16 @@
     milestone: 'Add milestone',
     filter: 'Filter',
     addToGroup: 'Add to group',
+    edit: 'Task',
+    waiting: 'Waiting on',
   }
 </script>
 
 {#if popover.open}
   <!-- Keyed, so switching kind makes a new popover that takes focus again. -->
   {#key popover.open}
-    <Popover title={titles[popover.open]} onclose={closePopover}>
+    <!-- Closing an open task keeps what was typed about it. -->
+    <Popover title={titles[popover.open]} onclose={popover.open === 'edit' ? closeTask : closePopover}>
       {#snippet children()}
         {#if popover.open === 'task'}
           <AddTaskPopover />
@@ -31,6 +37,10 @@
           <FilterPopover />
         {:else if popover.open === 'addToGroup'}
           <AddToGroupPopover />
+        {:else if popover.open === 'edit'}
+          <TaskPopover />
+        {:else if popover.open === 'waiting'}
+          <WaitingPopover />
         {/if}
       {/snippet}
     </Popover>
