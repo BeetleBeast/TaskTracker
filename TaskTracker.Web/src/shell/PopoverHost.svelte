@@ -25,7 +25,11 @@
   <!-- Keyed, so switching kind makes a new popover that takes focus again. -->
   {#key popover.open}
     <!-- Closing an open task keeps what was typed about it. -->
-    <Popover title={titles[popover.open]} onclose={popover.open === 'edit' ? closeTask : closePopover}>
+    <Popover
+      title={titles[popover.open]}
+      onclose={popover.open === 'edit' ? closeTask : closePopover}
+      size={popover.open === 'edit' ? 'wide' : popover.open === 'task' ? 'medium' : 'narrow'}
+    >
       {#snippet children()}
         {#if popover.open === 'task'}
           <AddTaskPopover />

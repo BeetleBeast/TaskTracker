@@ -2,16 +2,18 @@ import { api } from '../api/client'
 import { createGroup } from '../api/groups'
 import { createMilestone } from '../api/milestones'
 import { createTask } from '../api/tasks'
+import { OPEN_STATUSES, type Task } from '../api/types'
 import { reasonOf } from '../api/unwrap'
 import { groupRequest, milestoneRequest, taskRequest, validateGroup, validateMilestone, validateTask } from '../lib/forms'
 import { bump, loadReference } from './data.svelte'
 import { clearDraft, closePopover, drafts, popover, submission, unseenFailures } from './popover.svelte'
 import { handleApiError } from './session.svelte'
+import { openTask } from './task-popover.svelte'
 
 type Kind = 'task' | 'group' | 'milestone'
 
 /** Returns true once the item has been created and its draft and popover cleared away. */
-async function submit(kind: Kind, invalid: string[], create: () => Promise<unknown>): Promise<boolean> {
+async function submit(kind: Kind, invalid: string[], create: () => Promise<unknown>, keepOpen = false): Promise<boolean> {
   const form = submission[kind]
   if (form.busy) return false
   form.problems = invalid
@@ -33,7 +35,7 @@ async function submit(kind: Kind, invalid: string[], create: () => Promise<unkno
   }
   clearDraft(kind)
   // The user may have closed this popover, or opened another, while the request ran.
-  if (popover.open === kind) closePopover()
+  if (popover.open === kind && !keepOpen) closePopover()
   return true
 }
 
@@ -44,9 +46,20 @@ async function refresh(client: typeof api): Promise<void> {
   bump()
 }
 
-export async function submitTask(client = api): Promise<void> {
+/** What happens after adding: close, start the next task, or open the new one. */
+export type AddMode = 'close' | 'another' | 'open'
+
+export async function submitTask(client = api, mode: AddMode = 'close'): Promise<void> {
   const draft = drafts.task
-  if (await submit('task', validateTask(draft), () => createTask(taskRequest(draft), client))) bump()
+  const opener = popover.opener
+  let created: Task | null = null
+  const create = async () => (created = await createTask(taskRequest(draft), client))
+  if (!(await submit('task', validateTask(draft), create, mode === 'another'))) return
+  // The next task starts where this one went.
+  drafts.task.status = OPEN_STATUSES.includes(draft.status) ? draft.status : 'ToDo'
+  drafts.task.groupIds = [...draft.groupIds]
+  bump()
+  if (mode === 'open' && created) await openTask((created as Task).id, opener, client)
 }
 
 export async function submitGroup(client = api): Promise<void> {

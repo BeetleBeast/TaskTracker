@@ -1,0 +1,96 @@
+<script lang="ts">
+  import type { Task } from '../../api/types'
+  import { groupOptions, milestoneOptions } from '../../lib/groups'
+  import { ALL_STATUSES, STATUS_LABELS } from '../../lib/status'
+  import { canMove } from '../../lib/status-moves'
+  import type { TaskForm } from '../../lib/task-edit'
+  import { data } from '../../state/data.svelte'
+  import GroupChecks from '../GroupChecks.svelte'
+  import Dropdown from './Dropdown.svelte'
+  import MoreFields from './MoreFields.svelte'
+
+  // The open task's properties, one column, each changed in place and saved with Save.
+
+  let { task, form = $bindable() }: { task: Task; form: TaskForm } = $props()
+
+  /** A Done task takes no changes but to its groups, milestone, assignee and blockers. */
+  const locked = $derived(task.status === 'Done')
+  const statuses = $derived(ALL_STATUSES.filter((s) => s === task.status || (s !== 'Done' && canMove(task.status, s))))
+  const groupNames = $derived(
+    groupOptions(data.groups)
+      .filter((g) => form.groupIds.includes(g.id))
+      .map((g) => g.label)
+      .join(', '),
+  )
+</script>
+
+<div class="props">
+  <label class="prop">
+    <span>Status</span>
+    <select disabled={locked} bind:value={form.status}>
+      {#each statuses as status (status)}
+        <option value={status}>{STATUS_LABELS[status]}</option>
+      {/each}
+    </select>
+  </label>
+  {#if form.status === 'Waiting'}
+    <label class="prop">
+      <span>Waiting on</span>
+      <input type="text" autocomplete="off" maxlength="200" bind:value={form.waitingOn} />
+    </label>
+    <label class="prop">
+      <span>Chase up</span>
+      <input type="date" bind:value={form.followUpDate} />
+    </label>
+  {/if}
+  <label class="prop">
+    <span>Due</span>
+    <input type="date" disabled={locked} bind:value={form.dueDate} />
+  </label>
+  <label class="prop">
+    <span>Priority</span>
+    <select disabled={locked} bind:value={form.priority}>
+      <option value="">None</option>
+      {#each { length: 10 }, i}<option value={String(i + 1)}>P{i + 1}</option>{/each}
+    </select>
+  </label>
+  <div class="prop">
+    <span>Groups</span>
+    <Dropdown class="value" title="Change the groups">
+      {#snippet label()}{groupNames || 'None'}{/snippet}
+      {#snippet children()}<GroupChecks bind:selected={form.groupIds} />{/snippet}
+    </Dropdown>
+  </div>
+  <label class="prop">
+    <span>Milestone</span>
+    <select bind:value={form.milestoneId}>
+      <option value={null}>None</option>
+      {#each milestoneOptions(data.milestones, data.groups) as { id, label } (id)}
+        <option value={id}>{label}</option>
+      {/each}
+    </select>
+  </label>
+  <MoreFields bind:form {locked} selfId={task.id} />
+</div>
+
+<style>
+  .props {
+    display: grid;
+    gap: 0.375rem;
+    align-content: start;
+  }
+
+  .props :global(.trigger.value) {
+    width: 100%;
+    overflow: hidden;
+    padding: 0.25rem 0.4rem;
+    font-size: 0.875rem;
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .props :global(.dropdown) {
+    min-width: 0;
+  }
+</style>

@@ -74,6 +74,17 @@ describe('a refused add', () => {
   })
 })
 
+describe('submitTask, after adding', () => {
+  it('keeps the window open for the next one, in the same status', async () => {
+    const { client } = stubApi(ok)
+    popover.open = 'task'
+    Object.assign(drafts.task, { title: 'First', status: 'Backlog', dueDate: '2026-12-09' })
+    await submitTask(client, 'another')
+    expect(popover.open).toBe('task')
+    expect(drafts.task).toMatchObject({ title: '', status: 'Backlog', dueDate: '' })
+  })
+})
+
 describe('submitTask', () => {
   it('sends nothing while the draft is invalid', async () => {
     const { client, calls } = stubApi(ok)
@@ -93,6 +104,8 @@ describe('submitTask', () => {
     expect(calls).toEqual(['POST /api/Tasks'])
     expect(bodies).toEqual([{ title: 'Water plants', status: 'ToDo', groupIds: [2] }])
     expect(drafts.task.title).toBe('')
+    // The next one starts in the same group.
+    expect(drafts.task.groupIds).toEqual([2])
     expect(popover.open).toBeNull()
     expect(data.revision).toBe(1)
     expect(submission.task).toEqual({ busy: false, problems: [] })

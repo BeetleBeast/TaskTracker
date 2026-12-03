@@ -1,25 +1,33 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte'
-  import { milestoneOptions } from '../lib/groups'
-  import { ALL_STATUSES, STATUS_LABELS } from '../lib/status'
-  import { buttonsFor, canMove, type MoveButton } from '../lib/status-moves'
+  import { buttonsFor, type MoveButton } from '../lib/status-moves'
+  import { patchOf } from '../lib/task-edit'
   import { data } from '../state/data.svelte'
   import { popover } from '../state/popover.svelte'
   import { askWait, moveTasks, statusNotice } from '../state/status-changes.svelte'
   import { loadSubtasks, subtasks } from '../state/subtasks.svelte'
-  import { discardTask, editor, openTask, saveTask } from '../state/task-popover.svelte'
+  import { deleteOpenTask, duplicateOpenTask, extras, loadExtras } from '../state/task-extras.svelte'
+  import { closeTask, discardTask, editor, openTask, saveTask } from '../state/task-popover.svelte'
   import FormProblems from './FormProblems.svelte'
-  import GroupChecks from './GroupChecks.svelte'
   import Subtasks from './Subtasks.svelte'
+  import Dropdown from './task/Dropdown.svelte'
+  import History from './task/History.svelte'
+  import Links from './task/Links.svelte'
+  import Notes from './task/Notes.svelte'
+  import Properties from './task/Properties.svelte'
 
   const task = $derived(editor.task)
-  /** A Done task takes no changes but to its groups and milestone. */
+  /** A Done task takes no changes but to how it is filed and who did it. */
   const locked = $derived(task?.status === 'Done')
-  const statuses = $derived(
-    task ? ALL_STATUSES.filter((s) => s === task.status || (s !== 'Done' && canMove(task.status, s))) : [],
-  )
-
   const parent = $derived(task && subtasks.of === task.id ? subtasks.parent : null)
+  const unsaved = $derived(task && editor.form ? Object.keys(patchOf(task, editor.form)).length : 0)
+  const moves = $derived(task ? buttonsFor(task.status) : [])
+  /** The likely next move gets the main button; the others go in the Move menu. */
+  const main = $derived(moves.find((m) => m.label === 'Complete' || m.label === 'Reopen') ?? null)
+  const others = $derived(moves.filter((m) => m !== main))
+
+  let tab = $state<'notes' | 'links' | 'history'>('notes')
+  let confirmingDelete = $state(false)
 
   // Read again whenever something was saved.
   $effect(() => {
@@ -31,7 +39,15 @@
     })
   })
 
-  /** Opens a subtask or the parent in this same popover; what is typed here is kept. */
+  $effect(() => {
+    const id = task?.id
+    untrack(() => {
+      confirmingDelete = false
+      if (id !== undefined) void loadExtras(id)
+    })
+  })
+
+  /** Opens a subtask or the parent in this same window; what is typed here is kept. */
   async function show(id: number) {
     await openTask(id, popover.opener)
     await tick()
@@ -53,8 +69,9 @@
     else await moveTasks([saved], button.to)
   }
 
-  const day = (value: string) =>
-    new Date(value).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
+  const moveLabel = (button: MoveButton) =>
+    // 'Cancel' alone would read as closing the window.
+    button.label === 'Cancel' ? 'Cancel task' : button.label === 'Complete' ? 'Complete ✓' : button.label
 </script>
 
 {#if editor.loading}
@@ -62,158 +79,210 @@
 {:else if !task || !editor.form}
   <FormProblems problems={editor.problems} />
 {:else}
-  <form {onsubmit}>
+  <form class="window" {onsubmit}>
     {#if editor.changedElsewhere}
       <p class="error" role="alert">This task changed elsewhere. Check and save again.</p>
     {/if}
     {#if locked}
-      <p>This task is done. Reopen it to change anything but its groups and milestone.</p>
+      <p class="locked">This task is done. Reopen it to change more than its groups, milestone, assignee, blockers and links.</p>
     {/if}
-    {#if parent}
-      <button type="button" class="back" onclick={() => show(parent.id)}>← Parent: {parent.title}</button>
-    {/if}
-    <fieldset class="fields" disabled={locked}>
-      <label>
-        Title
-        <input type="text" autocomplete="off" aria-required="true" bind:value={editor.form.title} />
-      </label>
-      <label>
-        Description
-        <textarea rows="4" bind:value={editor.form.description}></textarea>
-      </label>
-      <label>
-        Status
-        <select bind:value={editor.form.status}>
-          {#each statuses as status (status)}
-            <option value={status}>{STATUS_LABELS[status]}</option>
-          {/each}
-        </select>
-      </label>
-      {#if editor.form.status === 'Waiting'}
-        <label>
-          Waiting on
-          <input type="text" autocomplete="off" maxlength="200" bind:value={editor.form.waitingOn} />
-        </label>
-        <label>
-          Chase up on
-          <input type="date" bind:value={editor.form.followUpDate} />
-        </label>
-      {/if}
-      <label>
-        Due date
-        <input type="date" bind:value={editor.form.dueDate} />
-      </label>
-      <label>
-        Priority (1 to 10)
-        <input type="text" inputmode="numeric" autocomplete="off" bind:value={editor.form.priority} />
-      </label>
-      <label>
-        Tags (comma separated)
-        <input type="text" autocomplete="off" bind:value={editor.form.tags} />
-      </label>
-    </fieldset>
-    <Subtasks {task} onshow={show} />
-    <GroupChecks bind:selected={editor.form.groupIds} />
-    <label>
-      Milestone
-      <select bind:value={editor.form.milestoneId}>
-        <option value={null}>None</option>
-        {#each milestoneOptions(data.milestones, data.groups) as { id, label } (id)}
-          <option value={id}>{label}</option>
-        {/each}
-      </select>
-    </label>
+    <div class="cols">
+      <div class="main">
+        {#if parent}
+          <button type="button" class="back link" onclick={() => show(parent.id)}>← {parent.title}</button>
+        {/if}
+        <input
+          class="title"
+          type="text"
+          autocomplete="off"
+          aria-label="Title"
+          aria-required="true"
+          disabled={locked}
+          bind:value={editor.form.title}
+        />
+        <textarea
+          class="description"
+          rows="3"
+          aria-label="Description"
+          placeholder="Add a description…"
+          disabled={locked}
+          bind:value={editor.form.description}
+        ></textarea>
+        <Subtasks {task} onshow={show} />
 
-    <dl>
-      <dt>Created</dt>
-      <dd>{day(task.createdAt)}</dd>
-      {#if task.completedAt}
-        <dt>Completed</dt>
-        <dd>{day(task.completedAt)}</dd>
-      {/if}
-      {#if task.assignee}
-        <dt>Assignee</dt>
-        <dd>{task.assignee}</dd>
-      {/if}
-      {#if task.progress !== null}
-        <dt>Progress</dt>
-        <dd>{task.progress}{task.progressTarget === null ? '' : ` of ${task.progressTarget}`} {task.progressUnit ?? ''}</dd>
-      {/if}
-      {#if task.recurrence}
-        <dt>Repeats</dt>
-        <dd>yes</dd>
-      {/if}
-      {#if task.reminders.length > 0}
-        <dt>Reminders</dt>
-        <dd>{task.reminders.length}</dd>
-      {/if}
-      {#if task.blockedBy.length > 0}
-        <dt>Blocked by</dt>
-        <dd>{task.blockedBy.length} {task.blockedBy.length === 1 ? 'task' : 'tasks'}{task.blocked ? ' (still open)' : ''}</dd>
-      {/if}
-      {#each task.links as link (link.url)}
-        <dt>Link</dt>
-        <dd><a href={link.url} target="_blank" rel="noopener noreferrer">{link.label || link.url}</a></dd>
-      {/each}
-    </dl>
+        <div class="tabs" role="tablist" aria-label="More about this task">
+          <button type="button" role="tab" aria-selected={tab === 'notes'} onclick={() => (tab = 'notes')}>
+            Notes{extras.of === task.id && extras.notes.length ? ` ${extras.notes.length}` : ''}
+          </button>
+          <button type="button" role="tab" aria-selected={tab === 'links'} onclick={() => (tab = 'links')}>
+            Links{task.links.length ? ` ${task.links.length}` : ''}
+          </button>
+          <button type="button" role="tab" aria-selected={tab === 'history'} onclick={() => (tab = 'history')}>History</button>
+        </div>
+        <div role="tabpanel" class="tab-body">
+          {#if extras.loadFailed && tab !== 'links'}
+            <p class="error" role="alert">Could not load the notes and history.</p>
+          {/if}
+          {#if tab === 'notes'}
+            <Notes taskId={task.id} />
+            {#if extras.problem}<p class="error" role="alert">{extras.problem}</p>{/if}
+          {:else if tab === 'links'}
+            <Links {task} />
+          {:else}
+            <History {task} />
+          {/if}
+        </div>
+      </div>
+      <div class="side">
+        <Properties {task} bind:form={editor.form} />
+      </div>
+    </div>
 
     <!-- Stays in sight however long the task is. -->
     <div class="footer">
       <FormProblems problems={editor.problems} />
       <div class="actions">
-        <button type="submit" disabled={editor.saving}>Save</button>
-        <button type="button" onclick={discardTask}>Discard changes</button>
-      </div>
-      <div class="actions" role="group" aria-label="Move this task">
-        {#each buttonsFor(task.status) as button (button.label)}
-          <button type="button" disabled={editor.saving || statusNotice.busy} onclick={() => move(button)}>
-            <!-- 'Cancel' alone would read as closing the popover. -->
-          {button.label === 'Cancel' ? 'Cancel task' : button.label}
+        {#if main}
+          <button type="button" class="primary" disabled={editor.saving || statusNotice.busy} onclick={() => move(main)}>
+            {moveLabel(main)}
           </button>
-        {/each}
+        {/if}
+        {#if others.length > 0}
+          <Dropdown disabled={editor.saving || statusNotice.busy}>
+            {#snippet label()}Move ▾{/snippet}
+            {#snippet children(close)}
+              {#each others as button (button.label)}
+                <button type="button" class="option" onclick={() => (close(), move(button))}>{moveLabel(button)}</button>
+              {/each}
+            {/snippet}
+          </Dropdown>
+        {/if}
+        <span class="spacer"></span>
+        {#if unsaved > 0}
+          <span class="unsaved">{unsaved} unsaved {unsaved === 1 ? 'change' : 'changes'}</span>
+          <button type="button" class="quiet" onclick={discardTask}>Discard</button>
+          <button type="submit" disabled={editor.saving}>Save</button>
+        {:else}
+          <button type="button" class="quiet" onclick={closeTask}>Close</button>
+        {/if}
+        <Dropdown class="quiet" title="More actions">
+          {#snippet label()}<span aria-hidden="true">⋯</span><span class="sr-only">More actions</span>{/snippet}
+          {#snippet children(close)}
+            {#if confirmingDelete}
+              <p class="confirm">Delete “{task.title}”? This cannot be undone.</p>
+              <button type="button" class="option danger" disabled={editor.saving} onclick={() => (close(), deleteOpenTask())}>Delete</button>
+              <button type="button" class="option" onclick={() => (confirmingDelete = false)}>Keep it</button>
+            {:else}
+              <button type="button" class="option" disabled={editor.saving} onclick={() => (close(), duplicateOpenTask())}>
+                Duplicate <span class="hint">with subtasks</span>
+              </button>
+              <button type="button" class="option danger" onclick={() => (confirmingDelete = true)}>Delete…</button>
+            {/if}
+          {/snippet}
+        </Dropdown>
       </div>
     </div>
   </form>
 {/if}
 
 <style>
-  fieldset.fields {
+  .window {
+    gap: 0.75rem;
+  }
+
+  .locked {
     margin: 0;
-    padding: 0;
-    border: 0;
+    color: var(--muted);
+    font-size: 0.875rem;
+  }
+
+  .cols {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 19rem;
+    gap: 1.25rem;
+  }
+
+  .main {
+    display: grid;
+    gap: 0.75rem;
+    align-content: start;
     min-width: 0;
   }
 
-  textarea {
+  .side {
+    padding-left: 1.25rem;
+    border-left: 1px solid var(--border);
+  }
+
+  @media (max-width: 52rem) {
+    .cols {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .side {
+      padding: 0.75rem 0 0;
+      border-left: 0;
+      border-top: 1px solid var(--border);
+    }
+  }
+
+  /* The title and description read as the task, not as a form. */
+  .title,
+  .description {
+    width: 100%;
+    background: transparent;
+    border-color: transparent;
+    border-radius: 0.4rem;
+  }
+
+  .title {
+    padding: 0.25rem 0.4rem;
+    font-size: 1.25rem;
+    font-weight: 600;
+  }
+
+  .title:hover,
+  .description:hover,
+  .title:focus,
+  .description:focus {
+    border-color: var(--border);
+  }
+
+  .description {
     resize: vertical;
   }
 
   .back {
-    justify-self: start;
     max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  dl {
-    display: grid;
-    grid-template-columns: auto 1fr;
-    gap: 0.125rem 0.75rem;
-    margin: 0;
-    font-size: 0.8125rem;
-    color: var(--muted);
+  .tabs {
+    display: flex;
+    gap: 1rem;
+    border-bottom: 1px solid var(--border);
   }
 
-  dd {
-    margin: 0;
-    overflow-wrap: anywhere;
+  .tabs button {
+    padding: 0.375rem 0;
+    color: var(--muted);
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .tabs button[aria-selected='true'] {
+    color: var(--fg);
+    box-shadow: inset 0 -2px 0 var(--accent);
   }
 
   .footer {
     position: sticky;
     /* Down over the popover's own padding, so that nothing shows through under it. */
     bottom: -1rem;
+    z-index: 1;
     display: grid;
     gap: 0.5rem;
     margin: 0 -1rem -1rem;
@@ -225,6 +294,34 @@
   .actions {
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
     gap: 0.5rem;
+  }
+
+  .spacer {
+    flex: 1;
+  }
+
+  .unsaved {
+    color: var(--muted);
+    font-size: 0.875rem;
+  }
+
+  .primary {
+    font-weight: 600;
+    color: var(--bg);
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+
+  .quiet,
+  .actions :global(.trigger.quiet) {
+    color: var(--muted);
+    background: transparent;
+    border-color: transparent;
+  }
+
+  .confirm {
+    margin: 0.25rem 0.5rem;
   }
 </style>

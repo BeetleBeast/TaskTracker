@@ -1,4 +1,5 @@
 import { api, ifMatch } from './client'
+import type { components } from './schema'
 import type { NewTask, Status, Task, TaskPatch } from './types'
 import { unwrap } from './unwrap'
 
@@ -73,4 +74,45 @@ export async function setTaskMilestone(
   client = api,
 ): Promise<Task> {
   return unwrap(await client.PUT('/api/Tasks/{id}/milestone', { ...writing(task), body: { milestoneId } }))
+}
+
+export type Note = components['schemas']['NoteResponse']
+export type NoteKind = NonNullable<components['schemas']['NullableOfNoteKind']>
+export type Completion = components['schemas']['CompletionResponse']
+export type Link = components['schemas']['LinkDto']
+
+export async function listNotes(taskId: number, client = api): Promise<{ items: Note[]; total: number }> {
+  return unwrap(await client.GET('/api/tasks/{taskId}/notes', { params: { path: { taskId }, query: { limit: 500 } } }))
+}
+
+export async function addNote(taskId: number, body: string, kind: NoteKind | null, client = api): Promise<Note> {
+  return unwrap(await client.POST('/api/tasks/{taskId}/notes', { params: { path: { taskId } }, body: { body, kind } }))
+}
+
+export async function listCompletions(id: number, client = api): Promise<{ items: Completion[]; total: number }> {
+  return unwrap(await client.GET('/api/Tasks/{id}/completions', { params: { path: { id }, query: { limit: 50 } } }))
+}
+
+export async function setTaskLinks(task: Pick<Task, 'id' | 'version'>, links: Link[], client = api): Promise<Task> {
+  return unwrap(await client.PUT('/api/Tasks/{id}/links', { ...writing(task), body: { links } }))
+}
+
+export async function setTaskAssignee(task: Pick<Task, 'id' | 'version'>, assignee: string | null, client = api): Promise<Task> {
+  return unwrap(await client.PUT('/api/Tasks/{id}/assignee', { ...writing(task), body: { assignee } }))
+}
+
+export async function setTaskBlockedBy(task: Pick<Task, 'id' | 'version'>, blockedBy: number[], client = api): Promise<Task> {
+  return unwrap(await client.PUT('/api/Tasks/{id}/blocked-by', { ...writing(task), body: { blockedBy } }))
+}
+
+/** A copy of the task and its subtasks, as new tasks. Returns the copy of the task itself. */
+export async function copyTask(id: number, client = api): Promise<Task> {
+  const result = unwrap(await client.POST('/api/Tasks/{id}/copy', { params: { path: { id } }, body: {} }))
+  return result.root as Task
+}
+
+export async function deleteTask(task: Pick<Task, 'id' | 'version'>, client = api): Promise<void> {
+  const result = await client.DELETE('/api/Tasks/{id}', writing(task))
+  // Nothing comes back from a delete that worked.
+  if (!result.response.ok) unwrap(result)
 }

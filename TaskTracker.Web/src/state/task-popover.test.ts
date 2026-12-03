@@ -160,6 +160,16 @@ describe('saveTask', () => {
     expect(writes(calls)).toEqual(['PUT /api/Tasks/9/groups "V9"', 'PUT /api/Tasks/9/milestone "s1"'])
   })
 
+  it('changes the assignee and blockers of a Done task through their own requests', async () => {
+    const { client, calls } = server({ 12: task(12, { status: 'Done', assignee: null, blockedBy: [] }) })
+    await openTask(12, null, client)
+    Object.assign(editor.form!, { assignee: ' Sam ', blockedBy: [4] })
+    await saveTask(client)
+    expect(writes(calls)).toEqual(['PUT /api/Tasks/12/assignee "V12"', 'PUT /api/Tasks/12/blocked-by "s1"'])
+    expect(calls.filter((c) => c.method === 'PUT').map((c) => c.body)).toEqual([{ assignee: 'Sam' }, { blockedBy: [4] }])
+    expect(popover.open).toBeNull()
+  })
+
   it('saves once however often it is asked', async () => {
     const { client, calls } = server({ 10: task(10) })
     await openTask(10, null, client)
@@ -198,7 +208,7 @@ describe('a Done task with other typing', () => {
 
     expect(writes(calls)).toEqual(['PUT /api/Tasks/31/groups "V31"'])
     expect(popover.open).toBe('edit')
-    expect(editor.problems).toEqual(['Only groups and milestone were saved: reopen the task to save the rest.'])
+    expect(editor.problems).toEqual(['Only groups, milestone, assignee and blockers were saved: reopen the task to save the rest.'])
     expect(editor.form?.title).toBe('Typed before it was done')
   })
 })

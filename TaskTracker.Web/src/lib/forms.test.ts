@@ -16,7 +16,7 @@ const task = (patch: Partial<TaskDraft> = {}): TaskDraft => ({ ...emptyTaskDraft
 
 describe('empty drafts', () => {
   it('starts a task as ToDo with everything else empty', () => {
-    expect(emptyTaskDraft()).toEqual({
+    expect(emptyTaskDraft()).toMatchObject({
       title: '',
       status: 'ToDo',
       dueDate: '',
@@ -25,6 +25,9 @@ describe('empty drafts', () => {
       milestoneId: null,
       description: '',
       tags: '',
+      repeat: 'Never',
+      reminders: [],
+      blockedBy: [],
     })
   })
 

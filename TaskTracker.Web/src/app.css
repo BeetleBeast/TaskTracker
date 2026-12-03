@@ -148,7 +148,10 @@ button[aria-pressed='true'] {
 .popover {
   position: fixed;
   top: calc(var(--topbar-height, 3.5rem) + 0.5rem);
-  left: 1rem;
+  /* In the centre. Not with a transform: the pickers inside are placed fixed, against the page. */
+  left: 0;
+  right: 0;
+  margin-inline: auto;
   z-index: 20;
   box-sizing: border-box;
   width: min(24rem, 100% - 2rem);
@@ -159,6 +162,14 @@ button[aria-pressed='true'] {
   border: 1px solid var(--border);
   border-radius: 0.6rem;
   box-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 0.25);
+}
+
+.popover.medium {
+  width: min(36rem, 100% - 2rem);
+}
+
+.popover.wide {
+  width: min(62rem, 100% - 2rem);
 }
 
 .popover h2 {
@@ -242,4 +253,48 @@ details > .fields {
   width: max-content;
   max-width: calc(100% - 1.5rem);
   transform: translateX(-50%);
+}
+
+/* A property list: a name, then its value or control, one per row. */
+.prop {
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr);
+  align-items: start;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+}
+
+.prop > :first-child {
+  padding-top: 0.3rem;
+  color: var(--muted);
+}
+
+.prop input:not([type="checkbox"]),
+.prop select,
+.prop textarea {
+  padding: 0.25rem 0.4rem;
+  font-size: 0.875rem;
+}
+
+/* Only a control that is a row's whole value fills it; the reminder and progress rows size their own. */
+.prop > input:not([type="checkbox"]),
+.prop > select,
+.prop > textarea,
+.prop .stack > * {
+  width: 100%;
+  min-width: 0;
+}
+
+/* A button that reads as a link. */
+button.link {
+  justify-self: start;
+  padding: 0.125rem 0;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+}
+
+button.link:hover {
+  color: var(--fg);
+  text-decoration: underline;
 }

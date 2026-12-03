@@ -1,7 +1,12 @@
 <script lang="ts">
   import { onMount, type Snippet } from 'svelte'
 
-  let { title, onclose, children }: { title: string; onclose: () => void; children: Snippet } = $props()
+  let {
+    title,
+    onclose,
+    children,
+    size = 'narrow',
+  }: { title: string; onclose: () => void; children: Snippet; size?: 'narrow' | 'medium' | 'wide' } = $props()
 
   const titleId = $props.id()
   let frame: HTMLDivElement
@@ -45,7 +50,7 @@
 
 <svelte:window {onkeydown} onpointerdowncapture={onpointerdown} onclickcapture={onclick} />
 
-<div class="popover" role="dialog" aria-labelledby={titleId} tabindex="-1" bind:this={frame}>
+<div class={['popover', size]} role="dialog" aria-labelledby={titleId} tabindex="-1" bind:this={frame}>
   <h2 id={titleId}>{title}</h2>
   {@render children()}
 </div>

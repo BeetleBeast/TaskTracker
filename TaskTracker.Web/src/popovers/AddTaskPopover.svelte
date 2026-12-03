@@ -1,66 +1,288 @@
 <script lang="ts">
   import { OPEN_STATUSES } from '../api/types'
-  import { milestoneOptions } from '../lib/groups'
+  import StatusGlyph from '../components/StatusGlyph.svelte'
+  import { dayLabel, dayPicks } from '../lib/day-picks'
+  import { groupOptions, milestoneOptions } from '../lib/groups'
   import { STATUS_LABELS } from '../lib/status'
+  import { emptyForm } from '../lib/task-edit'
   import { data } from '../state/data.svelte'
   import { drafts, submission } from '../state/popover.svelte'
-  import { submitTask } from '../state/submit.svelte'
+  import { submitTask, type AddMode } from '../state/submit.svelte'
   import FormProblems from './FormProblems.svelte'
   import GroupChecks from './GroupChecks.svelte'
+  import Dropdown from './task/Dropdown.svelte'
+  import MoreFields from './task/MoreFields.svelte'
 
-  // Only read when the popover opens: typing must not open or close the disclosure.
-  const startOpen = drafts.task.description !== '' || drafts.task.tags !== ''
+  // Quick add: a title, and chips for the rest. Enter adds.
+
+  const form = $derived(drafts.task)
+  const blank = emptyForm()
+  // Only read when it opens: typing must not open or close the extra fields.
+  let more = $state(
+    (['scheduledDate', 'customRule', 'tags', 'assignee', 'progress', 'progressTarget', 'progressUnit'] as const).some(
+      (key) => drafts.task[key] !== blank[key],
+    ) ||
+      drafts.task.repeat !== 'Never' ||
+      drafts.task.reminders.length > 0 ||
+      drafts.task.blockedBy.length > 0,
+  )
+  let title: HTMLInputElement
+
+  const picks = dayPicks(new Date())
+  const groupNames = $derived(
+    groupOptions(data.groups)
+      .filter((g) => form.groupIds.includes(g.id))
+      .map((g) => g.label)
+      .join(', '),
+  )
+  const milestones = $derived(milestoneOptions(data.milestones, data.groups))
+  const milestoneName = $derived(milestones.find((m) => m.id === form.milestoneId)?.label ?? '')
+
+  async function add(mode: AddMode) {
+    await submitTask(undefined, mode)
+    if (mode === 'another') title?.focus()
+  }
 
   function onsubmit(event: SubmitEvent) {
     event.preventDefault()
-    submitTask()
+    void add('close')
+  }
+
+  // Enter adds; Shift+Enter adds and starts the next; Ctrl+Enter adds and opens it. In the
+  // description Enter is a new line, so only Ctrl+Enter adds there.
+  function onkeydown(event: KeyboardEvent) {
+    if (event.key !== 'Enter' || event.isComposing || event.defaultPrevented) return
+    const target = event.target as HTMLElement
+    const ctrl = event.ctrlKey || event.metaKey
+    if (target instanceof HTMLButtonElement) return
+    if (target instanceof HTMLTextAreaElement && !ctrl) return
+    event.preventDefault()
+    void add(ctrl ? 'open' : event.shiftKey ? 'another' : 'close')
   }
 </script>
 
-<form {onsubmit}>
-  <label>
-    Title
-    <input type="text" autocomplete="off" aria-required="true" bind:value={drafts.task.title} />
-  </label>
-  <label>
-    Status
-    <select bind:value={drafts.task.status}>
-      {#each OPEN_STATUSES as status (status)}
-        <option value={status}>{STATUS_LABELS[status]}</option>
-      {/each}
-    </select>
-  </label>
-  <label>
-    Due date
-    <input type="date" bind:value={drafts.task.dueDate} />
-  </label>
-  <label>
-    Priority (1 to 10)
-    <input type="text" inputmode="numeric" autocomplete="off" bind:value={drafts.task.priority} />
-  </label>
-  <GroupChecks bind:selected={drafts.task.groupIds} />
-  <label>
-    Milestone
-    <select bind:value={drafts.task.milestoneId}>
-      <option value={null}>None</option>
-      {#each milestoneOptions(data.milestones, data.groups) as { id, label } (id)}
-        <option value={id}>{label}</option>
-      {/each}
-    </select>
-  </label>
-  <details open={startOpen}>
-    <summary>More</summary>
-    <div class="fields">
-      <label>
-        Description
-        <textarea rows="3" bind:value={drafts.task.description}></textarea>
-      </label>
-      <label>
-        Tags (comma separated)
-        <input type="text" autocomplete="off" bind:value={drafts.task.tags} />
-      </label>
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<form class="quick" {onsubmit} {onkeydown}>
+  <input
+    class="title"
+    type="text"
+    autocomplete="off"
+    aria-label="Title"
+    aria-required="true"
+    placeholder="What needs doing?"
+    bind:this={title}
+    bind:value={drafts.task.title}
+  />
+  <textarea class="description" rows="2" aria-label="Description" placeholder="Add a description…" bind:value={drafts.task.description}></textarea>
+
+  <div class="chips" role="group" aria-label="Details">
+    <Dropdown class="chip" filled title="Status">
+      {#snippet label()}<StatusGlyph status={form.status} size={14} /> {STATUS_LABELS[form.status]}{/snippet}
+      {#snippet children(close)}
+        {#each OPEN_STATUSES as status (status)}
+          <button type="button" class="option" role="menuitemradio" aria-checked={form.status === status} onclick={() => ((drafts.task.status = status), close())}>
+            {STATUS_LABELS[status]}
+          </button>
+        {/each}
+      {/snippet}
+    </Dropdown>
+
+    <Dropdown class="chip" filled={form.dueDate !== ''} title="Due date">
+      {#snippet label()}📅 {form.dueDate ? dayLabel(form.dueDate) : 'Due'}{/snippet}
+      {#snippet children(close)}
+        {#each picks as pick (pick.label)}
+          <button type="button" class="option" role="menuitemradio" aria-checked={form.dueDate === pick.date} onclick={() => ((drafts.task.dueDate = pick.date), close())}>
+            {pick.label} <span class="hint">{dayLabel(pick.date)}</span>
+          </button>
+        {/each}
+        <label class="pick">Pick a date <input type="date" bind:value={drafts.task.dueDate} /></label>
+        {#if form.dueDate}
+          <button type="button" class="option" onclick={() => ((drafts.task.dueDate = ''), close())}>No date</button>
+        {/if}
+      {/snippet}
+    </Dropdown>
+
+    <Dropdown class="chip" filled={form.groupIds.length > 0} title="Groups">
+      {#snippet label()}<span class="cut">{groupNames || 'Group'}</span>{/snippet}
+      {#snippet children()}<GroupChecks bind:selected={drafts.task.groupIds} />{/snippet}
+    </Dropdown>
+
+    <Dropdown class="chip" filled={form.priority !== ''} title="Priority">
+      {#snippet label()}⚑ {form.priority ? `P${form.priority}` : 'Priority'}{/snippet}
+      {#snippet children(close)}
+        <div class="priorities">
+          {#each { length: 10 }, i}
+            <button type="button" class="option" role="menuitemradio" aria-checked={form.priority === String(i + 1)} onclick={() => ((drafts.task.priority = String(i + 1)), close())}>{i + 1}</button>
+          {/each}
+        </div>
+        <button type="button" class="option" onclick={() => ((drafts.task.priority = ''), close())}>None</button>
+      {/snippet}
+    </Dropdown>
+
+    <Dropdown class="chip" filled={form.milestoneId !== null} title="Milestone">
+      {#snippet label()}◇ <span class="cut">{milestoneName || 'Milestone'}</span>{/snippet}
+      {#snippet children(close)}
+        {#if milestones.length === 0}<p class="none">No milestones yet.</p>{/if}
+        {#each milestones as { id, label } (id)}
+          <button type="button" class="option" role="menuitemradio" aria-checked={form.milestoneId === id} onclick={() => ((drafts.task.milestoneId = id), close())}>{label}</button>
+        {/each}
+        {#if form.milestoneId !== null}
+          <button type="button" class="option" onclick={() => ((drafts.task.milestoneId = null), close())}>None</button>
+        {/if}
+      {/snippet}
+    </Dropdown>
+
+    <button type="button" class="chip add" aria-expanded={more} onclick={() => (more = !more)}>{more ? '− Less' : '+ More'}</button>
+  </div>
+
+  {#if form.status === 'Waiting'}
+    <div class="more">
+      <label class="prop"><span>Waiting on</span><input type="text" autocomplete="off" maxlength="200" bind:value={drafts.task.waitingOn} /></label>
+      <label class="prop"><span>Chase up</span><input type="date" bind:value={drafts.task.followUpDate} /></label>
     </div>
-  </details>
+  {/if}
+  {#if more}
+    <div class="more">
+      <MoreFields bind:form={drafts.task} />
+    </div>
+  {/if}
+
   <FormProblems problems={submission.task.problems} />
-  <button type="submit" disabled={submission.task.busy}>Add task</button>
+  <div class="footer">
+    <span class="keys"><kbd>Enter</kbd> add <kbd>⇧ Enter</kbd> add another <kbd>Ctrl Enter</kbd> add and open</span>
+    <button type="submit" class="primary" disabled={submission.task.busy}>Add task</button>
+  </div>
 </form>
+
+<style>
+  .quick {
+    gap: 0.625rem;
+  }
+
+  .title,
+  .description {
+    width: 100%;
+    background: transparent;
+    border-color: transparent;
+    border-radius: 0.4rem;
+  }
+
+  .title {
+    padding: 0.25rem 0.4rem;
+    font-size: 1.25rem;
+    font-weight: 600;
+  }
+
+  .description {
+    resize: vertical;
+    color: var(--fg);
+  }
+
+  .title:hover,
+  .description:hover,
+  .title:focus,
+  .description:focus {
+    border-color: var(--border);
+  }
+
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+  }
+
+  .chips :global(.chip) {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    max-width: 14rem;
+    height: 1.75rem;
+    padding: 0 0.625rem;
+    font-size: 0.8125rem;
+    color: var(--muted);
+    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+
+  .chips :global(.chip.filled) {
+    color: var(--fg);
+    background: var(--bg);
+  }
+
+  .chips :global(.chip[aria-expanded='true']) {
+    box-shadow: 0 0 0 2px var(--accent);
+  }
+
+  .chips .add {
+    border-style: dashed;
+  }
+
+  .cut {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .more {
+    display: grid;
+    gap: 0.375rem;
+    padding-top: 0.5rem;
+    border-top: 1px solid var(--border);
+  }
+
+  .priorities {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+  }
+
+  .priorities :global(.option) {
+    justify-content: center;
+  }
+
+  .pick {
+    display: grid;
+    gap: 0.25rem;
+    padding: 0.3rem 0.5rem;
+  }
+
+  .none {
+    margin: 0.3rem 0.5rem;
+    color: var(--muted);
+  }
+
+  .footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding-top: 0.625rem;
+    border-top: 1px solid var(--border);
+  }
+
+  .keys {
+    color: var(--muted);
+    font-size: 0.75rem;
+  }
+
+  kbd {
+    margin-left: 0.375rem;
+    padding: 0 0.3rem;
+    font: inherit;
+    font-size: 0.6875rem;
+    border: 1px solid var(--border);
+    border-radius: 0.25rem;
+  }
+
+  kbd:first-child {
+    margin-left: 0;
+  }
+
+  .primary {
+    font-weight: 600;
+    color: var(--bg);
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+</style>

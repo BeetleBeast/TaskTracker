@@ -6,7 +6,7 @@
   import PopoverHost from './shell/PopoverHost.svelte'
   import TopBar from './shell/TopBar.svelte'
   import { bump, data, loadReference } from './state/data.svelte'
-  import { popover } from './state/popover.svelte'
+  import { openPopover, popover } from './state/popover.svelte'
   import { clearOnEscape } from './state/selection.svelte'
   import { checkSignedIn, session, signedIn } from './state/session.svelte'
   import { statusNotice, undoMove } from './state/status-changes.svelte'
@@ -29,6 +29,12 @@
   function onkeydown(event: KeyboardEvent) {
     const typing = event.target instanceof Element && isTextEntry(event.target)
     clearOnEscape(event, { typing, popover: popover.open !== null })
+    // N adds a task, from anywhere but a text box or an open window.
+    const plain = !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey
+    if (event.key.toLowerCase() === 'n' && plain && !typing && popover.open === null && !event.defaultPrevented) {
+      event.preventDefault()
+      openPopover('task', document.querySelector<HTMLElement>('[data-popover="task"]'))
+    }
   }
 
   onMount(() => {

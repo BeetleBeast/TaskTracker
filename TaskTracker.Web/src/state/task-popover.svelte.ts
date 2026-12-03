@@ -1,5 +1,5 @@
 import { api, ChangedElsewhereError } from '../api/client'
-import { getTask, patchTask, setTaskGroups, setTaskMilestone } from '../api/tasks'
+import { getTask, patchTask, setTaskAssignee, setTaskBlockedBy, setTaskGroups, setTaskMilestone } from '../api/tasks'
 import type { Task } from '../api/types'
 import { reasonOf } from '../api/unwrap'
 import { formOf, patchOf, rebase, validateEdit, type TaskForm } from '../lib/task-edit'
@@ -79,12 +79,17 @@ export function discardTask(): void {
   closePopover()
 }
 
+/** What a Done task still takes: how it is filed, who did it and what it waited on. */
+export const DONE_EDITABLE: readonly string[] = ['groupIds', 'milestoneId', 'assignee', 'blockedBy']
+
 /** A Done task is locked but for how it is filed. */
 async function saveDone(task: Task, form: TaskForm, client: typeof api): Promise<Task> {
   const patch = patchOf(task, form)
   let saved = task
   if ('groupIds' in patch) saved = await setTaskGroups(saved, form.groupIds, client)
   if ('milestoneId' in patch) saved = await setTaskMilestone(saved, form.milestoneId, client)
+  if ('assignee' in patch) saved = await setTaskAssignee(saved, patch.assignee ?? null, client)
+  if ('blockedBy' in patch) saved = await setTaskBlockedBy(saved, patch.blockedBy ?? [], client)
   return saved
 }
 
@@ -118,11 +123,11 @@ export async function saveTask(client = api, { keepStatus = false } = {}): Promi
     const locked = task.status === 'Done'
     const saved = locked ? await saveDone(task, form, client) : await patchTask(task, patch, client)
     // Typing that a Done task would not take, made before it was done, is kept and said.
-    const unsaved = locked && Object.keys(patch).some((key) => key !== 'groupIds' && key !== 'milestoneId')
+    const unsaved = locked && Object.keys(patch).some((key) => !DONE_EDITABLE.includes(key))
     if (!unsaved) done()
     else if (editor.task?.id === task.id) {
       editor.task = saved
-      editor.problems = ['Only groups and milestone were saved: reopen the task to save the rest.']
+      editor.problems = ['Only groups, milestone, assignee and blockers were saved: reopen the task to save the rest.']
       // A move button goes on to reopen it; the typing is kept as a draft.
       if (keepStatus) closeTask()
     }
