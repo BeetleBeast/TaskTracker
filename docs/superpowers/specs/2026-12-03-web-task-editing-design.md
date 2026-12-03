@@ -1,6 +1,6 @@
 # Web: open, edit and move tasks
 
-Date: 2026-12-03. Status: draft, waiting for approval.
+Date: 2026-12-03. Status: approved 2026-12-03; the "Cards that show their content" section was added afterwards at the owner's request and confirmed the same day.
 
 ## Intent and why
 
@@ -14,6 +14,7 @@ Builds on `2026-11-30-web-app-structure-design.md`. No API changes: everything h
 - Edit title, description, status, due date, priority, tags, groups and milestone there.
 - Change status by dragging cards between Board columns, and with buttons in the popover.
 - Finish a task, and undo that.
+- Tasks that have a description or other information show it on the card, without being opened. Title-only cards stay as they are.
 - Group marks on Board and Dashboard cards. The first design asked for the same marks in every view; today only the map shows them.
 
 ## Non-goals (this round)
@@ -22,6 +23,7 @@ Builds on `2026-11-30-web-app-structure-design.md`. No API changes: everything h
 - Reordering cards inside a column.
 - Deleting tasks; editing or deleting groups and milestones.
 - API changes.
+- Locations and calendar connection: the owner's new ideas, written down for a later version (they need API changes).
 
 ## Anti-goals
 
@@ -59,12 +61,24 @@ Builds on `2026-11-30-web-app-structure-design.md`. No API changes: everything h
 
 **Finishing**
 - Complete is a button on the card and in the popover. The Board also gets a **Done drop area** that appears while dragging.
-- A message with Undo follows (Undo reopens the task, which returns it as To do; if it was in another status, put that back).
+- A message with Undo follows (Undo reopens the task, which returns it as To do, then puts its earlier status back; the completion stays in the task's history).
 - A repeating task moves to its next date instead of becoming Done; say so ("Next due 12 Dec"), and offer no Undo, because the API cannot take it back.
+
+## Cards that show their content
+
+The owner wants to read a task's information without clicking it. Cards with something to show are bigger, by at most 3 extra lines; title-only cards are unchanged.
+
+- **What counts:** a description, tags, links, or what a Waiting task is waiting on. Due date, priority and group marks are already on the card and do not make it bigger.
+- **What shows:** at most **3 extra lines in all**, the same in every view. The description as plain text, cut off with "…" (3 lines, or 2 when there is an info line), then the info line: tags, the number of links and "Waiting on …". The full text is in the popover.
+- **Board and Dashboard:** the card grows to fit, up to those 3 lines.
+- **Group map:** cards sit in fixed slots, so there are two sizes only: the normal card (160 x 44) and a tall one (160 x 96) that takes two slots. Content shows at full zoom; further out a tall card keeps its space and draws like any other. A card that gains or loses content is placed again; other cards do not move. Groups with many tall cards need more room, so group sizes count a tall card as two.
+- **Cost:** the task list already returns description, tags and links, so no extra requests. The map placement code changes, which is the riskiest part of this round; its rules (never inside a group the task is not in, no overlaps, cards do not jump) and their tests must keep holding.
 
 ## Structure
 
 ```
+src/lib/card-content.ts       does a task have content to show, and what
+src/lib/group-map/            slots for tall cards
 src/lib/task-edit.ts          task -> form, form -> only the changed fields, validation
 src/lib/status-moves.ts       from status + target -> which request, or why not
 src/api/tasks.ts              add patch, complete, reopen, wait
@@ -83,7 +97,12 @@ All rules go in `lib/` with tests first. The end-to-end check runs against the r
 - A Done drop area during a drag, not a permanent Done column.
 - No deleting this round.
 
+## Decided by the owner (2026-12-03)
+
+- The design above is approved: popover, Save button, click opens, Done drop area, group marks everywhere.
+- Cards with a description or more information are bigger and show it.
+- It belongs in the design folder as Web V0.0.3.
+
 ## Open questions for the owner
 
-- Is anything in the non-goals needed this round after all?
-- Which design-folder version this belongs to (proposed: `Web\Versions\V0.0.3`).
+- None. The owner confirmed the card details, with the limit of about 3 extra lines, and that locations and calendar wait for a later version.
