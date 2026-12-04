@@ -80,6 +80,19 @@ describe('openTask', () => {
   })
 })
 
+describe('openTask from a card', () => {
+  it('shows the card copy at once, then the fresh one under what was typed meanwhile', async () => {
+    const { client } = server({ 1: task(1, { priority: 9, version: 'V9' }) })
+    const opening = openTask(1, null, client, task(1))
+    expect(editor.loading).toBe(false)
+    expect(editor.task?.version).toBe('V1')
+    editor.form!.title = 'Typed at once'
+    await opening
+    expect(editor.task?.version).toBe('V9')
+    expect(editor.form).toMatchObject({ title: 'Typed at once', priority: '9' })
+  })
+})
+
 describe('discardTask', () => {
   it('closes and forgets what was typed', async () => {
     const { client } = server({ 20: task(20) })

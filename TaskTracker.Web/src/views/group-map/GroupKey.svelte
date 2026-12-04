@@ -22,7 +22,7 @@
   onDestroy(() => highlight(null))
 </script>
 
-<section aria-label="Group key">
+<section aria-label="Legend">
   {#if data.groups.length === 0}
     <p>{data.loading ? 'Loading…' : 'No groups yet.'}</p>
   {:else}

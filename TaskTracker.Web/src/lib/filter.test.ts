@@ -4,7 +4,10 @@ import { dashboardQueries } from './dashboard'
 import {
   SEARCH_DEBOUNCE_MS,
   combineQueries,
+  dueLabel,
+  duePresets,
   emptyFilter,
+  statusLabel,
   isFilterActive,
   searchDebounce,
   toTaskQuery,
@@ -18,6 +21,7 @@ describe('toTaskQuery', () => {
 
   it('maps a populated filter, trimming the search', () => {
     const filter: Filter = {
+      overdue: false,
       search: '  plants ',
       statuses: ['ToDo'],
       groupIds: [1, 2],
@@ -177,5 +181,40 @@ describe('searchDebounce', () => {
     expect(debounce.delay({ search: 'p' })).toBe(0)
     debounce.loaded({})
     expect(debounce.delay({ search: 'p' })).toBe(SEARCH_DEBOUNCE_MS)
+  })
+})
+
+describe('the Due chip', () => {
+  // Wednesday 3 December 2026.
+  const today = new Date(2026, 11, 3, 15, 0)
+
+  it('offers overdue, this week and the next 30 days', () => {
+    expect(duePresets(today).map((p) => [p.label, p.set])).toEqual([
+      ['Overdue', { overdue: true, dueFrom: null, dueTo: null }],
+      ['Due this week', { overdue: false, dueFrom: '2026-12-03', dueTo: '2026-12-09' }],
+      ['Next 30 days', { overdue: false, dueFrom: '2026-12-03', dueTo: '2027-01-01' }],
+    ])
+  })
+
+  it('names what is set: a preset by its name, a range by its days', () => {
+    expect(dueLabel(emptyFilter, today)).toBe('')
+    expect(dueLabel({ ...emptyFilter, overdue: true }, today)).toBe('Overdue')
+    expect(dueLabel({ ...emptyFilter, dueFrom: '2026-12-03', dueTo: '2026-12-09' }, today)).toBe('Due this week')
+    expect(dueLabel({ ...emptyFilter, dueFrom: '2026-12-05' }, today)).toMatch(/^From /)
+    expect(dueLabel({ ...emptyFilter, dueTo: '2026-12-05' }, today)).toMatch(/^Until /)
+    expect(dueLabel({ ...emptyFilter, dueFrom: '2026-12-05', dueTo: '2026-12-20' }, today)).toContain('–')
+  })
+
+  it('sends overdue to the API, and counts it as a filter', () => {
+    expect(toTaskQuery({ ...emptyFilter, overdue: true })).toEqual({ overdue: true })
+    expect(isFilterActive({ ...emptyFilter, overdue: true })).toBe(true)
+  })
+})
+
+describe('statusLabel', () => {
+  it('lists up to two, then counts', () => {
+    expect(statusLabel([])).toBe('')
+    expect(statusLabel(['InProgress', 'Waiting'])).toBe('In progress, Waiting')
+    expect(statusLabel(['ToDo', 'InProgress', 'Waiting'])).toBe('3 statuses')
   })
 })

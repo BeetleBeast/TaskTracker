@@ -1,5 +1,6 @@
 <script lang="ts">
   import { OPEN_STATUSES } from '../api/types'
+  import CalendarIcon from '../components/CalendarIcon.svelte'
   import StatusGlyph from '../components/StatusGlyph.svelte'
   import { dayLabel, dayPicks } from '../lib/day-picks'
   import { groupOptions, milestoneOptions } from '../lib/groups'
@@ -88,7 +89,7 @@
     </Dropdown>
 
     <Dropdown class="chip" filled={form.dueDate !== ''} title="Due date">
-      {#snippet label()}📅 {form.dueDate ? dayLabel(form.dueDate) : 'Due'}{/snippet}
+      {#snippet label()}<CalendarIcon /> {form.dueDate ? dayLabel(form.dueDate) : 'Due'}{/snippet}
       {#snippet children(close)}
         {#each picks as pick (pick.label)}
           <button type="button" class="option" role="menuitemradio" aria-checked={form.dueDate === pick.date} onclick={() => ((drafts.task.dueDate = pick.date), close())}>

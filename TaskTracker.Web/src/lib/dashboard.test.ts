@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { OPEN_STATUSES } from '../api/types'
-import { dashboardQueries, localDate, milestonePercent, openMilestones, weekRange } from './dashboard'
+import { dashboardQueries, localDate, milestonePercent, openMilestones, tileFilter, tileQuery, weekRange } from './dashboard'
 
 describe('localDate', () => {
   // In UTC, an implementation built on toISOString would pass the tests below.
@@ -80,5 +80,21 @@ describe('openMilestones', () => {
 
   it('is empty when the filtered milestone is reached', () => {
     expect(openMilestones(milestones, 2)).toEqual([])
+  })
+})
+
+describe('opening a tile', () => {
+  const today = new Date(2026, 11, 3)
+
+  it('lists up to 20 of the tasks it counts, soonest due first', () => {
+    expect(tileQuery('overdue', today)).toEqual({ overdue: true, sort: 'DueDate', order: 'Asc', limit: 20 })
+    expect(tileQuery('waiting', today)).toMatchObject({ status: ['Waiting'], limit: 20 })
+    expect(tileQuery('dueThisWeek', today)).toMatchObject({ dueFrom: '2026-12-03', dueTo: '2026-12-09', limit: 20 })
+  })
+
+  it('shows the same tasks on the Board through the filter', () => {
+    expect(tileFilter('overdue', today)).toEqual({ overdue: true, dueFrom: null, dueTo: null })
+    expect(tileFilter('dueThisWeek', today)).toEqual({ overdue: false, dueFrom: '2026-12-03', dueTo: '2026-12-09', statuses: [...OPEN_STATUSES] })
+    expect(tileFilter('inProgress', today)).toEqual({ statuses: ['InProgress'] })
   })
 })

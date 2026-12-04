@@ -29,12 +29,15 @@
   function onkeydown(event: KeyboardEvent) {
     const typing = event.target instanceof Element && isTextEntry(event.target)
     clearOnEscape(event, { typing, popover: popover.open !== null })
-    // N adds a task, from anywhere but a text box or an open window.
-    const plain = !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey
-    if (event.key.toLowerCase() === 'n' && plain && !typing && popover.open === null && !event.defaultPrevented) {
-      event.preventDefault()
-      openPopover('task', document.querySelector<HTMLElement>('[data-popover="task"]'))
-    }
+    // N adds a task, G a group and M a milestone, from anywhere but a text box or an open window. On
+    // the Map, G already adds the selected tasks to a group.
+    const plain = !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && !event.repeat
+    if (!plain || typing || popover.open !== null || event.defaultPrevented) return
+    const kind = ({ n: 'task', g: 'group', m: 'milestone' } as const)[event.key.toLowerCase() as 'n' | 'g' | 'm']
+    if (!kind || (kind === 'group' && view.current === 'groups')) return
+    event.preventDefault()
+    const opener = document.querySelector<HTMLElement>(kind === 'task' ? '[data-popover="task"]' : '.new-more')
+    openPopover(kind, opener)
   }
 
   onMount(() => {

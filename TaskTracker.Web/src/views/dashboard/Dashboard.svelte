@@ -4,7 +4,7 @@
   import { OPEN_STATUSES, type Task } from '../../api/types'
   import GroupMark from '../../components/GroupMark.svelte'
   import TaskCard from '../../components/TaskCard.svelte'
-  import { dashboardQueries, milestonePercent, openMilestones } from '../../lib/dashboard'
+  import { dashboardQueries, milestonePercent, openMilestones, tileFilter, tileQuery, type TileKey } from '../../lib/dashboard'
   import { combineQueries, isFilterActive, searchDebounce, toTaskQuery } from '../../lib/filter'
   import { groupOptions, groupsOf, milestoneOptions } from '../../lib/groups'
   import { data } from '../../state/data.svelte'
@@ -13,6 +13,7 @@
   import { moveTasks } from '../../state/status-changes.svelte'
   import { openTask } from '../../state/task-popover.svelte'
   import { handleApiError } from '../../state/session.svelte'
+  import { goTo } from '../../state/view.svelte'
 
   async function fetchDashboard(narrow: TaskQuery, milestoneIds: number[]) {
     const queries = dashboardQueries(new Date())
@@ -81,6 +82,53 @@
     }
   }
 
+  const TILE_LABELS: Record<TileKey, string> = {
+    overdue: 'Overdue',
+    dueThisWeek: 'Due this week',
+    waiting: 'Waiting',
+    inProgress: 'In progress',
+  }
+
+  /** The tile whose tasks are shown under the row. */
+  let opened = $state<TileKey | null>(null)
+  let tileTasks = $state.raw<Task[] | null>(null)
+  let tileTotal = $state(0)
+  let tileFailed = $state(false)
+  let tileRequest = 0
+
+  $effect(() => {
+    void data.revision
+    const key = opened
+    const narrow: TaskQuery = JSON.parse(filterKey)
+    if (!key) return
+    const request = ++tileRequest
+    tileFailed = false
+    const query = combineQueries(tileQuery(key, new Date()), narrow)
+    ;(query ? listTasks(query) : Promise.resolve({ items: [], total: 0 }))
+      .then((page) => {
+        if (request !== tileRequest) return
+        tileTasks = page.items
+        tileTotal = page.total
+      })
+      .catch((e) => {
+        if (request !== tileRequest || handleApiError(e)) return
+        console.error('Could not load the tile.', e)
+        tileFailed = true
+      })
+  })
+
+  // A new tile starts empty rather than show the last one's tasks.
+  $effect.pre(() => {
+    void opened
+    tileTasks = null
+  })
+
+  function showOnBoard() {
+    if (!opened) return
+    Object.assign(filter, tileFilter(opened, new Date()))
+    goTo('board')
+  }
+
   $effect(() => {
     // Read so that a change or a Retry runs this again.
     void data.revision
@@ -96,15 +144,23 @@
   })
 </script>
 
-{#snippet tile(label: string, count: number, overdue = false)}
-  <li class={['tile', { overdue }]}>
-    <span class="count">{count}</span>
-    <span>
-      {#if overdue}
-        <strong aria-hidden="true">!</strong>
-      {/if}
-      {label}
-    </span>
+{#snippet tile(key: TileKey, label: string, count: number, overdue = false)}
+  <li>
+    <button
+      type="button"
+      class={['tile', { overdue }]}
+      aria-expanded={opened === key}
+      aria-controls="tile-list"
+      onclick={() => (opened = opened === key ? null : key)}
+    >
+      <span class="count">{count}</span>
+      <span>
+        {#if overdue}
+          <strong aria-hidden="true">!</strong>
+        {/if}
+        {label}
+      </span>
+    </button>
   </li>
 {/snippet}
 
@@ -123,7 +179,7 @@
               size="compact"
               selected={selected.has(task.id)}
               onselect={(event) => selectOnClick(task.id, event)}
-              onopen={(card) => void openTask(task.id, card)}
+              onopen={(card) => void openTask(task.id, card, undefined, task)}
               oncomplete={() => void moveTasks([task], 'Done')}
             />
           </li>
@@ -140,11 +196,46 @@
   <p class="empty">Loading…</p>
 {:else}
   <ul class="tiles">
-    {@render tile('Overdue', result.counts.overdue, true)}
-    {@render tile('Due this week', result.counts.dueThisWeek)}
-    {@render tile('Waiting', result.counts.waiting)}
-    {@render tile('In progress', result.counts.inProgress)}
+    {@render tile('overdue', 'Overdue', result.counts.overdue, true)}
+    {@render tile('dueThisWeek', 'Due this week', result.counts.dueThisWeek)}
+    {@render tile('waiting', 'Waiting', result.counts.waiting)}
+    {@render tile('inProgress', 'In progress', result.counts.inProgress)}
   </ul>
+
+  {#if opened}
+    <section id="tile-list" class="opened" aria-label={TILE_LABELS[opened]}>
+      <div class="opened-head">
+        <h2>{TILE_LABELS[opened]}</h2>
+        <button type="button" class="link" onclick={showOnBoard}>Show on the Board ›</button>
+      </div>
+      {#if tileFailed}
+        <p class="error" role="alert">Could not load these tasks.</p>
+      {:else if tileTasks === null}
+        <p class="empty">Loading…</p>
+      {:else if tileTasks.length === 0}
+        <p class="empty">None.</p>
+      {:else}
+        <ul>
+          {#each tileTasks as task (task.id)}
+            <li>
+              <TaskCard
+                {task}
+                groups={groupsOf(task, data.groups)}
+                size="compact"
+                selected={selected.has(task.id)}
+                onselect={(event) => selectOnClick(task.id, event)}
+                onopen={(card) => void openTask(task.id, card, undefined, task)}
+                oncomplete={() => void moveTasks([task], 'Done')}
+              />
+            </li>
+          {/each}
+        </ul>
+        {#if tileTotal > tileTasks.length}
+          <p class="empty">Showing {tileTasks.length} of {tileTotal}.</p>
+        {/if}
+      {/if}
+    </section>
+  {/if}
 
   <div class="columns">
     {@render taskList('Overdue', result.overdueList, 'Nothing overdue.')}
@@ -230,12 +321,47 @@
     grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
   }
 
+  .tiles li {
+    display: grid;
+  }
+
   .tile {
     display: grid;
+    width: 100%;
+    text-align: left;
+    color: var(--fg);
+    cursor: pointer;
     padding: 0.5rem 0.75rem;
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: 0.6rem;
+  }
+
+  .tile:hover {
+    border-color: var(--muted);
+  }
+
+  .tile[aria-expanded='true'] {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent);
+  }
+
+  .tile.overdue .count {
+    color: var(--overdue);
+  }
+
+  .opened {
+    margin-top: 0.5rem;
+    padding: 0.75rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 0.6rem;
+  }
+
+  .opened-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
   }
 
   .count {

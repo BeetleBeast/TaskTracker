@@ -40,20 +40,33 @@ function clear(): void {
   editor.changedElsewhere = false
 }
 
-export async function openTask(id: number, opener: HTMLElement | null, client = api): Promise<void> {
+/**
+ * Opens a task. With `known`, the copy a card already holds, it shows at once and is refreshed when
+ * the server's copy comes, keeping what was typed meanwhile.
+ */
+export async function openTask(id: number, opener: HTMLElement | null, client = api, known?: Task): Promise<void> {
   keepDraft()
   clear()
   const mine = ++opening
-  editor.loading = true
   openPopover('edit', opener)
-  try {
-    const task = await getTask(id, client)
-    if (mine !== opening) return
+  const show = (task: Task) => {
     const draft = drafts.get(id)
     editor.task = task
     editor.form = draft ? rebase(draft.base, draft.form, task) : formOf(task)
+  }
+  if (known) show($state.snapshot(known) as Task)
+  editor.loading = !known
+  try {
+    const task = await getTask(id, client)
+    if (mine !== opening) return
+    if (editor.task && editor.form) {
+      editor.form = rebase($state.snapshot(editor.task) as Task, $state.snapshot(editor.form) as TaskForm, task)
+      editor.task = task
+    } else show(task)
   } catch (e) {
     if (mine !== opening || handleApiError(e)) return
+    // The card's copy is still there to work with; a save checks its version.
+    if (known) return console.warn('Could not refresh the task.', e)
     console.error('Could not open the task.', e)
     editor.problems = ['Could not open the task.']
   } finally {

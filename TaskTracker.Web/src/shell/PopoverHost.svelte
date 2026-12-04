@@ -3,7 +3,6 @@
   import AddMilestonePopover from '../popovers/AddMilestonePopover.svelte'
   import AddTaskPopover from '../popovers/AddTaskPopover.svelte'
   import AddToGroupPopover from '../popovers/AddToGroupPopover.svelte'
-  import FilterPopover from '../popovers/FilterPopover.svelte'
   import Popover from '../popovers/Popover.svelte'
   import TaskPopover from '../popovers/TaskPopover.svelte'
   import WaitingPopover from '../popovers/WaitingPopover.svelte'
@@ -14,7 +13,6 @@
     task: 'Add task',
     group: 'Add group',
     milestone: 'Add milestone',
-    filter: 'Filter',
     addToGroup: 'Add to group',
     edit: 'Task',
     waiting: 'Waiting on',
@@ -28,7 +26,7 @@
     <Popover
       title={titles[popover.open]}
       onclose={popover.open === 'edit' ? closeTask : closePopover}
-      size={popover.open === 'edit' ? 'wide' : popover.open === 'task' ? 'medium' : 'narrow'}
+      size={popover.open === 'edit' ? 'wide' : ['task', 'group', 'milestone'].includes(popover.open) ? 'medium' : 'narrow'}
     >
       {#snippet children()}
         {#if popover.open === 'task'}
@@ -37,8 +35,6 @@
           <AddGroupPopover />
         {:else if popover.open === 'milestone'}
           <AddMilestonePopover />
-        {:else if popover.open === 'filter'}
-          <FilterPopover />
         {:else if popover.open === 'addToGroup'}
           <AddToGroupPopover />
         {:else if popover.open === 'edit'}

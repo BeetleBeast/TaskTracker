@@ -1,5 +1,6 @@
 import type { TaskQuery } from '../api/tasks'
 import { OPEN_STATUSES, type Milestone } from '../api/types'
+import type { Filter } from './filter'
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
@@ -44,4 +45,19 @@ export function openMilestones<T extends Pick<Milestone, 'id' | 'status'>>(
   milestoneId: number | null,
 ): T[] {
   return milestones.filter((m) => m.status !== 'Reached' && (milestoneId === null || m.id === milestoneId))
+}
+
+export type TileKey = 'overdue' | 'dueThisWeek' | 'waiting' | 'inProgress'
+
+/** The tasks a tile counts, as the list it opens: up to 20, soonest due first. */
+export function tileQuery(key: TileKey, today: Date): TaskQuery {
+  return { ...dashboardQueries(today)[key], sort: 'DueDate', order: 'Asc', limit: 20 }
+}
+
+/** The filter that shows a tile's tasks on the Board. */
+export function tileFilter(key: TileKey, today: Date): Partial<Filter> {
+  const { from, to } = weekRange(today)
+  if (key === 'overdue') return { overdue: true, dueFrom: null, dueTo: null }
+  if (key === 'dueThisWeek') return { overdue: false, dueFrom: from, dueTo: to, statuses: [...OPEN_STATUSES] }
+  return { statuses: [key === 'waiting' ? 'Waiting' : 'InProgress'] }
 }

@@ -348,7 +348,7 @@
     bind:this={surface}
     class={['surface', { dragging: pointer.panning }]}
     role="application"
-    aria-label="Group map. Arrow keys move, plus and minus zoom, 0 shows everything, G adds the selected tasks to a group, F shows them."
+    aria-label="Map. Arrow keys move, plus and minus zoom, 0 shows everything, G adds the selected tasks to a group, F shows them."
     tabindex="0"
     bind:clientWidth={camera.width}
     bind:clientHeight={camera.height}
@@ -426,7 +426,7 @@
                   size={lod}
                   selected={selected.has(card.id)}
                   onselect={(event) => selectOnClick(card.id, event)}
-                  onopen={(element) => void openTask(card.id, element)}
+                  onopen={(element) => void openTask(card.id, element, undefined, task)}
                   oncomplete={() => void moveTasks([task], 'Done')}
                   showContent={showsContent(lod, card.rows)}
                   onremovegroup={(groupId) => remove(card.id, groupId)}

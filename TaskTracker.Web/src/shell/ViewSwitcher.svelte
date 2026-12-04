@@ -2,7 +2,7 @@
   import { VIEWS, type View } from '../lib/view'
   import { goTo, view } from '../state/view.svelte'
 
-  const labels: Record<View, string> = { dashboard: 'Dashboard', board: 'Board', groups: 'Group map' }
+  const labels: Record<View, string> = { dashboard: 'Dashboard', board: 'Board', groups: 'Map' }
 </script>
 
 <nav class="view-switcher" aria-label="Views">

@@ -28,8 +28,8 @@ describe('openPopover', () => {
   })
 
   it('opens a popover that has no form', () => {
-    openPopover('filter', null)
-    expect(popover.open).toBe('filter')
+    openPopover('addToGroup', null)
+    expect(popover.open).toBe('addToGroup')
     expect(submission.task.problems).toEqual(['Old message.'])
   })
 })

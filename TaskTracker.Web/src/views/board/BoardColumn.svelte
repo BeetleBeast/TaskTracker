@@ -153,7 +153,7 @@
             size="compact"
             selected={selected.has(task.id)}
             onselect={(event) => selectOnClick(task.id, event)}
-            onopen={(card) => void openTask(task.id, card)}
+            onopen={(card) => void openTask(task.id, card, undefined, task)}
             oncomplete={() => void moveTasks([task], 'Done')}
           />
         </li>
