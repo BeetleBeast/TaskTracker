@@ -31,20 +31,23 @@
 {#if ours && (items.length > 0 || !locked || subtasks.loadFailed)}
   <section aria-label="Subtasks">
     <h3>{label ? `Subtasks · ${label}` : 'Subtasks'}</h3>
+    {#if count.total > 0}
+      <div class="bar" aria-hidden="true"><span style:width="{(100 * count.done) / count.total}%"></span></div>
+    {/if}
     {#if subtasks.loadFailed}
       <p class="error" role="alert">Could not load the subtasks.</p>
     {/if}
     {#if items.length > 0}
       <ul>
         {#each items as sub (sub.id)}
-          <li>
+          <li class:done={sub.status === 'Done'}>
             {#if sub.status === 'Cancelled'}
-              <span class="mark"><StatusGlyph status={sub.status} size={14} /></span>
+              <span class="mark"><span class="dropped" role="img" aria-label="Cancelled" title="Cancelled"></span></span>
               <button type="button" class="title" onclick={() => onshow(sub.id)}><s>{sub.title}</s></button>
             {:else}
               <input
                 type="checkbox"
-                class="mark"
+                class="mark tick"
                 aria-label="{sub.title} done"
                 checked={sub.status === 'Done'}
                 disabled={locked}
@@ -110,14 +113,70 @@
     align-items: center;
     gap: 0.5rem;
     min-width: 0;
+    padding: 0.125rem 0.375rem;
+    border-radius: 0.375rem;
+  }
+
+  li:hover {
+    background: var(--surface);
+  }
+
+  .done .title {
+    color: var(--muted);
+  }
+
+  /* Done so far, in the Done status colour. */
+  .bar {
+    height: 4px;
+    overflow: hidden;
+    background: var(--border);
+    border-radius: 999px;
+  }
+
+  .bar span {
+    display: block;
+    height: 100%;
+    background: var(--status-Done);
+    border-radius: inherit;
+    transition: width 0.2s;
   }
 
   .mark {
     flex: none;
     display: flex;
     justify-content: center;
-    width: 1rem;
+    width: 1.125rem;
     margin: 0;
+  }
+
+  /* A subtask's tick is round and turns the Done colour, unlike a setting's box. */
+  .tick {
+    height: 1.125rem;
+    border-radius: 50%;
+  }
+
+  .tick:checked {
+    background: var(--status-Done);
+    border-color: var(--status-Done);
+  }
+
+  .tick:hover:not(:disabled) {
+    border-color: var(--status-Done);
+  }
+
+  /* A faint tick on hover shows what a click does. */
+  .tick:hover:not(:checked, :disabled)::before {
+    background: var(--status-Done);
+    transform: scale(1);
+    opacity: 0.4;
+  }
+
+  .dropped {
+    box-sizing: border-box;
+    width: 1.125rem;
+    height: 1.125rem;
+    border: 1.5px dashed var(--status-Cancelled);
+    border-radius: 50%;
   }
 
   /* Reads as the subtask's name, and opens it. */

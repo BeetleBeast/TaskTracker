@@ -1074,9 +1074,9 @@
     "semantic_hash": ""
   },
   "TaskTracker.Web/src/app.css": {
-    "mtime": 1796374754.7700922,
-    "seen": 1796375021.7450533,
-    "ast_hash": "55be45e2134004b2c3d4441f0989749c",
+    "mtime": 1796382048.5047386,
+    "seen": 1796382180.911905,
+    "ast_hash": "c7651288590dc7f0ad264b29b3303e07",
     "semantic_hash": ""
   },
   "TaskTracker.Web/src/main.ts": {
@@ -1278,15 +1278,15 @@
     "semantic_hash": ""
   },
   "TaskTracker.Web/src/lib/groups.test.ts": {
-    "mtime": 1796286547.578542,
-    "seen": 1796287348.32464,
-    "ast_hash": "056f3c0863491713ec29d0cf86e90488",
+    "mtime": 1796381827.7967284,
+    "seen": 1796382180.9281614,
+    "ast_hash": "e36e35df82d7308e9192fb5dd61ed923",
     "semantic_hash": ""
   },
   "TaskTracker.Web/src/lib/groups.ts": {
-    "mtime": 1796286547.579791,
-    "seen": 1796287348.32464,
-    "ast_hash": "6cb12672386161c37b1df63e5ece545c",
+    "mtime": 1796381827.711266,
+    "seen": 1796382180.9281614,
+    "ast_hash": "512315de0cabcae87dfefaca8bf2fd32",
     "semantic_hash": ""
   },
   "TaskTracker.Web/src/lib/view.test.ts": {
@@ -1326,9 +1326,9 @@
     "semantic_hash": ""
   },
   "TaskTracker.Web/src/popovers/GroupChecks.svelte": {
-    "mtime": 1796286547.5896468,
-    "seen": 1796287348.32464,
-    "ast_hash": "8fc98a3bdce84169ab37421f34d37f99",
+    "mtime": 1796381864.956401,
+    "seen": 1796382180.9344428,
+    "ast_hash": "08c78b0732912d73cc86cade92fc96e5",
     "semantic_hash": ""
   },
   "TaskTracker.Web/src/popovers/Popover.svelte": {
@@ -2010,9 +2010,9 @@
     "semantic_hash": ""
   },
   "TaskTracker.Web/src/popovers/Subtasks.svelte": {
-    "mtime": 1796294298.233933,
-    "seen": 1796296073.470972,
-    "ast_hash": "f2218987a6d25b63ff5afa68eeaecaa7",
+    "mtime": 1796382108.6775737,
+    "seen": 1796382180.9344428,
+    "ast_hash": "6cf911bc9f918b24876c2a6f3956317e",
     "semantic_hash": ""
   },
   "TaskTracker.Web/src/popovers/Subtasks.test.ts": {
@@ -2169,6 +2169,12 @@
     "mtime": 1796374404.7450213,
     "seen": 1796375021.7884207,
     "ast_hash": "e20bbebfe97d6bb8e9f9e31b95d1392c",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/popovers/GroupChecks.test.ts": {
+    "mtime": 1796382147.204703,
+    "seen": 1796382180.9344428,
+    "ast_hash": "546aea41ba859bac9d826dc8e9ca6572",
     "semantic_hash": ""
   },
   "TaskTracker.Web/package-lock.json": {

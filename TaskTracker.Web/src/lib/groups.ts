@@ -59,3 +59,48 @@ export function isInGroup(
     return false
   })
 }
+
+/** One row of the group picker: a group under its parent, with every group nested inside it. */
+export type GroupRow = { id: number; name: string; path: string; depth: number; inside: number[] }
+
+/**
+ * The groups as a tree, parents first and children by name under them. A group whose parent is
+ * not loaded, or that sits in a parent loop, is shown at the top level.
+ */
+export function groupTree(groups: readonly NamedGroup[]): GroupRow[] {
+  const byName = [...groups].sort((a, b) => a.name.localeCompare(b.name))
+  const ids = new Set(groups.map((g) => g.id))
+  const children = new Map<number | null, NamedGroup[]>()
+  for (const g of byName) {
+    const parent = g.parentId !== null && ids.has(g.parentId) && g.parentId !== g.id ? g.parentId : null
+    children.set(parent, [...(children.get(parent) ?? []), g])
+  }
+  const rows: GroupRow[] = []
+  const seen = new Set<number>()
+  const visit = (g: NamedGroup, depth: number, parentPath: string): number[] => {
+    seen.add(g.id)
+    const path = parentPath ? `${parentPath} / ${g.name}` : g.name
+    const row: GroupRow = { id: g.id, name: g.name, path, depth, inside: [] }
+    rows.push(row)
+    for (const child of children.get(g.id) ?? []) {
+      if (!seen.has(child.id)) row.inside.push(child.id, ...visit(child, depth + 1, path))
+    }
+    return row.inside
+  }
+  for (const g of children.get(null) ?? []) visit(g, 0, '')
+  // A loop has no top: start it at its first group by name.
+  for (const g of byName) if (!seen.has(g.id)) visit(g, 0, '')
+  return rows
+}
+
+/** The rows whose path holds `query`, ignoring case; all of them for an empty query. */
+export function searchGroups(rows: readonly GroupRow[], query: string): GroupRow[] {
+  const q = query.trim().toLocaleLowerCase()
+  return q ? rows.filter((r) => r.path.toLocaleLowerCase().includes(q)) : [...rows]
+}
+
+/** A row's box: on when chosen, "some" when only groups inside it are. */
+export function pickState(row: GroupRow, selected: readonly number[]): 'on' | 'some' | 'off' {
+  if (selected.includes(row.id)) return 'on'
+  return row.inside.some((id) => selected.includes(id)) ? 'some' : 'off'
+}
