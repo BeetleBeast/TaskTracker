@@ -39,9 +39,9 @@ async function submit(kind: Kind, invalid: string[], create: () => Promise<unkno
   return true
 }
 
-/** Fetches the new group or milestone, then has the views refetch. */
-async function refresh(client: typeof api): Promise<void> {
-  // The item was added, so a failed reload must not be reported as a failed add.
+/** Fetches the groups and milestones again after a change to one, then has the views refetch. */
+export async function refresh(client: typeof api): Promise<void> {
+  // The change was made, so a failed reload must not be reported as a failure of it.
   await loadReference(client).catch((e) => console.warn('Could not reload groups and milestones.', e))
   bump()
 }

@@ -2,14 +2,16 @@
   import FirstSteps from '../../components/FirstSteps.svelte'
   import { listGroups } from '../../api/groups'
   import { countTasks, listTasks, type TaskQuery } from '../../api/tasks'
-  import { OPEN_STATUSES, type Task } from '../../api/types'
+  import { OPEN_STATUSES, type Milestone, type Task } from '../../api/types'
   import GroupMark from '../../components/GroupMark.svelte'
   import TaskCard from '../../components/TaskCard.svelte'
+  import { dayLabel } from '../../lib/day-picks'
   import { dashboardQueries, milestonePercent, openMilestones, tileFilter, tileQuery, type TileKey } from '../../lib/dashboard'
   import { combineQueries, isFilterActive, searchDebounce, toTaskQuery } from '../../lib/filter'
   import { groupOptions, groupsOf, milestoneOptions } from '../../lib/groups'
   import { data } from '../../state/data.svelte'
   import { filter } from '../../state/filter.svelte'
+  import { openGroup, openMilestone } from '../../state/manage.svelte'
   import { selected, selectOnClick } from '../../state/selection.svelte'
   import { moveTasks } from '../../state/status-changes.svelte'
   import { openTask } from '../../state/task-popover.svelte'
@@ -59,7 +61,18 @@
   const milestones = $derived(openMilestones(data.milestones, filter.milestoneId))
   // As text, so that reloading the same milestones does not refetch.
   const milestoneKey = $derived(JSON.stringify(milestones.map((m) => m.id)))
-  const groupsById = $derived(new Map(data.groups.map((g) => [g.id, g])))
+  const allGroups = $derived([...data.groups, ...data.archivedGroups])
+  const groupsById = $derived(new Map(allGroups.map((g) => [g.id, g])))
+  const byId = $derived(new Map(data.milestones.map((m) => [m.id, m])))
+  const reached = $derived(
+    data.milestones.filter((m) => m.status === 'Reached' && (filter.milestoneId === null || m.id === filter.milestoneId)),
+  )
+
+  /** "Active · 9 Dec" under a milestone's name. */
+  function milestoneNote(m: Milestone): string {
+    if (m.status === 'Reached') return m.reachedAt ? `Reached ${dayLabel(m.reachedAt.slice(0, 10))}` : 'Reached'
+    return m.targetDate ? `${m.status} · ${dayLabel(m.targetDate.slice(0, 10))}` : m.status
+  }
 
   let result = $state.raw<Awaited<ReturnType<typeof fetchDashboard>> | null>(null)
   let failed = $state(false)
@@ -165,6 +178,26 @@
   </li>
 {/snippet}
 
+{#snippet milestoneName(id: number, label: string)}
+  <button type="button" class="name" aria-haspopup="dialog" title="Edit, reach or delete" onclick={(event) => void openMilestone(id, event.currentTarget)}>{label}</button>
+{/snippet}
+
+{#snippet groupChips(options: { id: number; label: string }[])}
+  <ul class="groups">
+    {#each options as { id, label } (id)}
+      {@const group = groupsById.get(id)!}
+      <li>
+        <button type="button" aria-haspopup="dialog" title="Edit, archive or delete" onclick={(event) => void openGroup(id, event.currentTarget)}>
+          <!-- The name is written next to the mark, so screen readers need it only once. -->
+          <span aria-hidden="true"><GroupMark groups={[group]} /></span>
+          <span>{label}</span>
+          <span class="empty">{result?.taskCounts.get(id) ?? group.taskCount}</span>
+        </button>
+      </li>
+    {/each}
+  </ul>
+{/snippet}
+
 {#snippet taskList(title: string, tasks: Task[], empty: string)}
   <section>
     <h2>{title}</h2>
@@ -245,7 +278,7 @@
     {@render taskList('Chase up', result.chaseUp, 'Nothing to chase up.')}
 
     <section>
-      <h2>Milestones</h2>
+      <h2 tabindex="-1" data-focus="milestones">Milestones</h2>
       {#if milestones.length === 0}
         <p class="empty">
           {#if data.loading}
@@ -260,8 +293,10 @@
         <ul>
           {#each milestoneOptions(milestones, data.groups) as { id, label } (id)}
             {@const progress = result.progress.get(id)}
+            {@const milestone = byId.get(id)}
             <li class="milestone">
-              <span>{label}</span>
+              {@render milestoneName(id, label)}
+              {#if milestone}<span class="empty">{milestoneNote(milestone)}</span>{/if}
               {#if progress}
                 {@const percent = milestonePercent(progress.done, progress.open)}
                 <span class="empty">{percent}% ({progress.done} of {progress.done + progress.open} done)</span>
@@ -273,29 +308,39 @@
           {/each}
         </ul>
       {/if}
+      {#if reached.length > 0}
+        <details class="more">
+          <summary>Reached ({reached.length})</summary>
+          <ul>
+            {#each milestoneOptions(reached, allGroups) as { id, label } (id)}
+              <li class="milestone">
+                {@render milestoneName(id, label)}
+                <span class="empty">{milestoneNote(byId.get(id)!)}</span>
+              </li>
+            {/each}
+          </ul>
+        </details>
+      {/if}
     </section>
   </div>
 
   <section>
-    <h2>By group</h2>
+    <h2 tabindex="-1" data-focus="groups">By group</h2>
     {#if data.groups.length === 0}
-      <p class="empty">{data.loading ? 'Loading…' : 'No groups yet.'}</p>
+      <p class="empty">{data.loading ? 'Loading…' : data.archivedGroups.length ? 'Every group is archived.' : 'No groups yet.'}</p>
     {:else}
       <!-- A group's taskCount comes from the API unfiltered, so say so rather than let it pass as filtered. -->
       {#if isFilterActive(filter)}
         <p class="empty">These counts ignore the search and filter.</p>
       {/if}
-      <ul class="groups">
-        {#each groupOptions(data.groups) as { id, label } (id)}
-          {@const group = groupsById.get(id)!}
-          <li>
-            <!-- The name is written next to the mark, so screen readers need it only once. -->
-            <span aria-hidden="true"><GroupMark groups={[group]} /></span>
-            <span>{label}</span>
-            <span class="empty">{result.taskCounts.get(id) ?? group.taskCount}</span>
-          </li>
-        {/each}
-      </ul>
+      {@render groupChips(groupOptions(data.groups))}
+    {/if}
+    {#if data.archivedGroups.length > 0}
+      <details class="more">
+        <summary>Archived ({data.archivedGroups.length})</summary>
+        <!-- Labelled from every group, so an archived child still shows its parent. -->
+        {@render groupChips(groupOptions(allGroups).filter((o) => groupsById.get(o.id)?.archived))}
+      </details>
     {/if}
   </section>
 {/if}
@@ -405,12 +450,43 @@
     flex-wrap: wrap;
   }
 
-  .groups li {
+  .groups button {
     display: flex;
     align-items: center;
     gap: 0.375rem;
     padding: 0.25rem 0.6rem;
-    border: 1px solid var(--border);
-    border-radius: 0.4rem;
+    text-align: left;
+    background: transparent;
+  }
+
+  .groups button:hover {
+    border-color: var(--muted);
+  }
+
+  /* A milestone's name reads as text, and opens it. */
+  .name {
+    justify-self: start;
+    padding: 0;
+    text-align: left;
+    overflow-wrap: anywhere;
+    background: transparent;
+    border: 0;
+  }
+
+  .name:hover {
+    text-decoration: underline;
+  }
+
+  .more {
+    margin-top: 0.75rem;
+  }
+
+  .more summary {
+    color: var(--muted);
+    cursor: pointer;
+  }
+
+  .more ul {
+    margin-top: 0.5rem;
   }
 </style>

@@ -488,3 +488,98 @@ button.primary {
   background: var(--accent);
   border-color: var(--accent);
 }
+
+/* The group and milestone windows: fields, then what can be done, with a question above it when asked. */
+.manage textarea {
+  width: 100%;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 0.4rem;
+}
+
+.manage textarea:hover,
+.manage textarea:focus {
+  border-color: var(--border);
+}
+
+.manage .note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.manage .ask {
+  display: grid;
+  gap: 0.625rem;
+  padding: 0.75rem;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+  font-size: 0.875rem;
+}
+
+.manage .ask p {
+  margin: 0;
+}
+
+.manage .row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.manage .actions {
+  padding-top: 0.625rem;
+  border-top: 1px solid var(--border);
+  font-size: 0.875rem;
+}
+
+.manage .spacer {
+  flex: 1;
+}
+
+.manage button.quiet {
+  color: var(--muted);
+  background: transparent;
+  border-color: transparent;
+}
+
+.manage button.danger {
+  color: var(--error);
+}
+
+.manage button.link {
+  color: var(--accent);
+}
+
+/* What holds a group or milestone in place, each one a button that opens it. */
+.holding {
+  display: grid;
+  gap: 0.25rem;
+  max-height: 11rem;
+  overflow: auto;
+  margin: 0;
+  padding: 0.125rem;
+  list-style: none;
+}
+
+.holding button {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  width: 100%;
+  padding: 0.25rem 0.5rem;
+  font-size: 0.875rem;
+  text-align: left;
+}
+
+.holding span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.holding span + span {
+  flex: none;
+  color: var(--muted);
+}

@@ -3,10 +3,13 @@
   import AddMilestonePopover from '../popovers/AddMilestonePopover.svelte'
   import AddTaskPopover from '../popovers/AddTaskPopover.svelte'
   import AddToGroupPopover from '../popovers/AddToGroupPopover.svelte'
+  import EditGroupPopover from '../popovers/EditGroupPopover.svelte'
+  import EditMilestonePopover from '../popovers/EditMilestonePopover.svelte'
   import Popover from '../popovers/Popover.svelte'
   import ShortcutsPopover from '../popovers/ShortcutsPopover.svelte'
   import TaskPopover from '../popovers/TaskPopover.svelte'
   import WaitingPopover from '../popovers/WaitingPopover.svelte'
+  import { closeGroup, closeMilestone } from '../state/manage.svelte'
   import { closePopover, popover, type PopoverKind } from '../state/popover.svelte'
   import { closeTask } from '../state/task-popover.svelte'
 
@@ -16,19 +19,24 @@
     milestone: 'Add milestone',
     addToGroup: 'Add to group',
     edit: 'Task',
+    editGroup: 'Group',
+    editMilestone: 'Milestone',
     waiting: 'Waiting on',
     shortcuts: 'Keyboard and mouse shortcuts',
   }
+
+  /** Closing an open task, group or milestone keeps what was typed about it. */
+  const closers: Partial<Record<PopoverKind, () => void>> = { edit: closeTask, editGroup: closeGroup, editMilestone: closeMilestone }
+  const medium: readonly PopoverKind[] = ['task', 'group', 'milestone', 'editGroup', 'editMilestone']
 </script>
 
 {#if popover.open}
   <!-- Keyed, so switching kind makes a new popover that takes focus again. -->
   {#key popover.open}
-    <!-- Closing an open task keeps what was typed about it. -->
     <Popover
       title={titles[popover.open]}
-      onclose={popover.open === 'edit' ? closeTask : closePopover}
-      size={popover.open === 'edit' || popover.open === 'shortcuts' ? 'wide' : ['task', 'group', 'milestone'].includes(popover.open) ? 'medium' : 'narrow'}
+      onclose={closers[popover.open] ?? closePopover}
+      size={popover.open === 'edit' || popover.open === 'shortcuts' ? 'wide' : medium.includes(popover.open) ? 'medium' : 'narrow'}
     >
       {#snippet children()}
         {#if popover.open === 'task'}
@@ -41,6 +49,10 @@
           <AddToGroupPopover />
         {:else if popover.open === 'edit'}
           <TaskPopover />
+        {:else if popover.open === 'editGroup'}
+          <EditGroupPopover />
+        {:else if popover.open === 'editMilestone'}
+          <EditMilestonePopover />
         {:else if popover.open === 'waiting'}
           <WaitingPopover />
         {:else if popover.open === 'shortcuts'}
