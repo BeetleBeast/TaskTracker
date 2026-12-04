@@ -7,6 +7,10 @@ export default defineConfig({
   plugins: [svelte()],
   resolve: process.env.VITEST ? { conditions: ['browser'] } : undefined,
   server: {
+    // IPv4, not Node's default ::1: Firefox-based browsers try 127.0.0.1 first for "localhost", and on
+    // Windows a refused connection takes about 2 s to give up, so every new connection (after any pause
+    // of a few seconds) waited 2 s. Chrome falls back to IPv4 at once. http://localhost:5173 still works.
+    host: '127.0.0.1',
     port: 5173,
     proxy: { '/api': 'http://localhost:5167' },
   },
