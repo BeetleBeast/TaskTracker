@@ -60,3 +60,12 @@ export function comboOf(ariaKeyShortcuts: string): Combo {
     .filter(Boolean)
     .map((alt) => (alt === '+' ? ['+'] : alt.split('+').map((key) => KEY_NAMES[key] ?? (key.length === 1 ? key.toUpperCase() : key))))
 }
+
+/**
+ * What a hover tip calls an element: its aria-label, else its title, else its text. A leading "+" (as in
+ * "+ New task") is left out: the tip names the action.
+ */
+export function tipName(el: { ariaLabel: string | null; title: string | null; text: string }): string {
+  const name = [el.ariaLabel, el.title, el.text].map((s) => (s ?? '').trim()).find((s) => s !== '') ?? ''
+  return name.replace(/^\+\s*/, '')
+}

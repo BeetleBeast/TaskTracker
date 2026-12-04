@@ -121,7 +121,7 @@
       </button>
 
       {#if session.accountsOn}
-        <Dropdown class="account" title="Account">
+        <Dropdown class="account icon-button" title="Account">
           {#snippet label()}<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="5.5" r="2.75" /><path d="M2.75 14c.6-2.9 2.7-4.25 5.25-4.25S12.65 11.1 13.25 14" stroke-linecap="round" /></svg><span class="sr-only">Account</span>{/snippet}
           {#snippet children()}
             <button type="button" class="option" onclick={onsignout}>Sign out</button>
