@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { comboOf, tipName } from './shortcuts'
+import { SHORTCUTS, comboOf, tipName } from './shortcuts'
 
 describe('comboOf', () => {
   it('names the keys the way people read them', () => {
@@ -37,5 +37,34 @@ describe('tipName', () => {
 
   it('gives nothing when the element has no name', () => {
     expect(tipName({ ariaLabel: '', title: '', text: ' ' })).toBe('')
+  })
+})
+
+describe('SHORTCUTS', () => {
+  const section = (title: string) => SHORTCUTS.find((g) => g.title === title)?.keys ?? []
+  const has = (title: string, combo: string[][]) => section(title).some((k) => JSON.stringify(k.combo) === JSON.stringify(combo))
+
+  it('tells how to draw a selection box on the Map', () => {
+    expect(has('Map', [['Shift', 'Drag']])).toBe(true)
+  })
+
+  it('lists the Map mouse gestures', () => {
+    expect(has('Map', [['Drag']])).toBe(true)
+    expect(has('Map', [['Double-click']])).toBe(true)
+    expect(has('Map', [['Right-click']])).toBe(true)
+    expect(has('Map', [['Alt']])).toBe(true)
+    expect(has('Map', [['Wheel'], ['+'], ['−']])).toBe(true)
+  })
+
+  it('lists the ways to add a task, and the task window and search keys', () => {
+    expect(has('Adding a task', [['Enter']])).toBe(true)
+    expect(has('Adding a task', [['Shift', 'Enter']])).toBe(true)
+    expect(has('Adding a task', [['Ctrl', 'Enter']])).toBe(true)
+    expect(has('Task window', [['Ctrl', 'Enter']])).toBe(true)
+    expect(has('Search', [['↑'], ['↓']])).toBe(true)
+  })
+
+  it('describes every entry once within its section', () => {
+    for (const { keys } of SHORTCUTS) expect(new Set(keys.map((k) => k.what)).size).toBe(keys.length)
   })
 })

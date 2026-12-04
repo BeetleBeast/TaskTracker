@@ -17,7 +17,7 @@
     addToGroup: 'Add to group',
     edit: 'Task',
     waiting: 'Waiting on',
-    shortcuts: 'Keyboard shortcuts',
+    shortcuts: 'Keyboard and mouse shortcuts',
   }
 </script>
 
@@ -28,7 +28,7 @@
     <Popover
       title={titles[popover.open]}
       onclose={popover.open === 'edit' ? closeTask : closePopover}
-      size={popover.open === 'edit' ? 'wide' : ['task', 'group', 'milestone', 'shortcuts'].includes(popover.open) ? 'medium' : 'narrow'}
+      size={popover.open === 'edit' || popover.open === 'shortcuts' ? 'wide' : ['task', 'group', 'milestone'].includes(popover.open) ? 'medium' : 'narrow'}
     >
       {#snippet children()}
         {#if popover.open === 'task'}

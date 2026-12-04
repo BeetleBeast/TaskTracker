@@ -21,9 +21,12 @@
 </div>
 
 <style>
+  /* Two columns where there is room. */
   .sections {
     display: grid;
-    gap: 1rem;
+    grid-template-columns: repeat(auto-fit, minmax(min(24rem, 100%), 1fr));
+    align-items: start;
+    gap: 1.25rem 2rem;
   }
 
   h3 {
@@ -43,7 +46,7 @@
 
   .row {
     display: grid;
-    grid-template-columns: 11.5rem 1fr;
+    grid-template-columns: 9.5rem 1fr;
     align-items: baseline;
     gap: 0.75rem;
   }
@@ -54,6 +57,7 @@
   }
 
   .hint {
+    grid-column: 1 / -1;
     margin: 0;
     font-size: 0.8125rem;
     color: var(--muted);

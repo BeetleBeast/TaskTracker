@@ -20,24 +20,53 @@ export const SHORTCUTS: ShortcutGroup[] = [
   {
     title: 'Task cards',
     keys: [
-      { combo: [['Enter']], what: 'Open the task' },
+      { combo: [['Click'], ['Enter']], what: 'Open the task' },
       { combo: [['Space']], what: 'Select or unselect it' },
       { combo: [['Ctrl', 'Click'], ['Shift', 'Click']], what: 'Select more than one' },
+      { combo: [['Drag']], what: 'On the Board: move it to another column, or onto Done' },
     ],
   },
   {
     title: 'Map',
     keys: [
+      { combo: [['Drag']], what: 'From empty space: move around' },
+      { combo: [['Shift', 'Drag']], what: 'Draw a box to select the tasks in it' },
+      { combo: [['Double-click']], what: 'Select every task in a group' },
+      { combo: [['Drag']], what: 'From a card: drop it on a group (or its Legend entry) to add it, with the other selected cards' },
+      { combo: [['Alt']], what: 'While dropping where groups overlap: only the innermost one' },
+      { combo: [['Right-click']], what: 'On a card: remove it from one of its groups' },
+      { combo: [['Wheel'], ['+'], ['−']], what: 'Zoom in or out' },
       { combo: [['←'], ['↑'], ['→'], ['↓']], what: 'Move around' },
-      { combo: [['+'], ['−']], what: 'Zoom in or out' },
       { combo: [['0']], what: 'Show everything' },
       { combo: [['F']], what: 'Show the selected tasks' },
       { combo: [['Ctrl', 'Z']], what: 'Undo the last change' },
-      { combo: [['Esc']], what: 'Cancel a drag' },
+      { combo: [['Esc']], what: 'Cancel a drag or a selection box' },
+    ],
+  },
+  {
+    title: 'Adding a task',
+    keys: [
+      { combo: [['Enter']], what: 'Add it and close' },
+      { combo: [['Shift', 'Enter']], what: 'Add it and start another' },
+      { combo: [['Ctrl', 'Enter']], what: 'Add it and open it' },
+    ],
+  },
+  {
+    title: 'Task window',
+    keys: [
+      { combo: [['Enter']], what: 'In the subtask box: add the subtask' },
+      { combo: [['Ctrl', 'Enter']], what: 'In the note box: add the note' },
+    ],
+  },
+  {
+    title: 'Search',
+    keys: [
+      { combo: [['↑'], ['↓']], what: 'On the Map: go through the results' },
+      { combo: [['Enter']], what: 'On the Map: show the first result' },
+      { combo: [['Esc']], what: 'Close the results' },
     ],
   },
 ]
-
 const KEY_NAMES: Record<string, string> = {
   Control: 'Ctrl',
   Meta: 'Cmd',
