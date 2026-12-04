@@ -533,18 +533,16 @@
     {/key}
   {/if}
 
-  {#if ui.keyOpen}
-    <!-- Scrolling the key moves its entries under a drag. -->
-    <div class="key" onscrollcapture={() => pointer.retarget()}>
-      <GroupKey
-        onpick={(id) => {
-          seek.stop()
-          camera.flyToRect(map.rects.get(id))
-        }}
-        dropTarget={pointer.overKey}
-      />
-    </div>
-  {/if}
+  <!-- Scrolling the key moves its entries under a drag. -->
+  <div class="key" onscrollcapture={() => pointer.retarget()}>
+    <GroupKey
+      onpick={(id) => {
+        seek.stop()
+        camera.flyToRect(map.rects.get(id))
+      }}
+      dropTarget={pointer.overKey}
+    />
+  </div>
 
   {#if camera.ready}
     <div class="corner">

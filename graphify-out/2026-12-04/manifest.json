@@ -1,0 +1,2186 @@
+{
+  "TaskTracker.Api/Controllers/ApiControllerBase.cs": {
+    "mtime": 1796286468.984643,
+    "seen": 1796287348.32464,
+    "ast_hash": "28fd0cde3876b93ab3352de6efec7842",
+    "semantic_hash": "28fd0cde3876b93ab3352de6efec7842"
+  },
+  "TaskTracker.Api/Controllers/GroupsController.cs": {
+    "mtime": 1796286468.984643,
+    "seen": 1796287348.32464,
+    "ast_hash": "0af4577c62755c51e309e08635384b78",
+    "semantic_hash": "0af4577c62755c51e309e08635384b78"
+  },
+  "TaskTracker.Api/Controllers/MilestonesController.cs": {
+    "mtime": 1796286468.9871552,
+    "seen": 1796287348.32464,
+    "ast_hash": "22ab1f0c34434171886b4cdb23fcc54a",
+    "semantic_hash": "22ab1f0c34434171886b4cdb23fcc54a"
+  },
+  "TaskTracker.Api/Controllers/NotesController.cs": {
+    "mtime": 1796286468.9884486,
+    "seen": 1796287348.32464,
+    "ast_hash": "e18d0249c66a404136bd1c717e5bfd95",
+    "semantic_hash": "e18d0249c66a404136bd1c717e5bfd95"
+  },
+  "TaskTracker.Api/Controllers/ServiceResultExtensions.cs": {
+    "mtime": 1796286468.988956,
+    "seen": 1796287348.32464,
+    "ast_hash": "dad0c76af902d642ca822090128e0ded",
+    "semantic_hash": "dad0c76af902d642ca822090128e0ded"
+  },
+  "TaskTracker.Api/Controllers/TagsController.cs": {
+    "mtime": 1796286468.988956,
+    "seen": 1796287348.32464,
+    "ast_hash": "afc21eaf9bdf71ec0eb03b175b55a28e",
+    "semantic_hash": "afc21eaf9bdf71ec0eb03b175b55a28e"
+  },
+  "TaskTracker.Api/Controllers/TasksController.Patch.cs": {
+    "mtime": 1796286468.990589,
+    "seen": 1796287348.32464,
+    "ast_hash": "be66f643a0199b1d01c70edba6e4c217",
+    "semantic_hash": "be66f643a0199b1d01c70edba6e4c217"
+  },
+  "TaskTracker.Api/Controllers/TasksController.Status.cs": {
+    "mtime": 1796286468.9918096,
+    "seen": 1796287348.32464,
+    "ast_hash": "3d88140fd472cc91462f6cc988838657",
+    "semantic_hash": "3d88140fd472cc91462f6cc988838657"
+  },
+  "TaskTracker.Api/Controllers/TasksController.cs": {
+    "mtime": 1796286468.992839,
+    "seen": 1796287348.32464,
+    "ast_hash": "f157ec51172b09efab6e1516a755d199",
+    "semantic_hash": "f157ec51172b09efab6e1516a755d199"
+  },
+  "TaskTracker.Api/Data/DbErrors.cs": {
+    "mtime": 1796286468.9950478,
+    "seen": 1796287348.32464,
+    "ast_hash": "721688c8d836531d407127379666f84f",
+    "semantic_hash": "721688c8d836531d407127379666f84f"
+  },
+  "TaskTracker.Api/Data/TaskDbContext.cs": {
+    "mtime": 1796288113.5003924,
+    "seen": 1796288584.4875126,
+    "ast_hash": "496bb75fe023da17a2b262c294535064",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Api/Data/schema.sql": {
+    "mtime": 1795885288.0647976,
+    "seen": 1795968853.3793144,
+    "ast_hash": "",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Api/Data/upgrade-to-v0.1.0.sql": {
+    "mtime": 1795885288.0658004,
+    "seen": 1795968853.3793144,
+    "ast_hash": "",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Api/Dtos/BulkCompleteRequest.cs": {
+    "mtime": 1796286469.0002766,
+    "seen": 1796287348.32464,
+    "ast_hash": "90c8b14b6dff5792f74939a9b877f4b3",
+    "semantic_hash": "90c8b14b6dff5792f74939a9b877f4b3"
+  },
+  "TaskTracker.Api/Dtos/BulkTasksResponse.cs": {
+    "mtime": 1796286469.0021393,
+    "seen": 1796287348.32464,
+    "ast_hash": "d57308afc2bb6c51b192606c7b2a4670",
+    "semantic_hash": "d57308afc2bb6c51b192606c7b2a4670"
+  },
+  "TaskTracker.Api/Dtos/CompletionRequest.cs": {
+    "mtime": 1796286469.0033805,
+    "seen": 1796287348.32464,
+    "ast_hash": "2fa663eb99f3988b0c3add4c46f0feb2",
+    "semantic_hash": "2fa663eb99f3988b0c3add4c46f0feb2"
+  },
+  "TaskTracker.Api/Dtos/CompletionResponse.cs": {
+    "mtime": 1796286469.0039172,
+    "seen": 1796287348.32464,
+    "ast_hash": "8abc698a98afb986c6526db097084c02",
+    "semantic_hash": "8abc698a98afb986c6526db097084c02"
+  },
+  "TaskTracker.Api/Dtos/CopyTaskRequest.cs": {
+    "mtime": 1796286469.0044563,
+    "seen": 1796287348.32464,
+    "ast_hash": "47fc1d3ed7d9625218af2b588edd60ff",
+    "semantic_hash": "47fc1d3ed7d9625218af2b588edd60ff"
+  },
+  "TaskTracker.Api/Dtos/CopyTaskResponse.cs": {
+    "mtime": 1796286469.005517,
+    "seen": 1796287348.32464,
+    "ast_hash": "3925a4d2dc88bef08d8d555ccc0c9f99",
+    "semantic_hash": "3925a4d2dc88bef08d8d555ccc0c9f99"
+  },
+  "TaskTracker.Api/Dtos/CreateTaskRequest.cs": {
+    "mtime": 1796286469.0066347,
+    "seen": 1796287348.32464,
+    "ast_hash": "41cc0a2914b3fc59f9e978678d370aaa",
+    "semantic_hash": "41cc0a2914b3fc59f9e978678d370aaa"
+  },
+  "TaskTracker.Api/Dtos/GroupMappings.cs": {
+    "mtime": 1796286469.007171,
+    "seen": 1796287348.32464,
+    "ast_hash": "051e076d3cabf6f8075f254c3c1c8019",
+    "semantic_hash": "051e076d3cabf6f8075f254c3c1c8019"
+  },
+  "TaskTracker.Api/Dtos/GroupRequest.cs": {
+    "mtime": 1796286469.0081916,
+    "seen": 1796287348.32464,
+    "ast_hash": "fa0bba3364c4c96a4b695dae938accc3",
+    "semantic_hash": "fa0bba3364c4c96a4b695dae938accc3"
+  },
+  "TaskTracker.Api/Dtos/GroupResponse.cs": {
+    "mtime": 1796286469.009197,
+    "seen": 1796287348.32464,
+    "ast_hash": "42d8a8cfba62089272c8196d97a990c4",
+    "semantic_hash": "42d8a8cfba62089272c8196d97a990c4"
+  },
+  "TaskTracker.Api/Dtos/HistoryRequest.cs": {
+    "mtime": 1796286469.0104282,
+    "seen": 1796287348.32464,
+    "ast_hash": "4653aad682a17c52c391509a134bc27e",
+    "semantic_hash": "4653aad682a17c52c391509a134bc27e"
+  },
+  "TaskTracker.Api/Dtos/ImportRequest.cs": {
+    "mtime": 1796288113.435292,
+    "seen": 1796288584.4908433,
+    "ast_hash": "41a71bc7f0d4b4747299ebf1ec856f85",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Api/Dtos/ImportResponse.cs": {
+    "mtime": 1796286469.0114288,
+    "seen": 1796287348.32464,
+    "ast_hash": "2210c3cd4ca9b9f05f97d7b8b375672f",
+    "semantic_hash": "2210c3cd4ca9b9f05f97d7b8b375672f"
+  },
+  "TaskTracker.Api/Dtos/LinkDto.cs": {
+    "mtime": 1796286469.0124297,
+    "seen": 1796287348.32464,
+    "ast_hash": "9013dea7a12826d34168a4ca81ca207a",
+    "semantic_hash": "9013dea7a12826d34168a4ca81ca207a"
+  },
+  "TaskTracker.Api/Dtos/MilestoneMappings.cs": {
+    "mtime": 1796286469.013428,
+    "seen": 1796287348.32464,
+    "ast_hash": "335b5858005c10fb967c1cbd695514d2",
+    "semantic_hash": "335b5858005c10fb967c1cbd695514d2"
+  },
+  "TaskTracker.Api/Dtos/MilestoneRequest.cs": {
+    "mtime": 1796286469.013428,
+    "seen": 1796287348.32464,
+    "ast_hash": "05f41c939973de414aeee65303f5709e",
+    "semantic_hash": "05f41c939973de414aeee65303f5709e"
+  },
+  "TaskTracker.Api/Dtos/MilestoneResponse.cs": {
+    "mtime": 1796286469.0144405,
+    "seen": 1796287348.32464,
+    "ast_hash": "fd0fe0be4a46c28e8bcc1f3edd6b5355",
+    "semantic_hash": "fd0fe0be4a46c28e8bcc1f3edd6b5355"
+  },
+  "TaskTracker.Api/Dtos/MoveTaskRequest.cs": {
+    "mtime": 1796286469.0154994,
+    "seen": 1796287348.32464,
+    "ast_hash": "8c522ce66355813afbb9cc5ba797efd3",
+    "semantic_hash": "8c522ce66355813afbb9cc5ba797efd3"
+  },
+  "TaskTracker.Api/Dtos/NoPathSeparatorAttribute.cs": {
+    "mtime": 1796286469.0165012,
+    "seen": 1796287348.32464,
+    "ast_hash": "89fbf6aa4746c344cc8e73595a5ee473",
+    "semantic_hash": "89fbf6aa4746c344cc8e73595a5ee473"
+  },
+  "TaskTracker.Api/Dtos/NoteRequest.cs": {
+    "mtime": 1796286469.0165012,
+    "seen": 1796287348.32464,
+    "ast_hash": "d2cce4c31cbdee265430eb4d96aeea6e",
+    "semantic_hash": "d2cce4c31cbdee265430eb4d96aeea6e"
+  },
+  "TaskTracker.Api/Dtos/NoteResponse.cs": {
+    "mtime": 1796286469.0165012,
+    "seen": 1796287348.32464,
+    "ast_hash": "4f219deddfd34ba66722ed6ab23c7dc1",
+    "semantic_hash": "4f219deddfd34ba66722ed6ab23c7dc1"
+  },
+  "TaskTracker.Api/Dtos/ReachMilestoneRequest.cs": {
+    "mtime": 1796286469.0184698,
+    "seen": 1796287348.32464,
+    "ast_hash": "12a3ae0cb0cca8e69ddfea297d0eb923",
+    "semantic_hash": "12a3ae0cb0cca8e69ddfea297d0eb923"
+  },
+  "TaskTracker.Api/Dtos/ReminderDto.cs": {
+    "mtime": 1796286469.0184698,
+    "seen": 1796287348.32464,
+    "ast_hash": "6ad1ce814e9dbd5c131a57a989ec718e",
+    "semantic_hash": "6ad1ce814e9dbd5c131a57a989ec718e"
+  },
+  "TaskTracker.Api/Dtos/SetTaskAssigneeRequest.cs": {
+    "mtime": 1796286469.0184698,
+    "seen": 1796287348.32464,
+    "ast_hash": "9e8721474581bc09edb91a94747e2d60",
+    "semantic_hash": "9e8721474581bc09edb91a94747e2d60"
+  },
+  "TaskTracker.Api/Dtos/SetTaskBlockedByRequest.cs": {
+    "mtime": 1796286469.0206788,
+    "seen": 1796287348.32464,
+    "ast_hash": "96c399aad190c6aca2477897ccdc3283",
+    "semantic_hash": "96c399aad190c6aca2477897ccdc3283"
+  },
+  "TaskTracker.Api/Dtos/SetTaskGroupsRequest.cs": {
+    "mtime": 1795684094.921241,
+    "seen": 1796287348.32464,
+    "ast_hash": "ce3005d086a169409431a90cd6bd0a72",
+    "semantic_hash": "ce3005d086a169409431a90cd6bd0a72"
+  },
+  "TaskTracker.Api/Dtos/SetTaskLinksRequest.cs": {
+    "mtime": 1796286469.0216856,
+    "seen": 1796287348.32464,
+    "ast_hash": "9664bf3009fae1e6ec92fc7c3919557b",
+    "semantic_hash": "9664bf3009fae1e6ec92fc7c3919557b"
+  },
+  "TaskTracker.Api/Dtos/SetTaskMilestoneRequest.cs": {
+    "mtime": 1796286469.0216856,
+    "seen": 1796287348.32464,
+    "ast_hash": "8975841b8747442b6a7f4581ed6ed3b9",
+    "semantic_hash": "8975841b8747442b6a7f4581ed6ed3b9"
+  },
+  "TaskTracker.Api/Dtos/TagResponse.cs": {
+    "mtime": 1796286469.0229702,
+    "seen": 1796287348.32464,
+    "ast_hash": "e163be3f016ac82280a7d6ce3f66f1e6",
+    "semantic_hash": "e163be3f016ac82280a7d6ce3f66f1e6"
+  },
+  "TaskTracker.Api/Dtos/TaskInput.cs": {
+    "mtime": 1796288113.106668,
+    "seen": 1796288584.491858,
+    "ast_hash": "9e8d996445fb329e99c06d71e6535094",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Api/Dtos/TaskListResponse.cs": {
+    "mtime": 1795684094.921241,
+    "seen": 1796287348.32464,
+    "ast_hash": "f60ba32d2ca2836f1c73a5c939911452",
+    "semantic_hash": "f60ba32d2ca2836f1c73a5c939911452"
+  },
+  "TaskTracker.Api/Dtos/TaskMappings.cs": {
+    "mtime": 1796288113.1684391,
+    "seen": 1796288584.491858,
+    "ast_hash": "fb2bddd9f5cb8a92f044103470ee0ab6",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Api/Dtos/TaskPatchMappings.cs": {
+    "mtime": 1796288113.2006128,
+    "seen": 1796288584.491858,
+    "ast_hash": "84ac97a4d1bdbccda12811280023d2f8",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Api/Dtos/TaskPatchRequest.cs": {
+    "mtime": 1796288113.4131148,
+    "seen": 1796288584.491858,
+    "ast_hash": "71de33712bed03e7d77fbb3a06f501f6",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Api/Dtos/TaskResponse.cs": {
+    "mtime": 1796288113.181152,
+    "seen": 1796288584.491858,
+    "ast_hash": "df36ea4f3d0bb5745e370c7a919ca56d",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Api/Dtos/UpdateTaskRequest.cs": {
+    "mtime": 1796286469.0306518,
+    "seen": 1796287348.32464,
+    "ast_hash": "3807615d6604847c627623aea53e6d96",
+    "semantic_hash": "3807615d6604847c627623aea53e6d96"
+  },
+  "TaskTracker.Api/Dtos/WaitRequest.cs": {
+    "mtime": 1796286469.0306518,
+    "seen": 1796287348.32464,
+    "ast_hash": "5cf8ccf97e976fb6faeccbd67f34557a",
+    "semantic_hash": "5cf8ccf97e976fb6faeccbd67f34557a"
+  },
+  "TaskTracker.Api/Formatters/ImportInputFormatter.cs": {
+    "mtime": 1796286469.031781,
+    "seen": 1796287348.32464,
+    "ast_hash": "7688d63c416d82133a5db717354d038d",
+    "semantic_hash": "7688d63c416d82133a5db717354d038d"
+  },
+  "TaskTracker.Api/Formatters/MergePatchInputFormatter.cs": {
+    "mtime": 1796286469.034041,
+    "seen": 1796287348.32464,
+    "ast_hash": "8a1904a5e6378a31790f84504fef7ec1",
+    "semantic_hash": "8a1904a5e6378a31790f84504fef7ec1"
+  },
+  "TaskTracker.Api/Hardening/ApiKeyAuthentication.cs": {
+    "mtime": 1796286469.0374877,
+    "seen": 1796287348.32464,
+    "ast_hash": "cf3fea7ee22cf4cfacc6fc512e75c716",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Api/Hardening/ConfigList.cs": {
+    "mtime": 1796286469.0390902,
+    "seen": 1796287348.32464,
+    "ast_hash": "d2e5f2e43223b6605fd07a6c53c7a6c7",
+    "semantic_hash": "d2e5f2e43223b6605fd07a6c53c7a6c7"
+  },
+  "TaskTracker.Api/Hardening/CorsHardening.cs": {
+    "mtime": 1796286469.041229,
+    "seen": 1796287348.32464,
+    "ast_hash": "3ed104007554085b8b8c7975a59f955d",
+    "semantic_hash": "3ed104007554085b8b8c7975a59f955d"
+  },
+  "TaskTracker.Api/Hardening/HardeningExtensions.cs": {
+    "mtime": 1796286469.041229,
+    "seen": 1796287348.32464,
+    "ast_hash": "9359da6dc75aea6191d75db0eb929d3f",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Api/Hardening/RateLimitHardening.cs": {
+    "mtime": 1796286469.041229,
+    "seen": 1796287348.32464,
+    "ast_hash": "3f1a0f293dc5d4df4b41a95e9108073c",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Api/Hardening/TimeZoneHardening.cs": {
+    "mtime": 1796286469.0432374,
+    "seen": 1796287348.32464,
+    "ast_hash": "07938e666230bfb8caccb390f6ff7908",
+    "semantic_hash": "07938e666230bfb8caccb390f6ff7908"
+  },
+  "TaskTracker.Api/Http/ETags.cs": {
+    "mtime": 1796286469.0468879,
+    "seen": 1796287348.32464,
+    "ast_hash": "0915290405d52b2b8390a7071fb37b75",
+    "semantic_hash": "0915290405d52b2b8390a7071fb37b75"
+  },
+  "TaskTracker.Api/Infrastructure/ErrorHandlingExtensions.cs": {
+    "mtime": 1796286469.0484734,
+    "seen": 1796287348.32464,
+    "ast_hash": "177c833381d2ed4d1ce5b1f9187c605c",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Api/Infrastructure/HealthExtensions.cs": {
+    "mtime": 1796286469.051656,
+    "seen": 1796287348.32464,
+    "ast_hash": "e0028b4164388cd83316a7225b5bd897",
+    "semantic_hash": "e0028b4164388cd83316a7225b5bd897"
+  },
+  "TaskTracker.Api/Model/Group.cs": {
+    "mtime": 1796286469.053534,
+    "seen": 1796287348.32464,
+    "ast_hash": "276d56b0ac0a9f54888e4130c61614c9",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Api/Model/HistoryModel.cs": {
+    "mtime": 1795681755.658066,
+    "seen": 1796287348.32464,
+    "ast_hash": "7a32463fff5c6e9362b00ef35ab00eca",
+    "semantic_hash": "7a32463fff5c6e9362b00ef35ab00eca"
+  },
+  "TaskTracker.Api/Model/Link.cs": {
+    "mtime": 1796286469.053534,
+    "seen": 1796287348.32464,
+    "ast_hash": "abca997433a188f03efe73e9453f80f5",
+    "semantic_hash": "abca997433a188f03efe73e9453f80f5"
+  },
+  "TaskTracker.Api/Model/Milestone.cs": {
+    "mtime": 1796286469.0547402,
+    "seen": 1796287348.32464,
+    "ast_hash": "ce38cc659b69c21a7e80e2b43b9c257b",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Api/Model/MilestoneStatus.cs": {
+    "mtime": 1796286469.0547402,
+    "seen": 1796287348.32464,
+    "ast_hash": "577ab0a33fc39487d2656baf0fb74ce6",
+    "semantic_hash": "577ab0a33fc39487d2656baf0fb74ce6"
+  },
+  "TaskTracker.Api/Model/NoteKind.cs": {
+    "mtime": 1796286469.0559328,
+    "seen": 1796287348.32464,
+    "ast_hash": "00186c6b9703457ca24435f09ab91230",
+    "semantic_hash": "00186c6b9703457ca24435f09ab91230"
+  },
+  "TaskTracker.Api/Model/Reminder.cs": {
+    "mtime": 1796286469.0559328,
+    "seen": 1796287348.32464,
+    "ast_hash": "bc8cde7fb3877e7c253dfe1bb1d91e50",
+    "semantic_hash": "bc8cde7fb3877e7c253dfe1bb1d91e50"
+  },
+  "TaskTracker.Api/Model/ReminderAnchor.cs": {
+    "mtime": 1796286469.0559328,
+    "seen": 1796287348.32464,
+    "ast_hash": "2bb2c2c51ccb5243ec58d64bf6092645",
+    "semantic_hash": "2bb2c2c51ccb5243ec58d64bf6092645"
+  },
+  "TaskTracker.Api/Model/RepeatFrom.cs": {
+    "mtime": 1795684094.9278376,
+    "seen": 1796287348.32464,
+    "ast_hash": "565514dcdbdf2cdb11e9877bf2d83c2a",
+    "semantic_hash": "565514dcdbdf2cdb11e9877bf2d83c2a"
+  },
+  "TaskTracker.Api/Model/SearchScope.cs": {
+    "mtime": 1796286469.0585713,
+    "seen": 1796287348.32464,
+    "ast_hash": "adb932de827b7d15b27dddc5b5d2972e",
+    "semantic_hash": "adb932de827b7d15b27dddc5b5d2972e"
+  },
+  "TaskTracker.Api/Model/StatusType.cs": {
+    "mtime": 1796286469.0595987,
+    "seen": 1796287348.32464,
+    "ast_hash": "e7d8cb68e3a1240f27084af766ad85b0",
+    "semantic_hash": "e7d8cb68e3a1240f27084af766ad85b0"
+  },
+  "TaskTracker.Api/Model/TaskCompletion.cs": {
+    "mtime": 1796286469.0607636,
+    "seen": 1796287348.32464,
+    "ast_hash": "8a6fd8efe4fcf722967bb7f99e78dcc4",
+    "semantic_hash": "8a6fd8efe4fcf722967bb7f99e78dcc4"
+  },
+  "TaskTracker.Api/Model/TaskDependency.cs": {
+    "mtime": 1796286469.0607636,
+    "seen": 1796287348.32464,
+    "ast_hash": "dcf5ad2f75179221d0e53c32db5c9418",
+    "semantic_hash": "dcf5ad2f75179221d0e53c32db5c9418"
+  },
+  "TaskTracker.Api/Model/TaskGroup.cs": {
+    "mtime": 1795684094.9278376,
+    "seen": 1796287348.32464,
+    "ast_hash": "19ed25aa8b5b5f05519a1ff754917487",
+    "semantic_hash": "19ed25aa8b5b5f05519a1ff754917487"
+  },
+  "TaskTracker.Api/Model/TaskItem.cs": {
+    "mtime": 1796288113.0608344,
+    "seen": 1796288584.500435,
+    "ast_hash": "d63f81b2d44d5b9befeafbf2a234f950",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Api/Model/TaskNote.cs": {
+    "mtime": 1796286469.0631232,
+    "seen": 1796287348.32464,
+    "ast_hash": "ac2f41ff9f28add86e034bbfb4551a52",
+    "semantic_hash": "ac2f41ff9f28add86e034bbfb4551a52"
+  },
+  "TaskTracker.Api/Model/TaskSort.cs": {
+    "mtime": 1796286469.064432,
+    "seen": 1796287348.32464,
+    "ast_hash": "9867e1c48c463714aa4cabdc72c17fcc",
+    "semantic_hash": "9867e1c48c463714aa4cabdc72c17fcc"
+  },
+  "TaskTracker.Api/Program.cs": {
+    "mtime": 1796288113.5345058,
+    "seen": 1796288584.5037844,
+    "ast_hash": "e0df6cb9ef1f7ca276772299259099f9",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Api/Properties/launchSettings.json": {
+    "mtime": 1795681755.6611297,
+    "seen": 1796287348.32464,
+    "ast_hash": "ad039ec04ac3ab4d5b8198572222845f",
+    "semantic_hash": "ad039ec04ac3ab4d5b8198572222845f"
+  },
+  "TaskTracker.Api/Repositories/GroupMembership.cs": {
+    "mtime": 1796286469.0654771,
+    "seen": 1796287348.32464,
+    "ast_hash": "8a70d6e6849fe76589ff8f42a6756ed2",
+    "semantic_hash": "8a70d6e6849fe76589ff8f42a6756ed2"
+  },
+  "TaskTracker.Api/Repositories/GroupRepository.cs": {
+    "mtime": 1796286469.0677009,
+    "seen": 1796287348.32464,
+    "ast_hash": "31f6dc5bd813ebbb5580aff51519d7d0",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Api/Repositories/GroupTaskCounts.cs": {
+    "mtime": 1796286469.0677009,
+    "seen": 1796287348.32464,
+    "ast_hash": "ffb786eed6e7b20f0e40d8ffe982aa6b",
+    "semantic_hash": "ffb786eed6e7b20f0e40d8ffe982aa6b"
+  },
+  "TaskTracker.Api/Repositories/IGroupRepository.cs": {
+    "mtime": 1796286469.0677009,
+    "seen": 1796287348.32464,
+    "ast_hash": "0b32d62069c68079e4fce40890ff2c82",
+    "semantic_hash": "0b32d62069c68079e4fce40890ff2c82"
+  },
+  "TaskTracker.Api/Repositories/IMilestoneRepository.cs": {
+    "mtime": 1796286469.069827,
+    "seen": 1796287348.32464,
+    "ast_hash": "441eb5ea8de0b6838d497fce20140f8c",
+    "semantic_hash": "441eb5ea8de0b6838d497fce20140f8c"
+  },
+  "TaskTracker.Api/Repositories/INoteRepository.cs": {
+    "mtime": 1796286469.069827,
+    "seen": 1796287348.32464,
+    "ast_hash": "3018c2f4fdd7fde7f2cc4baf49bbae0b",
+    "semantic_hash": "3018c2f4fdd7fde7f2cc4baf49bbae0b"
+  },
+  "TaskTracker.Api/Repositories/ITaskRepository.cs": {
+    "mtime": 1796288113.2345984,
+    "seen": 1796288584.504682,
+    "ast_hash": "4321ba45dedcd966b31eaaabb5215bbd",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Api/Repositories/MilestoneRepository.cs": {
+    "mtime": 1796286469.0722277,
+    "seen": 1796287348.32464,
+    "ast_hash": "793513547f5837b70d3e579d8b4a4ca5",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Api/Repositories/NoteRepository.cs": {
+    "mtime": 1796286469.074157,
+    "seen": 1796287348.32464,
+    "ast_hash": "d3c1bc336abace44a216b34e1019af89",
+    "semantic_hash": "d3c1bc336abace44a216b34e1019af89"
+  },
+  "TaskTracker.Api/Repositories/TaskRepository.cs": {
+    "mtime": 1796288158.3637383,
+    "seen": 1796288584.505708,
+    "ast_hash": "34a17fb8a511a615ce50ce312f84e24f",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Api/Service/BatchOrder.cs": {
+    "mtime": 1796286469.0757003,
+    "seen": 1796287348.32464,
+    "ast_hash": "f0472a240d84ebb36a47f5a1aaa3814a",
+    "semantic_hash": "f0472a240d84ebb36a47f5a1aaa3814a"
+  },
+  "TaskTracker.Api/Service/GroupWorkflow.cs": {
+    "mtime": 1796286469.0767803,
+    "seen": 1796287348.32464,
+    "ast_hash": "2f6840cd9dbd604f75a16fb09442919a",
+    "semantic_hash": "2f6840cd9dbd604f75a16fb09442919a"
+  },
+  "TaskTracker.Api/Service/ImportNames.cs": {
+    "mtime": 1796286469.0778415,
+    "seen": 1796287348.32464,
+    "ast_hash": "a0bdea68d95425687da8000c1a8ebce2",
+    "semantic_hash": "a0bdea68d95425687da8000c1a8ebce2"
+  },
+  "TaskTracker.Api/Service/MilestoneWorkflow.cs": {
+    "mtime": 1796286469.0788019,
+    "seen": 1796287348.32464,
+    "ast_hash": "de8cfc641132117204ac32bb350bad25",
+    "semantic_hash": "de8cfc641132117204ac32bb350bad25"
+  },
+  "TaskTracker.Api/Service/NoteWorkflow.cs": {
+    "mtime": 1796286469.0804756,
+    "seen": 1796287348.32464,
+    "ast_hash": "ed1c1944c35507abe37de26ec937b2a8",
+    "semantic_hash": "ed1c1944c35507abe37de26ec937b2a8"
+  },
+  "TaskTracker.Api/Service/Ranks.cs": {
+    "mtime": 1796286469.0816422,
+    "seen": 1796287348.32464,
+    "ast_hash": "416a43cfbc1a5b5d00453cd5f2c901e5",
+    "semantic_hash": "416a43cfbc1a5b5d00453cd5f2c901e5"
+  },
+  "TaskTracker.Api/Service/RecurrenceOptions.cs": {
+    "mtime": 1796286469.0827076,
+    "seen": 1796287348.32464,
+    "ast_hash": "1a173bc934810d290e6ac8d5446687cc",
+    "semantic_hash": "1a173bc934810d290e6ac8d5446687cc"
+  },
+  "TaskTracker.Api/Service/SaveGuard.cs": {
+    "mtime": 1796286469.0848882,
+    "seen": 1796287348.32464,
+    "ast_hash": "a960063cb907beaacee74be11a766f0d",
+    "semantic_hash": "a960063cb907beaacee74be11a766f0d"
+  },
+  "TaskTracker.Api/Service/ServiceResult.cs": {
+    "mtime": 1796286469.085942,
+    "seen": 1796287348.32464,
+    "ast_hash": "a67faedd37685492a63d89b5a08991b9",
+    "semantic_hash": "a67faedd37685492a63d89b5a08991b9"
+  },
+  "TaskTracker.Api/Service/StatusMoves.cs": {
+    "mtime": 1796286469.08695,
+    "seen": 1796287348.32464,
+    "ast_hash": "9fb8db380f417d1853dc20b22a68d003",
+    "semantic_hash": "9fb8db380f417d1853dc20b22a68d003"
+  },
+  "TaskTracker.Api/Service/TaskService.cs": {
+    "mtime": 1796286469.0881302,
+    "seen": 1796287348.32464,
+    "ast_hash": "575279261f1c5b5ac50f821d3f1096df",
+    "semantic_hash": "575279261f1c5b5ac50f821d3f1096df"
+  },
+  "TaskTracker.Api/Service/TaskWorkflow.Bulk.cs": {
+    "mtime": 1796286469.0891387,
+    "seen": 1796287348.32464,
+    "ast_hash": "90984044ce0805b6d685a457e897ec41",
+    "semantic_hash": "90984044ce0805b6d685a457e897ec41"
+  },
+  "TaskTracker.Api/Service/TaskWorkflow.Copy.cs": {
+    "mtime": 1796288113.2026737,
+    "seen": 1796288584.5077162,
+    "ast_hash": "b139dc4885377ebd019ba944e6f14537",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Api/Service/TaskWorkflow.Import.cs": {
+    "mtime": 1796286469.0920038,
+    "seen": 1796287348.32464,
+    "ast_hash": "66bf6c75b23cae0a59a233fd450d9fdd",
+    "semantic_hash": "66bf6c75b23cae0a59a233fd450d9fdd"
+  },
+  "TaskTracker.Api/Service/TaskWorkflow.cs": {
+    "mtime": 1796286469.093071,
+    "seen": 1796287348.32464,
+    "ast_hash": "5225497db92ae361e50ac8ab7b3c02f9",
+    "semantic_hash": "5225497db92ae361e50ac8ab7b3c02f9"
+  },
+  "TaskTracker.Api/TaskTracker.Api.csproj": {
+    "mtime": 1796286469.0948386,
+    "seen": 1796287348.32464,
+    "ast_hash": "6497f2343b9c4d4b7bf181253cfcbf09",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Api/appsettings.Development.json": {
+    "mtime": 1796286469.0977876,
+    "seen": 1796287348.32464,
+    "ast_hash": "f7e65dde4e5533740a0d57ac9355c0e8",
+    "semantic_hash": "f7e65dde4e5533740a0d57ac9355c0e8"
+  },
+  "TaskTracker.Api/appsettings.json": {
+    "mtime": 1796286469.0988684,
+    "seen": 1796287348.32464,
+    "ast_hash": "73584e0f42dd34dcc4372a19c840cda7",
+    "semantic_hash": "73584e0f42dd34dcc4372a19c840cda7"
+  },
+  "TaskTracker.Tests/ApiFixture.cs": {
+    "mtime": 1796286469.1027265,
+    "seen": 1796287348.32464,
+    "ast_hash": "ef39cc82ac9af1df70df2150bc82f9b1",
+    "semantic_hash": "ef39cc82ac9af1df70df2150bc82f9b1"
+  },
+  "TaskTracker.Tests/AuthTests.cs": {
+    "mtime": 1796286469.1049538,
+    "seen": 1796287348.32464,
+    "ast_hash": "f18bae81964a606df4806c36835de1ed",
+    "semantic_hash": "f18bae81964a606df4806c36835de1ed"
+  },
+  "TaskTracker.Tests/BatchOrderTests.cs": {
+    "mtime": 1796286469.1060352,
+    "seen": 1796287348.32464,
+    "ast_hash": "0cd0c7d20020c7da17298a1e9cca7cfe",
+    "semantic_hash": "0cd0c7d20020c7da17298a1e9cca7cfe"
+  },
+  "TaskTracker.Tests/BulkCompleteApiTests.cs": {
+    "mtime": 1796286469.1071022,
+    "seen": 1796287348.32464,
+    "ast_hash": "e014c4c90c50452728ac1de484dd3956",
+    "semantic_hash": "e014c4c90c50452728ac1de484dd3956"
+  },
+  "TaskTracker.Tests/BulkCompleteWorkflowTests.cs": {
+    "mtime": 1796286469.1081166,
+    "seen": 1796287348.32464,
+    "ast_hash": "91bb2b72792d5fbf6226c98011a926e0",
+    "semantic_hash": "91bb2b72792d5fbf6226c98011a926e0"
+  },
+  "TaskTracker.Tests/CompletionsApiTests.cs": {
+    "mtime": 1796288297.352428,
+    "seen": 1796288584.5097163,
+    "ast_hash": "eab24dc349f3102d549caff75aa2b510",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Tests/ConcurrencyApiTests.cs": {
+    "mtime": 1796286469.1101668,
+    "seen": 1796287348.32464,
+    "ast_hash": "05eefd4db8dd98229054a5223839ad50",
+    "semantic_hash": "05eefd4db8dd98229054a5223839ad50"
+  },
+  "TaskTracker.Tests/CopyApiTests.cs": {
+    "mtime": 1796286469.1121736,
+    "seen": 1796287348.32464,
+    "ast_hash": "bdf8731c3cd34f08130f3c88581845c6",
+    "semantic_hash": "bdf8731c3cd34f08130f3c88581845c6"
+  },
+  "TaskTracker.Tests/CopyWorkflowTests.cs": {
+    "mtime": 1796286469.113407,
+    "seen": 1796287348.32464,
+    "ast_hash": "21187d8a96d8db731acdaa912611fbde",
+    "semantic_hash": "21187d8a96d8db731acdaa912611fbde"
+  },
+  "TaskTracker.Tests/CorsAndHostsTests.cs": {
+    "mtime": 1796286469.1157773,
+    "seen": 1796287348.32464,
+    "ast_hash": "8121e3d80497245b4aa38aebd88cad2f",
+    "semantic_hash": "8121e3d80497245b4aa38aebd88cad2f"
+  },
+  "TaskTracker.Tests/CreateDoneApiTests.cs": {
+    "mtime": 1796286469.1168208,
+    "seen": 1796287348.32464,
+    "ast_hash": "3ac59b026f46e11c75b9c23cb69c7d4f",
+    "semantic_hash": "3ac59b026f46e11c75b9c23cb69c7d4f"
+  },
+  "TaskTracker.Tests/DependenciesApiTests.cs": {
+    "mtime": 1796286469.117975,
+    "seen": 1796287348.32464,
+    "ast_hash": "4e1a7263f9e025c15cb7cf468d64a75f",
+    "semantic_hash": "4e1a7263f9e025c15cb7cf468d64a75f"
+  },
+  "TaskTracker.Tests/ETagTests.cs": {
+    "mtime": 1796286469.120184,
+    "seen": 1796287348.32464,
+    "ast_hash": "7a1fd242aabc38daa2aac65f4ce1edf2",
+    "semantic_hash": "7a1fd242aabc38daa2aac65f4ce1edf2"
+  },
+  "TaskTracker.Tests/Fakes/FakeGroupRepository.cs": {
+    "mtime": 1796286469.1214712,
+    "seen": 1796287348.32464,
+    "ast_hash": "7e30ff4779fd19b03ec47d6450097d15",
+    "semantic_hash": "7e30ff4779fd19b03ec47d6450097d15"
+  },
+  "TaskTracker.Tests/Fakes/FakeMilestoneRepository.cs": {
+    "mtime": 1796286469.1225078,
+    "seen": 1796287348.32464,
+    "ast_hash": "f94f7a0f0d4d46028e445e31ce19e25a",
+    "semantic_hash": "f94f7a0f0d4d46028e445e31ce19e25a"
+  },
+  "TaskTracker.Tests/Fakes/FakeNoteRepository.cs": {
+    "mtime": 1796286469.124656,
+    "seen": 1796287348.32464,
+    "ast_hash": "75469c23ae4f77ab763a942e88e9e59c",
+    "semantic_hash": "75469c23ae4f77ab763a942e88e9e59c"
+  },
+  "TaskTracker.Tests/Fakes/FakeTaskRepository.cs": {
+    "mtime": 1796286469.124656,
+    "seen": 1796287348.32464,
+    "ast_hash": "1f7131ac42c5cd0d2f91c52435cd74fb",
+    "semantic_hash": "1f7131ac42c5cd0d2f91c52435cd74fb"
+  },
+  "TaskTracker.Tests/Fakes/FixedClock.cs": {
+    "mtime": 1796286469.1261616,
+    "seen": 1796287348.32464,
+    "ast_hash": "7a498a98c561a3d43c86f12b2a7c2a58",
+    "semantic_hash": "7a498a98c561a3d43c86f12b2a7c2a58"
+  },
+  "TaskTracker.Tests/GroupWorkflowTests.cs": {
+    "mtime": 1796286469.1285646,
+    "seen": 1796287348.32464,
+    "ast_hash": "2f209152b0e9deba255cf1a372b7dc84",
+    "semantic_hash": "2f209152b0e9deba255cf1a372b7dc84"
+  },
+  "TaskTracker.Tests/HardenedApiFactory.cs": {
+    "mtime": 1796286469.1297262,
+    "seen": 1796287348.32464,
+    "ast_hash": "c1d8ee412dc9790bedee11a7454b3dbe",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Tests/ImportApiTests.cs": {
+    "mtime": 1796286469.1320906,
+    "seen": 1796287348.32464,
+    "ast_hash": "c41de5847a4b07e32fdba46728dd727e",
+    "semantic_hash": "c41de5847a4b07e32fdba46728dd727e"
+  },
+  "TaskTracker.Tests/ImportNamesTests.cs": {
+    "mtime": 1796286469.1332302,
+    "seen": 1796287348.32464,
+    "ast_hash": "fd14a14b0ac1d5e6f0e5ea079bdfba7b",
+    "semantic_hash": "fd14a14b0ac1d5e6f0e5ea079bdfba7b"
+  },
+  "TaskTracker.Tests/ImportWorkflowTests.cs": {
+    "mtime": 1796286469.133736,
+    "seen": 1796287348.32464,
+    "ast_hash": "56b86ac8a68033a1d6a405eb5f49f851",
+    "semantic_hash": "56b86ac8a68033a1d6a405eb5f49f851"
+  },
+  "TaskTracker.Tests/LinksTests.cs": {
+    "mtime": 1796286469.1355069,
+    "seen": 1796287348.32464,
+    "ast_hash": "4016dcdbebeccd69d556347a5f95ff5c",
+    "semantic_hash": "4016dcdbebeccd69d556347a5f95ff5c"
+  },
+  "TaskTracker.Tests/MilestoneWorkflowTests.cs": {
+    "mtime": 1796286469.1375384,
+    "seen": 1796287348.32464,
+    "ast_hash": "76b9f0e41d8777164ea544ad16ae9a70",
+    "semantic_hash": "76b9f0e41d8777164ea544ad16ae9a70"
+  },
+  "TaskTracker.Tests/MilestonesApiTests.cs": {
+    "mtime": 1796286469.1399746,
+    "seen": 1796287348.32464,
+    "ast_hash": "ea41243862b195004b979dc3f250f9ef",
+    "semantic_hash": "ea41243862b195004b979dc3f250f9ef"
+  },
+  "TaskTracker.Tests/NoteWorkflowTests.cs": {
+    "mtime": 1796286469.1411207,
+    "seen": 1796287348.32464,
+    "ast_hash": "db86816749b3226e30ac67fd7004b6e3",
+    "semantic_hash": "db86816749b3226e30ac67fd7004b6e3"
+  },
+  "TaskTracker.Tests/NotesApiTests.cs": {
+    "mtime": 1796286469.1430242,
+    "seen": 1796287348.32464,
+    "ast_hash": "609be7ea433a9a24c47c499fd4120b1f",
+    "semantic_hash": "609be7ea433a9a24c47c499fd4120b1f"
+  },
+  "TaskTracker.Tests/OperabilityApiTests.cs": {
+    "mtime": 1796286469.1440334,
+    "seen": 1796287348.32464,
+    "ast_hash": "1e29c1200b7db43980600c25432a7a7b",
+    "semantic_hash": "1e29c1200b7db43980600c25432a7a7b"
+  },
+  "TaskTracker.Tests/ProgressAndAssigneeApiTests.cs": {
+    "mtime": 1796286469.1461833,
+    "seen": 1796287348.32464,
+    "ast_hash": "b7cfc80d1d37b20b1d707d423b49f5c8",
+    "semantic_hash": "b7cfc80d1d37b20b1d707d423b49f5c8"
+  },
+  "TaskTracker.Tests/ProgressAndAssigneeTests.cs": {
+    "mtime": 1796286469.147333,
+    "seen": 1796287348.32464,
+    "ast_hash": "c8eed1c195f11fae327d9fa55a551f6e",
+    "semantic_hash": "c8eed1c195f11fae327d9fa55a551f6e"
+  },
+  "TaskTracker.Tests/RankApiTests.cs": {
+    "mtime": 1796286469.1484258,
+    "seen": 1796287348.32464,
+    "ast_hash": "c2340b5fffc3706a845dfbac5f2c70a7",
+    "semantic_hash": "c2340b5fffc3706a845dfbac5f2c70a7"
+  },
+  "TaskTracker.Tests/RankWorkflowTests.cs": {
+    "mtime": 1796286469.1484258,
+    "seen": 1796287348.32464,
+    "ast_hash": "0123963ef8066fa677f0765d25510e92",
+    "semantic_hash": "0123963ef8066fa677f0765d25510e92"
+  },
+  "TaskTracker.Tests/RateLimitTests.cs": {
+    "mtime": 1796286469.1519394,
+    "seen": 1796287348.32464,
+    "ast_hash": "10f897faeb4bee2b3d6585eb966b0811",
+    "semantic_hash": "10f897faeb4bee2b3d6585eb966b0811"
+  },
+  "TaskTracker.Tests/RecurrenceLimitTests.cs": {
+    "mtime": 1796286469.153171,
+    "seen": 1796287348.32464,
+    "ast_hash": "1635ca2e41b202bfa2d27e8989df433c",
+    "semantic_hash": "1635ca2e41b202bfa2d27e8989df433c"
+  },
+  "TaskTracker.Tests/RemindersApiTests.cs": {
+    "mtime": 1796286469.1543002,
+    "seen": 1796287348.32464,
+    "ast_hash": "d15c97b76e461929c069c561e1afaf6f",
+    "semantic_hash": "d15c97b76e461929c069c561e1afaf6f"
+  },
+  "TaskTracker.Tests/RemindersTests.cs": {
+    "mtime": 1796286469.1555846,
+    "seen": 1796287348.32464,
+    "ast_hash": "6b173301674037828d996c64eafbafb3",
+    "semantic_hash": "6b173301674037828d996c64eafbafb3"
+  },
+  "TaskTracker.Tests/SaveGate.cs": {
+    "mtime": 1796286469.15712,
+    "seen": 1796287348.32464,
+    "ast_hash": "f0538bc7cf5ab99438dccbcba064ce70",
+    "semantic_hash": "f0538bc7cf5ab99438dccbcba064ce70"
+  },
+  "TaskTracker.Tests/StatusMovesWorkflowTests.cs": {
+    "mtime": 1796286469.1581645,
+    "seen": 1796287348.32464,
+    "ast_hash": "26b1dd466eb953d371bf13694850e80f",
+    "semantic_hash": "26b1dd466eb953d371bf13694850e80f"
+  },
+  "TaskTracker.Tests/TaskDtoTests.cs": {
+    "mtime": 1796286469.1607645,
+    "seen": 1796287348.32464,
+    "ast_hash": "4d09b948a44887f83b379299deaa94fc",
+    "semantic_hash": "4d09b948a44887f83b379299deaa94fc"
+  },
+  "TaskTracker.Tests/TaskPatchApiTests.cs": {
+    "mtime": 1796288297.326077,
+    "seen": 1796288584.5167408,
+    "ast_hash": "2ed0b76126a1e92d5b33f8d54a35cf44",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Tests/TaskPatchDtoTests.cs": {
+    "mtime": 1796286469.1636443,
+    "seen": 1796287348.32464,
+    "ast_hash": "48155680def75a8659f497765ef0dbe5",
+    "semantic_hash": "48155680def75a8659f497765ef0dbe5"
+  },
+  "TaskTracker.Tests/TaskPersistenceTests.cs": {
+    "mtime": 1796286469.1647096,
+    "seen": 1796287348.32464,
+    "ast_hash": "2ae8457c505056e4b2ce4f00e7406d8a",
+    "semantic_hash": "2ae8457c505056e4b2ce4f00e7406d8a"
+  },
+  "TaskTracker.Tests/TaskServiceTests.cs": {
+    "mtime": 1796286469.1657665,
+    "seen": 1796287348.32464,
+    "ast_hash": "71f9441c62a79bf30e41e5b5d651622d",
+    "semantic_hash": "71f9441c62a79bf30e41e5b5d651622d"
+  },
+  "TaskTracker.Tests/TaskTracker.Tests.csproj": {
+    "mtime": 1795689302.9124172,
+    "seen": 1796287348.32464,
+    "ast_hash": "c3ad997fb687805fa24b30b2b4185f3a",
+    "semantic_hash": "c3ad997fb687805fa24b30b2b4185f3a"
+  },
+  "TaskTracker.Tests/TaskWorkflowTests.cs": {
+    "mtime": 1796286469.1679761,
+    "seen": 1796287348.32464,
+    "ast_hash": "692ace49ce2cf0b6a5e6187d69ecd89f",
+    "semantic_hash": "692ace49ce2cf0b6a5e6187d69ecd89f"
+  },
+  "TaskTracker.Tests/TasksApiTests.cs": {
+    "mtime": 1796286469.169016,
+    "seen": 1796287348.32464,
+    "ast_hash": "156931d5922250a605a4faa83083c54b",
+    "semantic_hash": "156931d5922250a605a4faa83083c54b"
+  },
+  "TaskTracker.Tests/TestSqlServer.cs": {
+    "mtime": 1795689302.9156086,
+    "seen": 1796287348.32464,
+    "ast_hash": "09b4a738ac27838ba31f0697fe88bcc7",
+    "semantic_hash": "09b4a738ac27838ba31f0697fe88bcc7"
+  },
+  "TaskTracker.Tests/TimeZoneTests.cs": {
+    "mtime": 1796286469.1722846,
+    "seen": 1796287348.32464,
+    "ast_hash": "3b2b2976fb8602ac304125367e5cb457",
+    "semantic_hash": "3b2b2976fb8602ac304125367e5cb457"
+  },
+  "TaskTracker.Tests/WaitingAndReviewApiTests.cs": {
+    "mtime": 1796286469.173379,
+    "seen": 1796287348.32464,
+    "ast_hash": "0139ac1e156e0bfe2ad553a0da6f5ad3",
+    "semantic_hash": "0139ac1e156e0bfe2ad553a0da6f5ad3"
+  },
+  "TaskTracker.sln": {
+    "mtime": 1795681755.670598,
+    "seen": 1796287348.32464,
+    "ast_hash": "5cccde37e8400ca91af26e97d4d102b5",
+    "semantic_hash": "5cccde37e8400ca91af26e97d4d102b5"
+  },
+  ".github/copilot-instructions.md": {
+    "mtime": 1795684094.9070356,
+    "seen": 1796287348.32464,
+    "ast_hash": "1953f5a6e590a211329c8cff6f0fb3f3",
+    "semantic_hash": "1953f5a6e590a211329c8cff6f0fb3f3"
+  },
+  "LICENSE.txt": {
+    "mtime": 1795681755.6377153,
+    "seen": 1796287348.32464,
+    "ast_hash": "6d75c57c64742ead9ffcc475c56b4ad0",
+    "semantic_hash": "6d75c57c64742ead9ffcc475c56b4ad0"
+  },
+  "README.md": {
+    "mtime": 1796288179.1658235,
+    "seen": 1796288584.5459106,
+    "ast_hash": "c773a15873b3343c1985658ea9f3e478",
+    "semantic_hash": ""
+  },
+  ".claude/settings.json": {
+    "mtime": 1796286468.9782524,
+    "seen": 1796287348.32464,
+    "ast_hash": "ee7a477323bfc5c3ea4eab8f7fdb59bb",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Api/Hosting/WebAppHosting.cs": {
+    "mtime": 1796286469.0447433,
+    "seen": 1796287348.32464,
+    "ast_hash": "80828fc72056ac3c8cf03beea37dfd1d",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Tests/WebAppHostingTests.cs": {
+    "mtime": 1796286469.173379,
+    "seen": 1796287348.32464,
+    "ast_hash": "c881f624ea823bb91317c27684eb2fc8",
+    "semantic_hash": ""
+  },
+  "CLAUDE.md": {
+    "mtime": 1796286468.980631,
+    "seen": 1796287348.32464,
+    "ast_hash": "10eeecf661517c85e7c610720d31618a",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Api/Hardening/Accounts.cs": {
+    "mtime": 1796286469.035462,
+    "seen": 1796287348.32464,
+    "ast_hash": "8e920486e11b0a009ed61136f7ba5037",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Api/Model/AppUser.cs": {
+    "mtime": 1796286469.051656,
+    "seen": 1796287348.32464,
+    "ast_hash": "a1dae21ed28ea087621e66ba903aba1c",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Tests/AccountsTests.cs": {
+    "mtime": 1796286469.1008763,
+    "seen": 1796287348.32464,
+    "ast_hash": "5f4a3b3a38104edc92e57ae56e2d03b1",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Api/Hardening/AccountEndpoints.cs": {
+    "mtime": 1796286469.035462,
+    "seen": 1796287348.32464,
+    "ast_hash": "e0da67f68ad47210581a23b3b08e9039",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Tests/AccountSignInTests.cs": {
+    "mtime": 1796286469.1008763,
+    "seen": 1796287348.32464,
+    "ast_hash": "5c629c8e34f8dc47cf6901ae47f21905",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Api/Infrastructure/CurrentUser.cs": {
+    "mtime": 1796286469.0484734,
+    "seen": 1796287348.32464,
+    "ast_hash": "a9feb72b668f12bdcd1c0840608177c5",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Tests/OwnerSeamTests.cs": {
+    "mtime": 1796286469.1450844,
+    "seen": 1796287348.32464,
+    "ast_hash": "6c74d86204ae2a23fd429ce598ffc737",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/.vscode/extensions.json": {
+    "mtime": 1796286469.1779163,
+    "seen": 1796287348.32464,
+    "ast_hash": "82aa591a11223dc70ce04a1645778ca9",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/package.json": {
+    "mtime": 1796286469.183463,
+    "seen": 1796287348.32464,
+    "ast_hash": "badda216edd05c9efe67c0ab6b91dcb7",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/App.svelte": {
+    "mtime": 1796374583.554336,
+    "seen": 1796375021.741488,
+    "ast_hash": "640a24e662865b8f9daa785d4751ebbb",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/api/client.test.ts": {
+    "mtime": 1796287012.0393178,
+    "seen": 1796287348.32464,
+    "ast_hash": "dd50e62c0106db40eb1399d8cc5834a0",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/api/client.ts": {
+    "mtime": 1796287043.286789,
+    "seen": 1796287348.32464,
+    "ast_hash": "5c81d10ed5ec33f71d4ef0e3560340eb",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/api/schema.d.ts": {
+    "mtime": 1796288671.31388,
+    "seen": 1796288693.813614,
+    "ast_hash": "72501188a96aff376467d23376aa47f8",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/app.css": {
+    "mtime": 1796382048.5047386,
+    "seen": 1796382180.911905,
+    "ast_hash": "c7651288590dc7f0ad264b29b3303e07",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/main.ts": {
+    "mtime": 1796286469.1926985,
+    "seen": 1796287348.32464,
+    "ast_hash": "bef2f6e78c3086388dddd3ed7cdf4a3e",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/svelte.config.js": {
+    "mtime": 1796286469.1955383,
+    "seen": 1796287348.32464,
+    "ast_hash": "9379d8fe1c7c4fc6a35ee9545ae1a5d2",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/tsconfig.app.json": {
+    "mtime": 1796286469.1965659,
+    "seen": 1796287348.32464,
+    "ast_hash": "3a437383ed74236ba75dccea1067d616",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/tsconfig.json": {
+    "mtime": 1796286469.1965659,
+    "seen": 1796287348.32464,
+    "ast_hash": "852c3a5df14a4b43ac28e9554ebedf4a",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/tsconfig.node.json": {
+    "mtime": 1796286469.197937,
+    "seen": 1796287348.32464,
+    "ast_hash": "74cde0261ad0a13045ca0a05ab1542ae",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/vite.config.ts": {
+    "mtime": 1796376116.9510605,
+    "seen": 1796376233.195481,
+    "ast_hash": "ee341cd2c35bf76cecd621da242fe806",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/README.md": {
+    "mtime": 1796286547.528921,
+    "seen": 1796287348.32464,
+    "ast_hash": "f85300da20be4a89ee5c6ca7474f4b9d",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/index.html": {
+    "mtime": 1796286469.180145,
+    "seen": 1796287348.32464,
+    "ast_hash": "8a68d65ce5af8e3035812105c2a6b74c",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/public/favicon.svg": {
+    "mtime": 1796286469.1844985,
+    "seen": 1796287348.32464,
+    "ast_hash": "7e840862161341271697daa99a40d76b",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/account/Login.svelte": {
+    "mtime": 1796287043.3215425,
+    "seen": 1796287348.32464,
+    "ast_hash": "708dff0fff1a64bad3feccc90bb3d9fd",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/api/groups.test.ts": {
+    "mtime": 1796286547.528921,
+    "seen": 1796287348.32464,
+    "ast_hash": "b1f4c70a1de6889c3d37481ecebb8a9d",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/api/groups.ts": {
+    "mtime": 1796286547.528921,
+    "seen": 1796287348.32464,
+    "ast_hash": "43770cf702b9eefbc15efeca3f2278f2",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/api/milestones.ts": {
+    "mtime": 1796286547.5347962,
+    "seen": 1796287348.32464,
+    "ast_hash": "c4347ed75fd16f591023093b626029fe",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/api/tasks.test.ts": {
+    "mtime": 1796286547.5353043,
+    "seen": 1796287348.32464,
+    "ast_hash": "4091cb5efbdb590fadd9b8b8a26141ea",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/api/tasks.ts": {
+    "mtime": 1796298531.5740614,
+    "seen": 1796299141.6744776,
+    "ast_hash": "67b3516692895812d8b31325b762178d",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/api/types.ts": {
+    "mtime": 1796286547.5353043,
+    "seen": 1796287348.32464,
+    "ast_hash": "1032ae67fc97721a066c305bc69eaab7",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/api/unwrap.test.ts": {
+    "mtime": 1796287012.0032058,
+    "seen": 1796287348.32464,
+    "ast_hash": "e6259e79f39b0d8e1374ffbecc23f07e",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/api/unwrap.ts": {
+    "mtime": 1796287043.2889314,
+    "seen": 1796287348.32464,
+    "ast_hash": "c7b7db35c160a7986f689d9ceecbf68d",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/components/GroupMark.svelte": {
+    "mtime": 1796286547.53904,
+    "seen": 1796287348.32464,
+    "ast_hash": "b7e4ca2363b2b5f408bc9075403e7a2a",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/components/StatusGlyph.svelte": {
+    "mtime": 1796286547.5405605,
+    "seen": 1796287348.32464,
+    "ast_hash": "00ebe37f9926c543f4f839c07c97dd4b",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/components/TaskCard.svelte": {
+    "mtime": 1796294252.080364,
+    "seen": 1796296073.4490035,
+    "ast_hash": "32af080d67a910eef3b0a24ba402a40d",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/board.test.ts": {
+    "mtime": 1796287812.4648855,
+    "seen": 1796288584.5183914,
+    "ast_hash": "bff8b0adf35d79dadfdcaea05928c4fe",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/board.ts": {
+    "mtime": 1796287834.689575,
+    "seen": 1796288584.5183914,
+    "ast_hash": "e154b494e2cafc410b67ca0bbfb6978b",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/colors.test.ts": {
+    "mtime": 1796286547.5480795,
+    "seen": 1796287348.32464,
+    "ast_hash": "eb44485e9db48f98d38dc372778e669c",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/colors.ts": {
+    "mtime": 1796286547.5480795,
+    "seen": 1796287348.32464,
+    "ast_hash": "e850c27199eacd4d233495fc33b5b6a4",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/dashboard.test.ts": {
+    "mtime": 1796374634.200468,
+    "seen": 1796375021.7501829,
+    "ast_hash": "e31c8c60b3190a8c86f397e3f13e5090",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/dashboard.ts": {
+    "mtime": 1796374620.5776572,
+    "seen": 1796375021.7501829,
+    "ast_hash": "66a540934b51a00011080bbb45d091da",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/due.test.ts": {
+    "mtime": 1796286547.5480795,
+    "seen": 1796287348.32464,
+    "ast_hash": "340dcf5a7691a01f1d5305b9c968cb56",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/due.ts": {
+    "mtime": 1796286547.5480795,
+    "seen": 1796287348.32464,
+    "ast_hash": "7122886a10d1c77f8f37da66a193710c",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/filter.test.ts": {
+    "mtime": 1796374493.4779522,
+    "seen": 1796375021.7511857,
+    "ast_hash": "36eed2fe7245795b32259aebedeb7624",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/filter.ts": {
+    "mtime": 1796374471.2816129,
+    "seen": 1796375021.7511857,
+    "ast_hash": "1b5d781360e92e2ca9119ac2aaf27653",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/forms.test.ts": {
+    "mtime": 1796298483.2427971,
+    "seen": 1796299141.684214,
+    "ast_hash": "c934616936a2a075eab2ba817b492959",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/forms.ts": {
+    "mtime": 1796298483.240771,
+    "seen": 1796299141.684214,
+    "ast_hash": "65201566ba603b8140f87c96cdd1dccc",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/groups.test.ts": {
+    "mtime": 1796381827.7967284,
+    "seen": 1796382180.9281614,
+    "ast_hash": "e36e35df82d7308e9192fb5dd61ed923",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/groups.ts": {
+    "mtime": 1796381827.711266,
+    "seen": 1796382180.9281614,
+    "ast_hash": "512315de0cabcae87dfefaca8bf2fd32",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/view.test.ts": {
+    "mtime": 1796286547.5846548,
+    "seen": 1796287348.32464,
+    "ast_hash": "d76adff877f4d67ff96ff8dc7bf39dbf",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/view.ts": {
+    "mtime": 1796286547.5852852,
+    "seen": 1796287348.32464,
+    "ast_hash": "f95605857f75cd9dad093b57575b2915",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/popovers/AddGroupPopover.svelte": {
+    "mtime": 1796374754.851327,
+    "seen": 1796375021.7668033,
+    "ast_hash": "81e0dde020cf85851b2c7ae1ab1efbf8",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/popovers/AddMilestonePopover.svelte": {
+    "mtime": 1796374754.8942661,
+    "seen": 1796375021.7668033,
+    "ast_hash": "0684f62dd4d1c781d31f08f99483aa06",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/popovers/AddTaskPopover.svelte": {
+    "mtime": 1796374395.0815964,
+    "seen": 1796375021.7668033,
+    "ast_hash": "a906803e098ff18046f9954c2bfb0fe1",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/popovers/FormProblems.svelte": {
+    "mtime": 1796286547.5896468,
+    "seen": 1796287348.32464,
+    "ast_hash": "f8464353c2e71a4336c38737ebcf5c17",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/popovers/GroupChecks.svelte": {
+    "mtime": 1796381864.956401,
+    "seen": 1796382180.9344428,
+    "ast_hash": "08c78b0732912d73cc86cade92fc96e5",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/popovers/Popover.svelte": {
+    "mtime": 1796298788.546867,
+    "seen": 1796299141.7026553,
+    "ast_hash": "c809f360912efb03297828432fb5c5be",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/shell/PopoverHost.svelte": {
+    "mtime": 1796374754.9628835,
+    "seen": 1796375021.7718668,
+    "ast_hash": "805eed4ea27f8582304882a32fcf7215",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/shell/TopBar.svelte": {
+    "mtime": 1796374572.3043559,
+    "seen": 1796375021.7718668,
+    "ast_hash": "1f282a3cc40bcce334c85a3fe121510d",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/shell/ViewSwitcher.svelte": {
+    "mtime": 1796374395.082595,
+    "seen": 1796375021.7718668,
+    "ast_hash": "9be3eff82239c0926be8e45d9b2d175b",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/state/data.svelte.ts": {
+    "mtime": 1796286547.5911777,
+    "seen": 1796287348.32464,
+    "ast_hash": "b7dfcfefef618174710de59fe74e5ebb",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/state/data.test.ts": {
+    "mtime": 1796286547.5911777,
+    "seen": 1796287348.32464,
+    "ast_hash": "8df1375d6f02d6956d862a0df6002fb8",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/state/filter.svelte.ts": {
+    "mtime": 1796374471.2826948,
+    "seen": 1796375021.7718668,
+    "ast_hash": "d8aa8ac0f48757f0f508b7e2e4ca1342",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/state/popover.svelte.ts": {
+    "mtime": 1796374583.5533283,
+    "seen": 1796375021.773867,
+    "ast_hash": "23dabb523f9884a4dc921633a1d325ad",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/state/selection.svelte.ts": {
+    "mtime": 1796286547.6060002,
+    "seen": 1796287348.32464,
+    "ast_hash": "1ad27d2cf7a4a857e5477bca3a6bec52",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/state/selection.test.ts": {
+    "mtime": 1796286547.6060002,
+    "seen": 1796287348.32464,
+    "ast_hash": "2a215e9c5398fcf47d6405ae5f5497b2",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/state/session.svelte.ts": {
+    "mtime": 1796287043.319425,
+    "seen": 1796287348.32464,
+    "ast_hash": "5fc1d14c07d8f567eef8097894c0fd0b",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/state/session.test.ts": {
+    "mtime": 1796287068.002875,
+    "seen": 1796287348.32464,
+    "ast_hash": "2404e8f964d3412327c5355587c9a29e",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/state/submit.svelte.ts": {
+    "mtime": 1796298871.4780908,
+    "seen": 1796299141.7118428,
+    "ast_hash": "7f5698667ad863df6a420ec5821009f9",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/state/submit.test.ts": {
+    "mtime": 1796298871.496051,
+    "seen": 1796299141.7118428,
+    "ast_hash": "5ca2a7001897db20c083da3ce09fde04",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/state/ui.svelte.ts": {
+    "mtime": 1796374988.6664371,
+    "seen": 1796375021.7771149,
+    "ast_hash": "6cb62844b19a7df95c1ac0fdd8cbabc8",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/state/view.svelte.ts": {
+    "mtime": 1796286547.6117475,
+    "seen": 1796287348.32464,
+    "ast_hash": "998399d0664509540e9c142a226d1361",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/views/board/Board.svelte": {
+    "mtime": 1796286547.6117475,
+    "seen": 1796287348.32464,
+    "ast_hash": "ae6f6ccfdd2bd141ca5ae40cdc9b4415",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/views/board/BoardColumn.svelte": {
+    "mtime": 1796374687.7079597,
+    "seen": 1796375021.7781174,
+    "ast_hash": "769d031c27119235ae3c8f7250393541",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/views/dashboard/Dashboard.svelte": {
+    "mtime": 1796374657.9079146,
+    "seen": 1796375021.7781174,
+    "ast_hash": "26e3ee77161c687afaba7ee21cfb8b27",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/views/group-map/GroupMap.svelte": {
+    "mtime": 1796374692.5390816,
+    "seen": 1796375021.779115,
+    "ast_hash": "71e80bbfd5bc9d26546c1dea3d8d6fb4",
+    "semantic_hash": ""
+  },
+  "docs/superpowers/plans/2026-11-30-web-app-shell-and-views.md": {
+    "mtime": 1796286547.6382732,
+    "seen": 1796287348.32464,
+    "ast_hash": "b56226fe5044afc62ff45c28ba41b5c1",
+    "semantic_hash": ""
+  },
+  "docs/superpowers/plans/2026-11-30-web-group-map.md": {
+    "mtime": 1796286547.6395655,
+    "seen": 1796287348.32464,
+    "ast_hash": "a9366d2fd78020da9a8ee6f19135aecb",
+    "semantic_hash": ""
+  },
+  "docs/superpowers/specs/2026-11-30-web-app-structure-design.md": {
+    "mtime": 1796286547.6434531,
+    "seen": 1796287348.32464,
+    "ast_hash": "1072a218714900734e64e4f1fbab89de",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/components/TaskCard.test.ts": {
+    "mtime": 1796294211.110502,
+    "seen": 1796296073.4490035,
+    "ast_hash": "c2cf2af48c734f9ecfbd2d257b5fd568",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/card.test.ts": {
+    "mtime": 1796286547.5480795,
+    "seen": 1796287348.32464,
+    "ast_hash": "0eca53d6da559f464e259dee4b62e7b7",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/card.ts": {
+    "mtime": 1796286547.5480795,
+    "seen": 1796287348.32464,
+    "ast_hash": "a368875e958db5084707d52e854096cd",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/group-map/camera.test.ts": {
+    "mtime": 1796286547.5480795,
+    "seen": 1796287348.32464,
+    "ast_hash": "b49f9e173940986debb4238350df2252",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/group-map/camera.ts": {
+    "mtime": 1796286547.5572875,
+    "seen": 1796287348.32464,
+    "ast_hash": "c0e6a17a249d82857505c7ca1c8b27bc",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/group-map/drag.test.ts": {
+    "mtime": 1796286547.5572875,
+    "seen": 1796287348.32464,
+    "ast_hash": "19323251336392ba08bb960110c39b9a",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/group-map/drag.ts": {
+    "mtime": 1796286547.5572875,
+    "seen": 1796287348.32464,
+    "ast_hash": "3115316aba10b1d2f1f78b95ea58c6ab",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/group-map/draw.test.ts": {
+    "mtime": 1796286547.5572875,
+    "seen": 1796287348.32464,
+    "ast_hash": "e04012bb29ccd756dd5721c372016522",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/group-map/draw.ts": {
+    "mtime": 1796286547.5572875,
+    "seen": 1796287348.32464,
+    "ast_hash": "3879e77f09cc1da80b938ccb3634a4d5",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/group-map/drop.test.ts": {
+    "mtime": 1796286547.5572875,
+    "seen": 1796287348.32464,
+    "ast_hash": "0d77751c7d6adb52ef8d7f6f70825a89",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/group-map/drop.ts": {
+    "mtime": 1796286547.5572875,
+    "seen": 1796287348.32464,
+    "ast_hash": "d36246918006fb3d8f7a02f2b86e3215",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/group-map/find.test.ts": {
+    "mtime": 1796286547.5572875,
+    "seen": 1796287348.32464,
+    "ast_hash": "8a4b1619d1e7ea8cb033fdf01f5c16b0",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/group-map/find.ts": {
+    "mtime": 1796286547.5572875,
+    "seen": 1796287348.32464,
+    "ast_hash": "ec89ee1dfcb72f31e5b5f6a781e97a32",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/group-map/geometry.test.ts": {
+    "mtime": 1796286547.5572875,
+    "seen": 1796287348.32464,
+    "ast_hash": "fb98e9861841487d87b745478aaeadad",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/group-map/geometry.ts": {
+    "mtime": 1796286547.5635695,
+    "seen": 1796287348.32464,
+    "ast_hash": "53bf08f14da6040513224545a6d72375",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/group-map/groups-layout.test.ts": {
+    "mtime": 1796286547.5635695,
+    "seen": 1796287348.32464,
+    "ast_hash": "1bc6610dbf88b2e707abdb5dffedb890",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/group-map/groups-layout.ts": {
+    "mtime": 1796286547.5635695,
+    "seen": 1796287348.32464,
+    "ast_hash": "895f0255fd3a8b4262a763d36b55bc2e",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/group-map/hints.test.ts": {
+    "mtime": 1796286547.5635695,
+    "seen": 1796287348.32464,
+    "ast_hash": "7e421fdb3a343abd377bb18b7340cc12",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/group-map/hints.ts": {
+    "mtime": 1796286547.5635695,
+    "seen": 1796287348.32464,
+    "ast_hash": "e9250d7622a62cc915c07c44047afd59",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/group-map/hit.test.ts": {
+    "mtime": 1796286547.5635695,
+    "seen": 1796287348.32464,
+    "ast_hash": "18104d0051c2eb4a2fa5b99af166eb12",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/group-map/hit.ts": {
+    "mtime": 1796286547.5635695,
+    "seen": 1796287348.32464,
+    "ast_hash": "e5d59208e10bff3de1fa70737850837e",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/group-map/keys.test.ts": {
+    "mtime": 1796286547.5635695,
+    "seen": 1796287348.32464,
+    "ast_hash": "f0648ce8f16ddc2fab56bb1ad0b250dc",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/group-map/keys.ts": {
+    "mtime": 1796286547.5635695,
+    "seen": 1796287348.32464,
+    "ast_hash": "d93d325785b2c09627d3b78e915cb8ce",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/group-map/layout-cache.test.ts": {
+    "mtime": 1796286547.568717,
+    "seen": 1796287348.32464,
+    "ast_hash": "dbe4426620534fc3984006e760f14cd1",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/group-map/layout-cache.ts": {
+    "mtime": 1796286547.568717,
+    "seen": 1796287348.32464,
+    "ast_hash": "622aaf6ba4792ce199890823af830fa9",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/group-map/loader.test.ts": {
+    "mtime": 1796286547.568717,
+    "seen": 1796287348.32464,
+    "ast_hash": "e6698a2770a51eae871833563a07a97d",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/group-map/loader.ts": {
+    "mtime": 1796286547.570923,
+    "seen": 1796287348.32464,
+    "ast_hash": "5279b02b5b8f93b11d01d9af43f28c9e",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/group-map/place-tasks.test.ts": {
+    "mtime": 1796286547.570923,
+    "seen": 1796287348.32464,
+    "ast_hash": "48fccaf1bfde62827f7330eca22c1533",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/group-map/place-tasks.ts": {
+    "mtime": 1796286547.5729465,
+    "seen": 1796287348.32464,
+    "ast_hash": "b29dd537c8781f0b7264012f742d0a7c",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/group-map/regions.test.ts": {
+    "mtime": 1796286547.5729465,
+    "seen": 1796287348.32464,
+    "ast_hash": "6de383af0f4cc4d70477d5ee20f0b39f",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/group-map/regions.ts": {
+    "mtime": 1796286547.5749578,
+    "seen": 1796287348.32464,
+    "ast_hash": "8a3946444d0636d93c0d42dbd3ba7b14",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/group-map/viewport.test.ts": {
+    "mtime": 1796286547.5749578,
+    "seen": 1796287348.32464,
+    "ast_hash": "c0e8001a4ce2538bfd2ba777a0d4dbde",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/group-map/viewport.ts": {
+    "mtime": 1796286547.5768201,
+    "seen": 1796287348.32464,
+    "ast_hash": "608c67dbc77316fde5be17be675bc5dc",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/status.test.ts": {
+    "mtime": 1796286547.5821218,
+    "seen": 1796287348.32464,
+    "ast_hash": "fe0ed7ca495d1b0d9b2bddac378e511b",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/status.ts": {
+    "mtime": 1796286547.5821218,
+    "seen": 1796287348.32464,
+    "ast_hash": "80b03006a2f542d2c96975a1be72b4ca",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/popovers/AddToGroupPopover.svelte": {
+    "mtime": 1796286547.5873015,
+    "seen": 1796287348.32464,
+    "ast_hash": "3f7cf94160a48515831db04d24617a9a",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/shell/SearchBox.svelte": {
+    "mtime": 1796287043.3153534,
+    "seen": 1796287348.32464,
+    "ast_hash": "0b07925f91a2fff3be523171fa38f242",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/state/group-changes.svelte.ts": {
+    "mtime": 1796286547.5911777,
+    "seen": 1796287348.32464,
+    "ast_hash": "5d0da75b192b8c3a1cdedb05d5516260",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/state/group-changes.test.ts": {
+    "mtime": 1796286547.5911777,
+    "seen": 1796287348.32464,
+    "ast_hash": "2e56dce4151dde4f10298a64e610f088",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/state/map-effects.svelte.test.ts": {
+    "mtime": 1796286547.5911777,
+    "seen": 1796287348.32464,
+    "ast_hash": "6b18f704bb61977ae9fc12f4f37a8117",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/state/map.svelte.ts": {
+    "mtime": 1796286547.5911777,
+    "seen": 1796287348.32464,
+    "ast_hash": "a27f521b53ec30c60f978c95be874a1e",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/state/map.test.ts": {
+    "mtime": 1796286547.5911777,
+    "seen": 1796287348.32464,
+    "ast_hash": "9b3572029ad496511e45938786a32153",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/state/popover.test.ts": {
+    "mtime": 1796374583.554336,
+    "seen": 1796375021.773867,
+    "ast_hash": "8d918a882f95122224e9f68cc2175826",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/state/search.svelte.ts": {
+    "mtime": 1796287043.3127058,
+    "seen": 1796287348.32464,
+    "ast_hash": "c46ffe71daf59e7c21c0facf6de475ad",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/state/search.test.ts": {
+    "mtime": 1796287012.2603729,
+    "seen": 1796287348.32464,
+    "ast_hash": "ab0518851623f7736b9bb59d11d699b8",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/state/undo.svelte.ts": {
+    "mtime": 1796286547.6117475,
+    "seen": 1796287348.32464,
+    "ast_hash": "c69d8aa14432bb4f196c2a3de624fdf8",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/state/undo.test.ts": {
+    "mtime": 1796286547.6117475,
+    "seen": 1796287348.32464,
+    "ast_hash": "bfdffd45deb435e2c485a3d672325a8c",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/views/group-map/CardMenu.svelte": {
+    "mtime": 1796286547.6205335,
+    "seen": 1796287348.32464,
+    "ast_hash": "4792f720aba81e2d95a6835338590d68",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/views/group-map/DropChip.svelte": {
+    "mtime": 1796286547.6205335,
+    "seen": 1796287348.32464,
+    "ast_hash": "094a4bb7aabad8aad2a2b2a3f1778fdd",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/views/group-map/GroupKey.svelte": {
+    "mtime": 1796374395.0835974,
+    "seen": 1796375021.779115,
+    "ast_hash": "822e1197c473a292c29736e39aa5e434",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/views/group-map/GroupRect.svelte": {
+    "mtime": 1796286547.6245563,
+    "seen": 1796287348.32464,
+    "ast_hash": "fd77ba8fb8c526a346b1a007eae67911",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/views/group-map/Minimap.svelte": {
+    "mtime": 1796286547.6245563,
+    "seen": 1796287348.32464,
+    "ast_hash": "6907dd74c192b12fd60a166d4d5cdb36",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/views/group-map/camera.svelte.test.ts": {
+    "mtime": 1796286547.6265657,
+    "seen": 1796287348.32464,
+    "ast_hash": "8d96090236fc3438e9ba148f455f16b1",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/views/group-map/camera.svelte.ts": {
+    "mtime": 1796286547.6265657,
+    "seen": 1796287348.32464,
+    "ast_hash": "4bd6fadad95697c879cf84ad03640a93",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/views/group-map/glide.ts": {
+    "mtime": 1796286547.6285744,
+    "seen": 1796287348.32464,
+    "ast_hash": "fe9f3ee72ede77757af4daede843a3ad",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/views/group-map/pointer.svelte.test.ts": {
+    "mtime": 1796286547.629186,
+    "seen": 1796287348.32464,
+    "ast_hash": "1e0374e3d489949c919fc2d81eef07ba",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/views/group-map/pointer.svelte.ts": {
+    "mtime": 1796286547.629186,
+    "seen": 1796287348.32464,
+    "ast_hash": "84643659ee84804574642bc90747f85e",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/views/group-map/seek.svelte.test.ts": {
+    "mtime": 1796286547.6313314,
+    "seen": 1796287348.32464,
+    "ast_hash": "ce982de0f06b723e7a0c5149f07adb8c",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/views/group-map/seek.svelte.ts": {
+    "mtime": 1796286547.6313314,
+    "seen": 1796287348.32464,
+    "ast_hash": "6e3136272dcba8d9bdf4d1ac71264fd4",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/vitest-environment-svelte-client.js": {
+    "mtime": 1796286547.6313314,
+    "seen": 1796287348.32464,
+    "ast_hash": "eac8d79f19d7de3ed1323fc9dcd12477",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/group-map/weights.test.ts": {
+    "mtime": 1796286547.5768201,
+    "seen": 1796287348.32464,
+    "ast_hash": "bc1331b5377f462b0ec7443008a060a2",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/group-map/weights.ts": {
+    "mtime": 1796286547.578542,
+    "seen": 1796287348.32464,
+    "ast_hash": "131fa0a6f098222a681c1ec50f4dad79",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/components/Toast.svelte": {
+    "mtime": 1796294298.5138402,
+    "seen": 1796296073.4490035,
+    "ast_hash": "97a307721f0676cb0fe87fb87ebbdee4",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/board-drag.test.ts": {
+    "mtime": 1796286547.5430014,
+    "seen": 1796287348.32464,
+    "ast_hash": "dcafb26a3c11d216876cfb522559538b",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/board-drag.ts": {
+    "mtime": 1796286547.5430014,
+    "seen": 1796287348.32464,
+    "ast_hash": "f3992b78eb2aa4b1bbe5a95240dd44eb",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/card-content.test.ts": {
+    "mtime": 1796286547.5430014,
+    "seen": 1796287348.32464,
+    "ast_hash": "f6d43711c968e2a97abaa9f4175ce437",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/card-content.ts": {
+    "mtime": 1796286547.5480795,
+    "seen": 1796287348.32464,
+    "ast_hash": "143393381b8d2afda138b01df9d57925",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/status-moves.test.ts": {
+    "mtime": 1796286547.579791,
+    "seen": 1796287348.32464,
+    "ast_hash": "ee8a08c916e7258432125c26aa9dafc2",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/status-moves.ts": {
+    "mtime": 1796286547.579791,
+    "seen": 1796287348.32464,
+    "ast_hash": "b9358c2991bd08de9edfa1482fc8d4a1",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/task-edit.test.ts": {
+    "mtime": 1796298448.535319,
+    "seen": 1796299141.6987045,
+    "ast_hash": "f8cf8971faa5c07baa7dc4618f13ca57",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/task-edit.ts": {
+    "mtime": 1796298482.5971224,
+    "seen": 1796299141.6987045,
+    "ast_hash": "3f757ed3a5fa15bef52c23faa21596c6",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/popovers/TaskPopover.svelte": {
+    "mtime": 1796298974.607379,
+    "seen": 1796299141.703683,
+    "ast_hash": "d08724674f457c1c1c35293f50e897d8",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/popovers/WaitingPopover.svelte": {
+    "mtime": 1796286547.5911777,
+    "seen": 1796287348.32464,
+    "ast_hash": "db01bd58df47c6056cc6fb58cb0067a9",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/state/status-changes.svelte.ts": {
+    "mtime": 1796287043.3094907,
+    "seen": 1796287348.32464,
+    "ast_hash": "f8d974e5eeb04b3fe0462f5485e0e37f",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/state/status-changes.test.ts": {
+    "mtime": 1796287012.112154,
+    "seen": 1796287348.32464,
+    "ast_hash": "5b3fdbbd6e4e310e69966ca30196faf2",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/state/task-popover.svelte.ts": {
+    "mtime": 1796374683.0036216,
+    "seen": 1796375021.7771149,
+    "ast_hash": "9dc2354cc9fd12b946c5a713fcc621b7",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/state/task-popover.test.ts": {
+    "mtime": 1796374683.0018344,
+    "seen": 1796375021.7771149,
+    "ast_hash": "3f8d4413c32c4b00f02f99655213b778",
+    "semantic_hash": ""
+  },
+  "docs/superpowers/plans/2026-12-03-web-task-editing.md": {
+    "mtime": 1796286547.6409194,
+    "seen": 1796287348.32464,
+    "ast_hash": "3a5d71eb400bfd5c7394e33f3fe3a074",
+    "semantic_hash": ""
+  },
+  "docs/superpowers/specs/2026-12-03-web-task-editing-design.md": {
+    "mtime": 1796286547.6434531,
+    "seen": 1796287348.32464,
+    "ast_hash": "cc9d3cfe893a4ba241d61c32e885fede",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Api/Controllers/CalendarController.cs": {
+    "mtime": 1796288637.5722492,
+    "seen": 1796288693.7696955,
+    "ast_hash": "448cf17963b4da51e9c9c94a80a24159",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Api/Dtos/CalendarResponses.cs": {
+    "mtime": 1796288112.1760776,
+    "seen": 1796288584.4875126,
+    "ast_hash": "29458b4eebb1807462ede1c1a44ae374",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Api/Model/CalendarFeed.cs": {
+    "mtime": 1796288111.9079661,
+    "seen": 1796288584.4985535,
+    "ast_hash": "e53311f544c283000ca4ea26d2cf6bad",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Api/Repositories/CalendarRepository.cs": {
+    "mtime": 1796288111.9983459,
+    "seen": 1796288584.5037844,
+    "ast_hash": "e76216effb8a8f4eb002035e556f3b96",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Api/Service/CalendarFile.cs": {
+    "mtime": 1796288112.0897167,
+    "seen": 1796288584.505708,
+    "ast_hash": "8370a8671961807011df435a6424f986",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Tests/CalendarApiTests.cs": {
+    "mtime": 1796287920.0589216,
+    "seen": 1796288584.5097163,
+    "ast_hash": "2389c4c2548ab5a18f1d94efbf618ec7",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Tests/LocationApiTests.cs": {
+    "mtime": 1796287919.9604626,
+    "seen": 1796288584.5137408,
+    "ast_hash": "807f3b76f9ff9e245feed3e09806f13f",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Tests/SubtaskCountApiTests.cs": {
+    "mtime": 1796287919.8722656,
+    "seen": 1796288584.5157406,
+    "ast_hash": "7e6a7aa135e0c3710ce9a6580c1f6266",
+    "semantic_hash": ""
+  },
+  "docs/superpowers/specs/2026-12-03-api-subtasks-locations-calendar-design.md": {
+    "mtime": 1796287798.4133568,
+    "seen": 1796288584.5472414,
+    "ast_hash": "3a6fa94a1d7824afa06a151a8f92f65f",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/subtasks.test.ts": {
+    "mtime": 1796294211.0098226,
+    "seen": 1796296073.4664936,
+    "ast_hash": "d4299385ca01f499dba68334721fa86f",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/subtasks.ts": {
+    "mtime": 1796294251.9829686,
+    "seen": 1796296073.4664936,
+    "ast_hash": "614ea1846ff5acceabed74d76f117772",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/popovers/Subtasks.svelte": {
+    "mtime": 1796382108.6775737,
+    "seen": 1796382180.9344428,
+    "ast_hash": "6cf911bc9f918b24876c2a6f3956317e",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/popovers/Subtasks.test.ts": {
+    "mtime": 1796294275.2184806,
+    "seen": 1796296073.470972,
+    "ast_hash": "dec03f4cff213bfb787554a2de1732b8",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/state/subtasks.svelte.ts": {
+    "mtime": 1796294610.9291377,
+    "seen": 1796296073.4793792,
+    "ast_hash": "c96d072dc3f7dbb15363f23a22acadad",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/state/subtasks.test.ts": {
+    "mtime": 1796296026.0707288,
+    "seen": 1796296073.4793792,
+    "ast_hash": "feab0a77978d2349121cde84265f76bf",
+    "semantic_hash": ""
+  },
+  "docs/superpowers/plans/2026-12-03-web-subtasks.md": {
+    "mtime": 1796296061.1528263,
+    "seen": 1796296073.4947257,
+    "ast_hash": "cb2f33e6bf58d54f5aabdc17117bbdb2",
+    "semantic_hash": ""
+  },
+  "docs/superpowers/specs/2026-12-03-web-subtasks-design.md": {
+    "mtime": 1796294126.1310792,
+    "seen": 1796296073.495733,
+    "ast_hash": "c4ccd9391ca32698554a5dc2e8193341",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/day-picks.test.ts": {
+    "mtime": 1796298667.407229,
+    "seen": 1796299141.6836765,
+    "ast_hash": "ff96cf43f28c63c4648bf0044b1d586d",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/day-picks.ts": {
+    "mtime": 1796298667.4513762,
+    "seen": 1796299141.6836765,
+    "ast_hash": "c24e493129cb9da0d9b369d155865aca",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/reminders.test.ts": {
+    "mtime": 1796298427.8512719,
+    "seen": 1796299141.6976955,
+    "ast_hash": "79d1c0c23e7070b9939c9dc34f9bfdb6",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/reminders.ts": {
+    "mtime": 1796298427.9222372,
+    "seen": 1796299141.6976955,
+    "ast_hash": "49b26559fd9a7f06128cb0182b17bb30",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/repeat.test.ts": {
+    "mtime": 1796298427.8162518,
+    "seen": 1796299141.6976955,
+    "ast_hash": "46001a70d12ec8c950f6549855ad3235",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/lib/repeat.ts": {
+    "mtime": 1796298427.8880506,
+    "seen": 1796299141.6976955,
+    "ast_hash": "27782217cef5ee4a418506b7c4a77287",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/popovers/task/BlockedByField.svelte": {
+    "mtime": 1796299012.7114637,
+    "seen": 1796299141.703683,
+    "ast_hash": "a37a7d647530dd3f194bad417adbdbca",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/popovers/task/Dropdown.svelte": {
+    "mtime": 1796299052.7490237,
+    "seen": 1796299141.703683,
+    "ast_hash": "0d58cb3c1e637ff15414ebcc23a31de2",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/popovers/task/History.svelte": {
+    "mtime": 1796298731.8067317,
+    "seen": 1796299141.703683,
+    "ast_hash": "f41722b49c602948ee153da2f49148f5",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/popovers/task/Links.svelte": {
+    "mtime": 1796298812.1771247,
+    "seen": 1796299141.703683,
+    "ast_hash": "5024cb0de628d75c8af3b82a911ddeda",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/popovers/task/MoreFields.svelte": {
+    "mtime": 1796299052.715943,
+    "seen": 1796299141.703683,
+    "ast_hash": "70b0818243d82aa60eb003ea4c052f4d",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/popovers/task/Notes.svelte": {
+    "mtime": 1796298731.7285154,
+    "seen": 1796299141.703683,
+    "ast_hash": "9d1a70b4583fbaeed4a4347fd5086ba6",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/popovers/task/Properties.svelte": {
+    "mtime": 1796298752.628549,
+    "seen": 1796299141.703683,
+    "ast_hash": "c0395b271824877281ae05ec9b50ddfb",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/popovers/task/RemindersField.svelte": {
+    "mtime": 1796298702.9870162,
+    "seen": 1796299141.703683,
+    "ast_hash": "082ca91112daf88c8cca25f72943c106",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/state/task-extras.svelte.ts": {
+    "mtime": 1796298578.1289248,
+    "seen": 1796299141.7129636,
+    "ast_hash": "971ce446965bf9d25f615bcb1ec6b820",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/state/task-extras.test.ts": {
+    "mtime": 1796298556.4965606,
+    "seen": 1796299141.7129636,
+    "ast_hash": "17dc54bb66c3ee820fac4fa3a1ecef7f",
+    "semantic_hash": ""
+  },
+  "docs/superpowers/plans/2026-12-03-web-task-window.md": {
+    "mtime": 1796299145.6249788,
+    "seen": 1796375021.7872684,
+    "ast_hash": "c4a8f3dd6ba6e3908589332894ad3cd4",
+    "semantic_hash": ""
+  },
+  "docs/superpowers/specs/2026-12-03-web-task-window-design.md": {
+    "mtime": 1796298381.6258125,
+    "seen": 1796299141.731626,
+    "ast_hash": "82bb349366ff413712b5d14f7d0dcdd7",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/components/CalendarIcon.svelte": {
+    "mtime": 1796374394.951357,
+    "seen": 1796375021.7450533,
+    "ast_hash": "2ac15e71ccaf800f8694c5e66695b6e2",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/shell/FilterBar.svelte": {
+    "mtime": 1796374559.6381779,
+    "seen": 1796375021.7718668,
+    "ast_hash": "dc0a81c7caaffe00403b5efba3e2072e",
+    "semantic_hash": ""
+  },
+  "docs/superpowers/specs/2026-12-04-web-ux-polish-design.md": {
+    "mtime": 1796374404.7450213,
+    "seen": 1796375021.7884207,
+    "ast_hash": "e20bbebfe97d6bb8e9f9e31b95d1392c",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/src/popovers/GroupChecks.test.ts": {
+    "mtime": 1796382147.204703,
+    "seen": 1796382180.9344428,
+    "ast_hash": "546aea41ba859bac9d826dc8e9ca6572",
+    "semantic_hash": ""
+  },
+  "TaskTracker.Web/package-lock.json": {
+    "mtime": 1796286469.1824372,
+    "seen": 1796287348.32464,
+    "ast_hash": "92f8ae81e1d21ebe9efe6e1ae148a503",
+    "semantic_hash": ""
+  }
+}

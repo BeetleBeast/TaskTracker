@@ -9,8 +9,6 @@
   import Dropdown from '../popovers/task/Dropdown.svelte'
   import { data } from '../state/data.svelte'
   import { clearPart, filter, resetFilter } from '../state/filter.svelte'
-  import { ui } from '../state/ui.svelte'
-  import { view } from '../state/view.svelte'
 
   // The filter, always in view: one chip per part, applied at once.
 
@@ -107,9 +105,6 @@
     {/if}
   {/if}
 
-  {#if view.current === 'groups'}
-    <button type="button" class="legend" aria-pressed={ui.keyOpen} onclick={() => (ui.keyOpen = !ui.keyOpen)}>Legend</button>
-  {/if}
 </div>
 
 <style>
@@ -178,16 +173,6 @@
     margin-left: auto;
     color: var(--muted);
     font-size: 0.8125rem;
-  }
-
-  .legend {
-    margin-left: auto;
-    padding: 0.125rem 0.625rem;
-    font-size: 0.8125rem;
-  }
-
-  .count + .legend {
-    margin-left: 0.5rem;
   }
 
   .column {

@@ -1,0 +1,23 @@
+{
+  "4": "Milestone API Tests",
+  "5": "Task Workflow & Groups",
+  "7": "Task Copy Tests",
+  "10": "Dependency Tests",
+  "11": "Rank & Ordering Tests",
+  "15": "Bulk Complete API Tests",
+  "16": "Task Patch Tests",
+  "19": "DTO Namespace Imports",
+  "22": "README Concepts",
+  "24": "Import API Tests",
+  "25": "Group Request DTO",
+  "29": "Task Service Recurrence Tests",
+  "34": "Move Position DTOs",
+  "36": "Group Response & Concurrency Tests",
+  "43": "Test Infrastructure Imports",
+  "47": "Progress & Assignee Rules",
+  "61": "Import Input Formatter",
+  "65": "NuGet Packages",
+  "69": "Launch Settings",
+  "83": "Copilot Instructions",
+  "84": "License"
+}
