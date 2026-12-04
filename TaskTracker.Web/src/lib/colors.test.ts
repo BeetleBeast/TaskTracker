@@ -36,10 +36,14 @@ function hueOf(hex: string): number {
   return ((Math.atan2(b, a) * 180) / Math.PI + 360) % 360
 }
 
-/** The light and dark values of a custom property in app.css, which declares them in that order. */
+/**
+ * The light and dark values of a custom property in app.css. It declares light, then dark twice: for a
+ * dark system, and for dark chosen in the app. Both dark ones must be the same.
+ */
 function cssValues(name: string): [string, string] {
   const values = [...css.matchAll(new RegExp(`--${name}:\\s*([^;]+);`, 'g'))].map((m) => m[1].trim())
-  expect(values, `--${name} in app.css`).toHaveLength(2)
+  expect(values, `--${name} in app.css`).toHaveLength(3)
+  expect(values[2], `--${name}: the chosen dark theme matches the system's dark`).toBe(values[1])
   return [values[0], values[1]]
 }
 

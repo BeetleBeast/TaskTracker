@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FirstSteps from '../../components/FirstSteps.svelte'
   import { listGroups } from '../../api/groups'
   import { countTasks, listTasks, type TaskQuery } from '../../api/tasks'
   import { OPEN_STATUSES, type Task } from '../../api/types'
@@ -188,6 +189,8 @@
     {/if}
   </section>
 {/snippet}
+
+<FirstSteps />
 
 {#if failed}
   <p class="error" role="alert">Could not load the dashboard.</p>

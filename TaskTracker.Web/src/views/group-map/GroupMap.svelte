@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FirstSteps from '../../components/FirstSteps.svelte'
   import { onDestroy, tick, untrack } from 'svelte'
   import type { TaskQuery } from '../../api/tasks'
   import GroupMark from '../../components/GroupMark.svelte'
@@ -476,14 +477,14 @@
     ></div>
   {/if}
 
+  {#if !data.loadError}<FirstSteps where="map" />{/if}
+
   <div class="messages">
     {#if map.error}
       <p class="error" role="alert">{map.error}</p>
       <button type="button" onclick={reload}>Retry</button>
     {:else if !camera.ready || map.loadingSample}
       <p role="status">Loading…</p>
-    {:else if data.groups.length === 0 && !data.loading && !data.loadError}
-      <p>No groups yet. Add one with + Group.</p>
     {/if}
     {#if pointer.note}
       <p role="status">{pointer.note}</p>

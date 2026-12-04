@@ -4,6 +4,7 @@
   import Toast from './components/Toast.svelte'
   import { isTextEntry } from './lib/group-map/drag'
   import PopoverHost from './shell/PopoverHost.svelte'
+  import ShortcutTip from './shell/ShortcutTip.svelte'
   import TopBar from './shell/TopBar.svelte'
   import { bump, data, loadReference } from './state/data.svelte'
   import { openPopover, popover } from './state/popover.svelte'
@@ -31,6 +32,12 @@
     clearOnEscape(event, { typing, popover: popover.open !== null })
     // N adds a task, G a group and M a milestone, from anywhere but a text box or an open window. On
     // the Map, G already adds the selected tasks to a group.
+    // ? lists the shortcuts. It takes Shift on most keyboards, so it is checked on its own.
+    if (event.key === '?' && !event.ctrlKey && !event.metaKey && !event.altKey && !typing && popover.open === null && !event.defaultPrevented) {
+      event.preventDefault()
+      openPopover('shortcuts', document.querySelector<HTMLElement>('[data-popover="shortcuts"]'))
+      return
+    }
     const plain = !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && !event.repeat
     if (!plain || typing || popover.open !== null || event.defaultPrevented) return
     const kind = ({ n: 'task', g: 'group', m: 'milestone' } as const)[event.key.toLowerCase() as 'n' | 'g' | 'm']
@@ -63,6 +70,7 @@
     {/if}
   </main>
   <PopoverHost />
+  <ShortcutTip />
   <div class="notice">
     <Toast
       message={statusNotice.message}

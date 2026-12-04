@@ -4,6 +4,7 @@
   import AddTaskPopover from '../popovers/AddTaskPopover.svelte'
   import AddToGroupPopover from '../popovers/AddToGroupPopover.svelte'
   import Popover from '../popovers/Popover.svelte'
+  import ShortcutsPopover from '../popovers/ShortcutsPopover.svelte'
   import TaskPopover from '../popovers/TaskPopover.svelte'
   import WaitingPopover from '../popovers/WaitingPopover.svelte'
   import { closePopover, popover, type PopoverKind } from '../state/popover.svelte'
@@ -16,6 +17,7 @@
     addToGroup: 'Add to group',
     edit: 'Task',
     waiting: 'Waiting on',
+    shortcuts: 'Keyboard shortcuts',
   }
 </script>
 
@@ -26,7 +28,7 @@
     <Popover
       title={titles[popover.open]}
       onclose={popover.open === 'edit' ? closeTask : closePopover}
-      size={popover.open === 'edit' ? 'wide' : ['task', 'group', 'milestone'].includes(popover.open) ? 'medium' : 'narrow'}
+      size={popover.open === 'edit' ? 'wide' : ['task', 'group', 'milestone', 'shortcuts'].includes(popover.open) ? 'medium' : 'narrow'}
     >
       {#snippet children()}
         {#if popover.open === 'task'}
@@ -41,6 +43,8 @@
           <TaskPopover />
         {:else if popover.open === 'waiting'}
           <WaitingPopover />
+        {:else if popover.open === 'shortcuts'}
+          <ShortcutsPopover />
         {/if}
       {/snippet}
     </Popover>

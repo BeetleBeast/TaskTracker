@@ -3,7 +3,8 @@
   import GroupMark from '../../components/GroupMark.svelte'
   import { groupOptions } from '../../lib/groups'
   import { data } from '../../state/data.svelte'
-  import { ui } from '../../state/ui.svelte'
+  import { map } from '../../state/map.svelte'
+  import { setKeyOpen, ui } from '../../state/ui.svelte'
 
   let {
     onpick,
@@ -22,7 +23,7 @@
   onDestroy(() => highlight(null))
 
   function toggle() {
-    ui.keyOpen = !ui.keyOpen
+    setKeyOpen(!ui.keyOpen)
     highlight(null)
   }
 </script>
@@ -40,6 +41,7 @@
   {:else}
     <ul id="legend-entries">
       {#each groupOptions(data.groups) as { id, label } (id)}
+        {@const stats = map.stats.get(id)}
         <li>
           <button
             type="button"
@@ -55,6 +57,14 @@
             <!-- The name is written next to the mark, so screen readers need it only once. -->
             <span class="mark" aria-hidden="true"><GroupMark groups={[groupsById.get(id)!]} /></span>
             <span class="name">{label}</span>
+            {#if stats}
+              <span class="counts">
+                <span title="Open tasks">{stats.open}<span class="sr-only"> open</span></span>
+                {#if stats.overdue > 0}
+                  <span class="overdue" title="Overdue tasks"><span aria-hidden="true">!</span>{stats.overdue}<span class="sr-only"> overdue</span></span>
+                {/if}
+              </span>
+            {/if}
           </button>
         </li>
       {/each}
@@ -152,6 +162,23 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  /* Pushed to the right, in line across the entries. */
+  .counts {
+    display: flex;
+    flex: none;
+    gap: 0.375rem;
+    margin-left: auto;
+    padding-left: 0.5rem;
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--muted);
+  }
+
+  .overdue {
+    font-weight: 600;
+    color: var(--overdue);
   }
 
   p {

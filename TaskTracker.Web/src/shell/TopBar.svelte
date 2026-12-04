@@ -3,6 +3,7 @@
   import { viewHash } from '../lib/view'
   import { openPopover, popover } from '../state/popover.svelte'
   import { session, signOut } from '../state/session.svelte'
+  import { chooseTheme, theme, THEME_LABELS, THEMES } from '../state/theme.svelte'
   import Dropdown from '../popovers/task/Dropdown.svelte'
   import FilterBar from './FilterBar.svelte'
   import SearchBox from './SearchBox.svelte'
@@ -46,65 +47,136 @@
 
 <header class="topbar" bind:this={bar} bind:offsetHeight={height}>
   <div class="row">
-    <a class="home" href={viewHash('dashboard')}>TaskTracker</a>
-    <ViewSwitcher />
-    <SearchBox bind:this={search} />
+    <div class="start">
+      <a class="home" href={viewHash('dashboard')}>TaskTracker</a>
+      <ViewSwitcher />
+    </div>
 
-    <span class="new">
-      <button
-        type="button"
-        class="new-task"
-        data-popover="task"
-        aria-haspopup="dialog"
-        aria-expanded={popover.open === 'task'}
-        aria-keyshortcuts="N"
-        onclick={(event) => openPopover('task', event.currentTarget)}>+ New task</button
-      >
-      <Dropdown class="new-more" title="Add a group or milestone">
-        {#snippet label()}<span aria-hidden="true">▾</span><span class="sr-only">Add a group or milestone</span>{/snippet}
+    <div class="middle">
+      <SearchBox bind:this={search} />
+
+      <span class="new">
+        <button
+          type="button"
+          class="new-task"
+          data-popover="task"
+          aria-haspopup="dialog"
+          aria-expanded={popover.open === 'task'}
+          aria-keyshortcuts="N"
+          onclick={(event) => openPopover('task', event.currentTarget)}>+ New task</button
+        >
+        <Dropdown class="new-more" title="Add a group or milestone">
+          {#snippet label()}<span aria-hidden="true">▾</span><span class="sr-only">Add a group or milestone</span>{/snippet}
+          {#snippet children(close)}
+            {#each addMore as { kind, label, key } (kind)}
+              <button
+                type="button"
+                class="option"
+                data-popover={kind}
+                onclick={(event) => {
+                  const opener = bar.querySelector<HTMLElement>('.new-more')
+                  close()
+                  openPopover(kind, opener ?? event.currentTarget)
+                }}>{label} <span class="hint">{key}</span></button
+              >
+            {/each}
+          {/snippet}
+        </Dropdown>
+      </span>
+    </div>
+
+    <div class="end">
+      <Dropdown class="icon-button" title="Theme">
+        {#snippet label()}
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+            {#if theme.choice === 'light'}
+              <g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="8" r="3" /><path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1 1M11.6 11.6l1 1M3.4 12.6l1-1M11.6 4.4l1-1" /></g>
+            {:else if theme.choice === 'dark'}
+              <path d="M13.5 9.6A5.75 5.75 0 0 1 6.4 2.5a5.75 5.75 0 1 0 7.1 7.1Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+            {:else}
+              <circle cx="8" cy="8" r="5.75" fill="none" stroke="currentColor" stroke-width="1.5" /><path d="M8 2.25a5.75 5.75 0 0 1 0 11.5Z" fill="currentColor" />
+            {/if}
+          </svg>
+          <span class="sr-only">Theme: {THEME_LABELS[theme.choice]}</span>
+        {/snippet}
         {#snippet children(close)}
-          {#each addMore as { kind, label, key } (kind)}
-            <button
-              type="button"
-              class="option"
-              data-popover={kind}
-              onclick={(event) => {
-                const opener = bar.querySelector<HTMLElement>('.new-more')
-                close()
-                openPopover(kind, opener ?? event.currentTarget)
-              }}>{label} <span class="hint">{key}</span></button
-            >
+          {#each THEMES as choice (choice)}
+            <button type="button" class="option" role="menuitemradio" aria-checked={theme.choice === choice} onclick={() => (chooseTheme(choice), close())}>{THEME_LABELS[choice]}</button>
           {/each}
         {/snippet}
       </Dropdown>
-    </span>
 
-    {#if session.accountsOn}
-      <Dropdown class="account" title="Account">
-        {#snippet label()}<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="5.5" r="2.75" /><path d="M2.75 14c.6-2.9 2.7-4.25 5.25-4.25S12.65 11.1 13.25 14" stroke-linecap="round" /></svg><span class="sr-only">Account</span>{/snippet}
-        {#snippet children()}
-          <button type="button" class="option" onclick={onsignout}>Sign out</button>
-        {/snippet}
-      </Dropdown>
-      {#if signOutError}
-        <span class="error" role="alert">{signOutError}</span>
+      <button
+        type="button"
+        class="icon-button"
+        title="Keyboard shortcuts"
+        data-popover="shortcuts"
+        aria-haspopup="dialog"
+        aria-expanded={popover.open === 'shortcuts'}
+        aria-keyshortcuts="?"
+        onclick={(event) => openPopover('shortcuts', event.currentTarget)}
+      >
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="1.75" y="4" width="12.5" height="8" rx="1.5" /><path d="M4.5 6.5h.01M7 6.5h.01M9.5 6.5h.01M12 6.5h.01M5.5 9.5h5" stroke-linecap="round" /></svg>
+        <span class="sr-only">Keyboard shortcuts</span>
+      </button>
+
+      {#if session.accountsOn}
+        <Dropdown class="account" title="Account">
+          {#snippet label()}<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="5.5" r="2.75" /><path d="M2.75 14c.6-2.9 2.7-4.25 5.25-4.25S12.65 11.1 13.25 14" stroke-linecap="round" /></svg><span class="sr-only">Account</span>{/snippet}
+          {#snippet children()}
+            <button type="button" class="option" onclick={onsignout}>Sign out</button>
+          {/snippet}
+        </Dropdown>
+        {#if signOutError}
+          <span class="error" role="alert">{signOutError}</span>
+        {/if}
       {/if}
-    {/if}
+    </div>
   </div>
   <FilterBar />
 </header>
 
 <style>
+  /* Search and New task in the middle of the bar, the rest at its ends. Equal side columns keep the
+     middle centred on the page, not between whatever happens to be on either side; neither side is
+     ever cut off. */
   .row {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: minmax(max-content, 1fr) minmax(0, 36rem) minmax(max-content, 1fr);
     align-items: center;
     gap: 0.625rem;
     width: 100%;
   }
 
-  .row :global(.search) {
-    flex: 1 1 14rem;
+  .start,
+  .middle,
+  .end {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    min-width: 0;
+  }
+
+  .end {
+    justify-content: flex-end;
+    gap: 0.25rem;
+  }
+
+  .middle :global(.search) {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  /* Too narrow for three columns: everything on its own lines, as wide as the bar. */
+  @media (max-width: 62rem) {
+    .row {
+      grid-template-columns: 1fr auto;
+    }
+
+    .middle {
+      grid-column: 1 / -1;
+      grid-row: 2;
+    }
   }
 
   .new {
@@ -127,6 +199,23 @@
     padding-inline: 0.45rem;
     border-left-color: color-mix(in oklab, var(--bg) 35%, var(--accent));
     border-radius: 0 0.4rem 0.4rem 0;
+  }
+
+  :global(.topbar .icon-button) {
+    display: grid;
+    place-items: center;
+    width: 2rem;
+    height: 2rem;
+    padding: 0;
+    color: var(--muted);
+    background: transparent;
+    border-color: transparent;
+    border-radius: 50%;
+  }
+
+  :global(.topbar .icon-button:hover) {
+    color: var(--fg);
+    border-color: var(--border);
   }
 
   :global(.topbar .account) {

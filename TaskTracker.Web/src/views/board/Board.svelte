@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FirstSteps from '../../components/FirstSteps.svelte'
   import type { Status, Task } from '../../api/types'
   import { BOARD_STATUSES } from '../../lib/board'
   import { dropTarget } from '../../lib/board-drag'
@@ -32,6 +33,8 @@
     else void moveTasks(tasks, status)
   }
 </script>
+
+<FirstSteps />
 
 <div class="board">
   {#each BOARD_STATUSES as status (status)}
