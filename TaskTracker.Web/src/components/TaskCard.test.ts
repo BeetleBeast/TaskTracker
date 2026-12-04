@@ -114,3 +114,20 @@ describe('TaskCard with subtasks', () => {
     expect(body).not.toContain('subtasks done')
   })
 })
+
+describe('TaskCard priority', () => {
+  it('shows the band and number on a compact card, not P and a number', () => {
+    const body = html({ task: { ...task, priority: 9 }, size: 'compact' })
+    expect(body).toContain('High 9')
+    expect(body).not.toContain('P9')
+  })
+
+  it('shows the band and number on a full card', () => {
+    expect(html({ task: { ...task, priority: 9 }, size: 'full' })).toContain('High 9')
+  })
+
+  it('shows nothing about priority when there is none', () => {
+    const body = html({ task: { ...task, priority: null }, size: 'full' })
+    for (const text of ['High', 'Medium', 'Low', 'null']) expect(body).not.toContain(text)
+  })
+})

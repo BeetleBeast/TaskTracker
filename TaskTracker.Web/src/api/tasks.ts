@@ -14,6 +14,7 @@ export type TaskQuery = {
   dueFrom?: string
   dueTo?: string
   followUpTo?: string
+  minPriority?: number
   sort?: 'DueDate' | 'CreatedAt' | 'Priority' | 'Title' | 'Rank'
   order?: 'Asc' | 'Desc'
   limit?: number

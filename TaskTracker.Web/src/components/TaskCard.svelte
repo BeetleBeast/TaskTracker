@@ -9,6 +9,7 @@
   import { data } from '../state/data.svelte'
   import { ui } from '../state/ui.svelte'
   import GroupMark from './GroupMark.svelte'
+  import PriorityFlag from './PriorityFlag.svelte'
   import StatusGlyph from './StatusGlyph.svelte'
 
   let {
@@ -116,13 +117,8 @@
           {progressLabel(task.subtasksDone, task.subtaskCount)}<span class="sr-only">&nbsp;subtasks done</span>
         </span>
       {/if}
-      {#if size === 'full'}
-        {#if task.priority !== null}
-          <span title="Priority {task.priority}">
-            <span aria-hidden="true">P{task.priority}</span>
-            <span class="sr-only">Priority {task.priority}</span>
-          </span>
-        {/if}
+      {#if task.priority !== null}
+        <PriorityFlag priority={task.priority} />
       {/if}
       {#if !removable && groups.length > 0}
         <span class="end"><GroupMark {groups} /></span>
@@ -289,6 +285,7 @@
 
   .end {
     display: flex;
+    flex: none;
     margin-left: auto;
   }
 

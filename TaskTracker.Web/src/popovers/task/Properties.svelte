@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Task } from '../../api/types'
   import { groupOptions, milestoneOptions } from '../../lib/groups'
+  import { PRIORITY_BANDS, priorityLabel } from '../../lib/priority'
   import { ALL_STATUSES, STATUS_LABELS } from '../../lib/status'
   import { canMove } from '../../lib/status-moves'
   import type { TaskForm } from '../../lib/task-edit'
@@ -51,7 +52,11 @@
     <span>Priority</span>
     <select disabled={locked} bind:value={form.priority}>
       <option value="">None</option>
-      {#each { length: 10 }, i}<option value={String(i + 1)}>P{i + 1}</option>{/each}
+      {#each PRIORITY_BANDS as { label, values } (label)}
+        <optgroup {label}>
+          {#each values as n (n)}<option value={String(n)}>{priorityLabel(n)}</option>{/each}
+        </optgroup>
+      {/each}
     </select>
   </label>
   <div class="prop">

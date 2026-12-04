@@ -4,6 +4,7 @@
   import StatusGlyph from '../components/StatusGlyph.svelte'
   import { dayLabel, dayPicks } from '../lib/day-picks'
   import { groupOptions, milestoneOptions } from '../lib/groups'
+  import { PRIORITY_BANDS, priorityLabel } from '../lib/priority'
   import { STATUS_LABELS } from '../lib/status'
   import { emptyForm } from '../lib/task-edit'
   import { data } from '../state/data.svelte'
@@ -109,13 +110,16 @@
     </Dropdown>
 
     <Dropdown class="chip" filled={form.priority !== ''} title="Priority">
-      {#snippet label()}⚑ {form.priority ? `P${form.priority}` : 'Priority'}{/snippet}
+      {#snippet label()}⚑ {form.priority ? priorityLabel(Number(form.priority)) : 'Priority'}{/snippet}
       {#snippet children(close)}
-        <div class="priorities">
-          {#each { length: 10 }, i}
-            <button type="button" class="option" role="menuitemradio" aria-checked={form.priority === String(i + 1)} onclick={() => ((drafts.task.priority = String(i + 1)), close())}>{i + 1}</button>
-          {/each}
-        </div>
+        {#each PRIORITY_BANDS as { label, values } (label)}
+          <div class="band" role="group" aria-label={label}>
+            <span class="band-label" aria-hidden="true">{label}</span>
+            {#each values as n (n)}
+              <button type="button" class="option" role="menuitemradio" aria-label={priorityLabel(n)} aria-checked={form.priority === String(n)} onclick={() => ((drafts.task.priority = String(n)), close())}>{n}</button>
+            {/each}
+          </div>
+        {/each}
         <button type="button" class="option" onclick={() => ((drafts.task.priority = ''), close())}>None</button>
       {/snippet}
     </Dropdown>
@@ -232,12 +236,20 @@
     border-top: 1px solid var(--border);
   }
 
-  .priorities {
+  /* One row per band: its name, then its numbers, most important first. */
+  .band {
     display: grid;
-    grid-template-columns: repeat(5, 1fr);
+    grid-template-columns: 4.25rem repeat(4, 2.25rem);
+    align-items: center;
   }
 
-  .priorities :global(.option) {
+  .band-label {
+    padding-left: 0.5rem;
+    font-size: 0.75rem;
+    color: var(--muted);
+  }
+
+  .band :global(.option) {
     justify-content: center;
   }
 

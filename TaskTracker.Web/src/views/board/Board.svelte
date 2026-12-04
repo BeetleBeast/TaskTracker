@@ -1,15 +1,17 @@
 <script lang="ts">
   import FirstSteps from '../../components/FirstSteps.svelte'
   import type { Status, Task } from '../../api/types'
-  import { BOARD_STATUSES } from '../../lib/board'
+  import { BOARD_STATUSES, sortQuery } from '../../lib/board'
   import { dropTarget } from '../../lib/board-drag'
   import { toTaskQuery } from '../../lib/filter'
+  import { boardSort } from '../../state/board-sort.svelte'
   import { filter } from '../../state/filter.svelte'
   import { askWait, moveTasks } from '../../state/status-changes.svelte'
   import BoardColumn from './BoardColumn.svelte'
 
   // As text, so that a change which leaves the query the same does not reload the columns.
-  const filterKey = $derived(JSON.stringify(toTaskQuery(filter)))
+  // The sort rides along with the filter: a change of either loads the columns again.
+  const filterKey = $derived(JSON.stringify({ ...toTaskQuery(filter), ...sortQuery(boardSort.by) }))
 
   let dragging = $state.raw<Task[] | null>(null)
   /** The Done area shows a moment later: changing the page as a drag starts can cancel it. */

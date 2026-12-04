@@ -95,3 +95,10 @@ export function columnPager(
     },
   }
 }
+
+/** How the Board orders each column: by due date (the API's default) or most important first. */
+export type BoardSort = 'due' | 'priority'
+
+export function sortQuery(by: BoardSort): Pick<TaskQuery, 'sort' | 'order'> {
+  return by === 'priority' ? { sort: 'Priority', order: 'Desc' } : {}
+}

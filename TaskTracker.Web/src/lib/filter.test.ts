@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { OPEN_STATUSES } from '../api/types'
-import { dashboardQueries } from './dashboard'
+import { dashboardQueries, tileFilter } from './dashboard'
 import {
   SEARCH_DEBOUNCE_MS,
   combineQueries,
@@ -28,6 +28,7 @@ describe('toTaskQuery', () => {
       milestoneId: 4,
       dueFrom: '2026-12-01',
       dueTo: null,
+      minPriority: null,
     }
     expect(toTaskQuery(filter)).toEqual({
       search: 'plants',
@@ -216,5 +217,27 @@ describe('statusLabel', () => {
     expect(statusLabel([])).toBe('')
     expect(statusLabel(['InProgress', 'Waiting'])).toBe('In progress, Waiting')
     expect(statusLabel(['ToDo', 'InProgress', 'Waiting'])).toBe('3 statuses')
+  })
+})
+
+describe('the priority filter', () => {
+  it('is off in an empty filter', () => {
+    expect(emptyFilter.minPriority).toBeNull()
+  })
+
+  it('asks the API for that priority or higher', () => {
+    const f = { ...emptyFilter, minPriority: 8 }
+    expect(toTaskQuery(f)).toEqual({ minPriority: 8 })
+    expect(isFilterActive(f)).toBe(true)
+  })
+
+  it('reaches every view through combineQueries', () => {
+    expect(combineQueries({ status: ['ToDo'] }, { minPriority: 4 })).toMatchObject({ status: ['ToDo'], minPriority: 4 })
+  })
+
+  it('stays on when a Dashboard tile sets the filter', () => {
+    const f = { ...emptyFilter, minPriority: 8 }
+    Object.assign(f, tileFilter('overdue', new Date(2026, 11, 4)))
+    expect(f.minPriority).toBe(8)
   })
 })

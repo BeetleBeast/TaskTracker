@@ -9,8 +9,10 @@ import {
   columnQuery,
   emptyColumn,
   nextOffset,
+  sortQuery,
   type ColumnState,
 } from './board'
+import { combineQueries } from './filter'
 
 const task = (id: number): Task => ({ id }) as Task
 
@@ -247,5 +249,27 @@ describe('columnPager reloading', () => {
     expect(shown).toHaveLength(1)
     expect(shown[0].column.items.map((t) => t.id)).toEqual([2, 3])
     expect(shown[0].column.done).toBe(true)
+  })
+})
+
+describe('sortQuery', () => {
+  it('puts the most important first, for the Priority sort', () => {
+    expect(sortQuery('priority')).toEqual({ sort: 'Priority', order: 'Desc' })
+  })
+
+  it('leaves the API default, by due date, otherwise', () => {
+    expect(sortQuery('due')).toEqual({})
+  })
+
+  it('keeps the sort for the next page of a column', () => {
+    expect(columnQuery('ToDo', { ...sortQuery('priority') }, 50)).toMatchObject({ sort: 'Priority', order: 'Desc', offset: 50 })
+  })
+
+  it('survives being combined with the filter', () => {
+    expect(combineQueries({ status: ['ToDo'] }, { minPriority: 8, ...sortQuery('priority') })).toMatchObject({
+      minPriority: 8,
+      sort: 'Priority',
+      order: 'Desc',
+    })
   })
 })

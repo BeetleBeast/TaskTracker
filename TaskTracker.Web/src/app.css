@@ -10,6 +10,8 @@
   /* Focus and selection only: a violet that fallback group colours stay clear of (lib/colors.ts). */
   --accent: oklch(0.5 0.24 295);
   --overdue: oklch(0.55 0.19 35);
+  /* High priority on cards: amber, kept apart from the overdue red. */
+  --priority-high: oklch(0.55 0.15 60);
   --error: #c62828;
   /* Only for cards too small for a status glyph (chips and dots); none uses the overdue hue. */
   --status-Backlog: oklch(0.66 0.01 260);
@@ -31,6 +33,7 @@
     --surface: #212327;
     --accent: oklch(0.8 0.13 295);
     --overdue: oklch(0.72 0.17 38);
+    --priority-high: oklch(0.8 0.14 70);
     --error: #ff8a80;
     --status-Backlog: oklch(0.58 0.01 260);
     --status-ToDo: oklch(0.85 0.02 260);
@@ -51,6 +54,7 @@
   --surface: #212327;
   --accent: oklch(0.8 0.13 295);
   --overdue: oklch(0.72 0.17 38);
+  --priority-high: oklch(0.8 0.14 70);
   --error: #ff8a80;
   --status-Backlog: oklch(0.58 0.01 260);
   --status-ToDo: oklch(0.85 0.02 260);

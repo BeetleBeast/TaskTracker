@@ -4,11 +4,14 @@
   import CalendarIcon from '../components/CalendarIcon.svelte'
   import { dueLabel, duePresets, isFilterActive, statusLabel, toTaskQuery, SEARCH_DEBOUNCE_MS } from '../lib/filter'
   import { groupOptions, milestoneOptions } from '../lib/groups'
+  import { PRIORITY_PRESETS, priorityFilterLabel } from '../lib/priority'
   import { ALL_STATUSES, STATUS_LABELS } from '../lib/status'
   import GroupChecks from '../popovers/GroupChecks.svelte'
   import Dropdown from '../popovers/task/Dropdown.svelte'
   import { data } from '../state/data.svelte'
+  import { boardSort, setBoardSort } from '../state/board-sort.svelte'
   import { clearPart, filter, resetFilter } from '../state/filter.svelte'
+  import { view } from '../state/view.svelte'
 
   // The filter, always in view: one chip per part, applied at once.
 
@@ -98,11 +101,32 @@
     {#if due}{@render clear('due', 'due date')}{/if}
   </span>
 
+  <span class="part">
+    <Dropdown class="chip" filled={filter.minPriority !== null} title="Filter by priority">
+      {#snippet label()}<span aria-hidden="true">⚑</span> {priorityFilterLabel(filter.minPriority) || 'Priority'}{/snippet}
+      {#snippet children(close)}
+        {#each PRIORITY_PRESETS as preset (preset.min)}
+          <button type="button" class="option" role="menuitemradio" aria-checked={filter.minPriority === preset.min} onclick={() => ((filter.minPriority = preset.min), close())}>{preset.label}</button>
+        {/each}
+      {/snippet}
+    </Dropdown>
+    {#if filter.minPriority !== null}{@render clear('minPriority', 'priority')}{/if}
+  </span>
+
   {#if active}
     <button type="button" class="link clear-all" onclick={resetFilter}>Clear all</button>
     {#if matching !== null}
       <span class="count" role="status">{matching} {matching === 1 ? 'task matches' : 'tasks match'}</span>
     {/if}
+  {/if}
+
+  {#if view.current === 'board'}
+    <div class="sort" role="group" aria-label="Sort the Board">
+      <span class="sort-label" aria-hidden="true">Sort:</span>
+      {#each [['due', 'Due date'], ['priority', 'Priority']] as const as [by, label] (by)}
+        <button type="button" aria-pressed={boardSort.by === by} onclick={() => setBoardSort(by)}>{label}</button>
+      {/each}
+    </div>
   {/if}
 
 </div>
@@ -173,6 +197,50 @@
     margin-left: auto;
     color: var(--muted);
     font-size: 0.8125rem;
+  }
+
+  /* At the row's right end, as a small segmented switch. */
+  .sort {
+    display: inline-flex;
+    align-items: center;
+    margin-left: auto;
+    font-size: 0.8125rem;
+  }
+
+  .count + .sort {
+    margin-left: 0.5rem;
+  }
+
+  .sort-label {
+    margin-right: 0.375rem;
+    color: var(--muted);
+  }
+
+  .sort button {
+    height: 1.625rem;
+    padding: 0 0.625rem;
+    font-size: 0.8125rem;
+    color: var(--muted);
+    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: 0;
+  }
+
+  .sort button:first-of-type {
+    border-radius: 999px 0 0 999px;
+  }
+
+  .sort button:last-of-type {
+    margin-left: -1px;
+    border-radius: 0 999px 999px 0;
+  }
+
+  .sort button[aria-pressed='true'] {
+    color: var(--fg);
+    background: var(--bg);
+    border-color: var(--accent);
+    /* Over its neighbour's border. */
+    position: relative;
   }
 
   .column {

@@ -13,6 +13,8 @@ export type Filter = {
   dueTo: string | null
   /** Only open tasks whose due time has passed. */
   overdue: boolean
+  /** Only tasks with this priority or higher; tasks without one are left out. */
+  minPriority: number | null
 }
 
 /** How long views wait for a pause in typing before they reload for a new search. */
@@ -43,6 +45,7 @@ export const emptyFilter: Filter = {
   dueFrom: null,
   dueTo: null,
   overdue: false,
+  minPriority: null,
 }
 
 /** Turns the filter into API query parameters, leaving out anything that is not set. */
@@ -56,6 +59,7 @@ export function toTaskQuery(f: Filter): TaskQuery {
   if (f.dueFrom) query.dueFrom = f.dueFrom
   if (f.dueTo) query.dueTo = f.dueTo
   if (f.overdue) query.overdue = true
+  if (f.minPriority !== null) query.minPriority = f.minPriority
   return query
 }
 
