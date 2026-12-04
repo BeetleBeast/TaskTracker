@@ -3,7 +3,7 @@
   import { OPEN_STATUSES } from '../api/types'
   import CalendarIcon from '../components/CalendarIcon.svelte'
   import { dueLabel, duePresets, isFilterActive, statusLabel, toTaskQuery, SEARCH_DEBOUNCE_MS } from '../lib/filter'
-  import { groupOptions, milestoneOptions } from '../lib/groups'
+  import { chosenGroupNames, chosenMilestoneName, milestoneOptions } from '../lib/groups'
   import { PRIORITY_PRESETS, priorityFilterLabel } from '../lib/priority'
   import { ALL_STATUSES, STATUS_LABELS } from '../lib/status'
   import GroupChecks from '../popovers/GroupChecks.svelte'
@@ -16,13 +16,11 @@
   // The filter, always in view: one chip per part, applied at once.
 
   const active = $derived(isFilterActive(filter))
-  const groupNames = $derived(
-    groupOptions(data.groups)
-      .filter((g) => filter.groupIds.includes(g.id))
-      .map((g) => g.label),
-  )
+  const groupNames = $derived(chosenGroupNames(filter.groupIds, data.groups, data.archivedGroups))
   const milestones = $derived(milestoneOptions(data.milestones, data.groups))
-  const milestoneName = $derived(milestones.find((m) => m.id === filter.milestoneId)?.label ?? '')
+  const milestoneName = $derived(
+    chosenMilestoneName(filter.milestoneId, data.milestones, [...data.groups, ...data.archivedGroups]),
+  )
   const due = $derived(dueLabel(filter))
   const presets = duePresets(new Date())
 

@@ -12,7 +12,8 @@ export default defineConfig({
     // of a few seconds) waited 2 s. Chrome falls back to IPv4 at once. http://localhost:5173 still works.
     host: '127.0.0.1',
     port: 5173,
-    proxy: { '/api': 'http://localhost:5167' },
+    // /health is asked what is wrong when a request fails (lib/health.ts).
+    proxy: { '/api': 'http://localhost:5167', '/health': 'http://localhost:5167' },
   },
   build: {
     outDir: '../TaskTracker.Api/wwwroot',

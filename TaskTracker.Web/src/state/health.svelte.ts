@@ -1,0 +1,31 @@
+import { diagnose, type Problem } from '../lib/health'
+
+// Whether the server or its database is out of reach, for the message the app shows. The api client
+// reports how each request went.
+
+export const health = $state({ problem: null as Problem | null, checking: false })
+
+/** Goes up with every success, so that a check from before it is not believed. */
+let successes = 0
+let running: Promise<void> | null = null
+
+/** Finds out what is wrong, once for all the requests that fail together. */
+export function requestFailed(check: () => Promise<Problem | null> = diagnose): Promise<void> {
+  if (running) return running
+  const since = successes
+  health.checking = true
+  running = check().then((problem) => {
+    if (since !== successes) return
+    running = null
+    health.checking = false
+    health.problem = problem
+  })
+  return running
+}
+
+export function requestWorked(): void {
+  successes++
+  running = null
+  health.checking = false
+  health.problem = null
+}

@@ -34,6 +34,32 @@ export function milestoneOptions(
   })
 }
 
+/**
+ * The names the Group filter shows. A bookmark can hold a group that has since been archived or
+ * deleted, which the filter still narrows by, so those are named too. Nothing before any group loads.
+ */
+export function chosenGroupNames(ids: readonly number[], groups: readonly NamedGroup[], archived: readonly NamedGroup[]): string[] {
+  if (groups.length === 0 && archived.length === 0) return []
+  const options = groupOptions([...groups, ...archived]).filter((o) => ids.includes(o.id))
+  const isArchived = (id: number) => archived.some((g) => g.id === id)
+  const gone = ids.some((id) => !options.some((o) => o.id === id))
+  return [
+    ...options.filter((o) => !isArchived(o.id)).map((o) => o.label),
+    ...options.filter((o) => isArchived(o.id)).map((o) => `${o.label} (archived)`),
+    ...(gone ? ['Unknown group'] : []),
+  ]
+}
+
+/** The name the Milestone filter shows; '' without a choice or before any milestone loads. */
+export function chosenMilestoneName(
+  id: number | null,
+  milestones: Parameters<typeof milestoneOptions>[0],
+  groups: readonly NamedGroup[],
+): string {
+  if (id === null || milestones.length === 0) return ''
+  return milestoneOptions(milestones, groups).find((o) => o.id === id)?.label ?? 'Unknown milestone'
+}
+
 /** The groups the task is directly in, for its card's mark. Ids that are not loaded are left out. */
 export function groupsOf<G extends Pick<Group, 'id'>>(task: Pick<Task, 'groupIds'>, groups: readonly G[]): G[] {
   return groups.filter((g) => task.groupIds.includes(g.id))

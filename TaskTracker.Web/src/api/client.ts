@@ -1,4 +1,5 @@
 import createClient, { type Middleware } from 'openapi-fetch'
+import { requestFailed, requestWorked } from '../state/health.svelte'
 import type { paths } from './schema'
 
 export class UnauthorizedError extends Error {
@@ -34,10 +35,24 @@ const throwOnAuthAndConflict: Middleware = {
   },
 }
 
-export function createApi(fetch?: typeof globalThis.fetch, baseUrl?: string) {
+/** Told how requests went: `failed` for no answer or a server error, `worked` for a success. */
+export type Watch = { failed: () => void; worked: () => void }
+
+const reportTo = (watch: Watch): Middleware => ({
+  onResponse({ response }) {
+    if (response.status >= 500) watch.failed()
+    else if (response.ok) watch.worked()
+  },
+  onError() {
+    watch.failed()
+  },
+})
+
+export function createApi(fetch?: typeof globalThis.fetch, baseUrl?: string, watch?: Watch) {
   const client = createClient<paths>({ credentials: 'same-origin', ...(fetch && { fetch }), ...(baseUrl && { baseUrl }) })
   client.use(throwOnAuthAndConflict)
+  if (watch) client.use(reportTo(watch))
   return client
 }
 
-export const api = createApi()
+export const api = createApi(undefined, undefined, { failed: () => void requestFailed(), worked: requestWorked })

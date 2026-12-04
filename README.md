@@ -8,25 +8,77 @@ Built with ASP.NET Core (.NET 9), EF Core and SQL Server (SQL Express).
 
 ## Running it
 
-You need the .NET 9 SDK and a local SQL Server (the default instance, `.`).
+On a machine that is already set up:
 
 ```powershell
-sqlcmd -S . -E -i TaskTracker.Api\Data\schema.sql    # once: creates the TaskTracker database and its tables
 dotnet run --project TaskTracker.Api
 ```
 
-[`TaskTracker.Api/Data/schema.sql`](TaskTracker.Api/Data/schema.sql) is the whole database setup in one plain SQL file. You can also open it in SSMS or Azure Data Studio and run it there.
+### Setting up another machine
 
-Already have a database from V0.0.4? `schema.sql` doesn't upgrade one. Back it up, then run [`TaskTracker.Api/Data/upgrade-to-v0.1.0.sql`](TaskTracker.Api/Data/upgrade-to-v0.1.0.sql) once (`sqlcmd -S . -E -i TaskTracker.Api\Data\upgrade-to-v0.1.0.sql`). It adds what V0.1.0 needs and leaves your data as it is, and running it twice is harmless.
+You need git, the .NET 9 SDK, SQL Server (Express is enough) with `sqlcmd`, and for the web app Node.js 22 (22.12 or newer) or 24. Run the commands from the repository folder.
 
-A database from V0.2.0 needs [`TaskTracker.Api/Data/upgrade-to-v0.3.0.sql`](TaskTracker.Api/Data/upgrade-to-v0.3.0.sql) too (`sqlcmd -S . -E -b -i TaskTracker.Api\Data\upgrade-to-v0.3.0.sql`): a task's location and the calendar feed. Back it up first; running it twice is harmless.
+**1. Find your SQL Server's name.** Look in Windows Services: "SQL Server (SQLEXPRESS)" means the server is `.\SQLEXPRESS`, "SQL Server (MSSQLSERVER)" means it is `.`. The commands below use `.\SQLEXPRESS`.
+
+**2. Set up the database.** A new one:
+
+```powershell
+sqlcmd -S .\SQLEXPRESS -E -b -i TaskTracker.Api\Data\schema.sql
+```
+
+One that already exists, from an older version or copied from another machine: `schema.sql` doesn't upgrade it. Back it up, then run all the upgrade scripts in this order:
+
+```powershell
+sqlcmd -S .\SQLEXPRESS -E -b -i TaskTracker.Api\Data\upgrade-to-v0.1.0.sql
+sqlcmd -S .\SQLEXPRESS -E -b -i TaskTracker.Api\Data\upgrade-to-v0.2.0.sql
+sqlcmd -S .\SQLEXPRESS -E -b -i TaskTracker.Api\Data\upgrade-to-v0.3.0.sql
+```
+
+Each only adds what is missing and leaves your data as it is, so running one the database already has is harmless. They work on any database from V0.0.4 on. If a newer `sqlcmd` refuses the server's certificate, add `-C`.
+
+**3. Tell the API where the database is.** `TaskTracker.Api/appsettings.json` says `Server=.` (Windows authentication, database `TaskTracker`). If your server has another name, don't edit that file; keep your own connection string in .NET user secrets, which live outside the repository:
+
+```powershell
+dotnet user-secrets set "ConnectionStrings:TaskTracker" "Server=.\SQLEXPRESS;Database=TaskTracker;Trusted_Connection=True;TrustServerCertificate=True;MultipleActiveResultSets=True" --project TaskTracker.Api
+```
+
+- User secrets are read only in the Development environment, which is what `dotnet run` uses. A published app needs the environment variable `ConnectionStrings__TaskTracker` or its own settings file.
+- That environment variable, when set, wins over user secrets. Setting it as a Windows user variable is not enough by itself: terminals (and editors) that were already open don't see it until they are restarted.
+
+**4. Start the API** and open `http://localhost:5167/health`. It should say `Healthy`.
+
+```powershell
+dotnet run --project TaskTracker.Api
+```
+
+**5. Start the web app**, in a second terminal:
+
+```powershell
+cd TaskTracker.Web
+npm install
+npm run dev      # then open http://localhost:5173
+```
+
+Or run `npm run build` once and restart the API, which then serves the app itself at `http://localhost:5167`.
+
+**6. Only for running the tests:** they don't read the connection string. With a server other than `.`, set `$env:TASKTRACKER_SQL_SERVER = '.\SQLEXPRESS'` before `dotnet test`.
+
+**If something is wrong:**
+
+| What you see | What to check |
+|---|---|
+| "TaskTracker can't reach its database" (or `/health` says `Unhealthy`) | SQL Server is running, the server name in the connection string, and that the database exists (step 2). Restart the API after changing the connection string. After starting SQL Server, the API can take up to a minute to notice. |
+| "Can't reach the TaskTracker server" | The API is running (step 4). |
+| Tasks fail to load although `/health` says `Healthy` | The database is probably a version behind: the API's window says `Invalid column name`. Run the upgrade scripts (step 2). `/health` only checks that the database can be reached. |
+
+### Where things are
+
+[`TaskTracker.Api/Data/schema.sql`](TaskTracker.Api/Data/schema.sql) is the whole database setup in one plain SQL file. You can also open it (and the upgrade scripts next to it) in SSMS or Azure Data Studio and run them there.
 
 - API: `http://localhost:5167/api/tasks`, `http://localhost:5167/api/groups` and `http://localhost:5167/api/milestones`
 - Health: `http://localhost:5167/health` and `http://localhost:5167/health/live` (see "Errors and health")
 - Swagger UI (Development only): `http://localhost:5167/swagger`
 - Ready-made requests: [`TaskTracker.Api/TaskTracker.Api.http`](TaskTracker.Api/TaskTracker.Api.http)
-
-The connection string is `ConnectionStrings:TaskTracker` in `appsettings.json` (Windows authentication, database `TaskTracker`). Change it there, or override it with the environment variable `ConnectionStrings__TaskTracker`.
 
 After changing the model, update `TaskTracker.Api/Data/schema.sql` to match. The tests build their databases from that file, so one that has drifted from the model fails them.
 
@@ -44,11 +96,11 @@ The concurrency tests (`ConcurrencyApiTests`) make requests race for real: an EF
 
 `TaskTracker.Web` is a Svelte app that the API serves from `TaskTracker.Api/wwwroot/` (generated, not committed). For now it is a first screen that proves the chain: sign in, keep the session cookie, and make a real API call ("TaskTracker: N tasks").
 
-Developing: start the API (`dotnet run --project TaskTracker.Api`), then in `TaskTracker.Web` run `npm install` once and `npm run dev`. The dev server proxies `/api` to the API on `http://localhost:5167`.
+Developing: start the API (`dotnet run --project TaskTracker.Api`), then in `TaskTracker.Web` run `npm install` once and `npm run dev`. The dev server proxies `/api` and `/health` to the API on `http://localhost:5167`.
 
 Building: `npm run build` in `TaskTracker.Web` writes the app into `TaskTracker.Api/wwwroot/`, and the API serves it at `/` the next time it starts. Run `npm test` and `npm run check` for the tests and type checks.
 
-An existing database needs the account tables and the `OwnerId` columns first: back it up, then run [`TaskTracker.Api/Data/upgrade-to-v0.2.0.sql`](TaskTracker.Api/Data/upgrade-to-v0.2.0.sql) once (`sqlcmd -S . -E -i TaskTracker.Api\Data\upgrade-to-v0.2.0.sql`). Running it twice is harmless. A new database from `schema.sql` already has them.
+An existing database needs the account tables and the `OwnerId` columns first, which [`upgrade-to-v0.2.0.sql`](TaskTracker.Api/Data/upgrade-to-v0.2.0.sql) adds (see "Setting up another machine"). A new database from `schema.sql` already has them.
 
 Accounts are off until you set `Auth:Accounts:Enabled=true`, and the API stays open as before. Create an account with the command below. It reads the password (at least 12 characters) from standard input, never from an argument:
 

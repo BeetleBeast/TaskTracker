@@ -19,6 +19,10 @@ describe('parseView', () => {
     expect(parseView('#/groups/extra')).toBe('groups')
   })
 
+  it('ignores the filter after the view name', () => {
+    expect(parseView('#/board?status=ToDo')).toBe('board')
+  })
+
   it('is case-sensitive', () => {
     expect(parseView('#/BOARD')).toBe('dashboard')
   })

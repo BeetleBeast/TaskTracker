@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { ChangedElsewhereError, UnauthorizedError, createApi, ifMatch } from './client'
 
 const reply = (status: number, body: unknown = {}) =>
@@ -36,5 +36,43 @@ describe('ChangedElsewhereError', () => {
   it.each([409, 412])('carries the status %i', async (status) => {
     const api = createApi(reply(status, { detail: 'Why.' }), 'http://localhost')
     await expect(api.GET('/api/Tasks', {})).rejects.toMatchObject({ status, detail: 'Why.' })
+  })
+})
+
+describe('watching for trouble', () => {
+  const watched = (fetch: typeof globalThis.fetch) => {
+    const watch = { failed: vi.fn(), worked: vi.fn() }
+    return { watch, api: createApi(fetch, 'http://localhost', watch) }
+  }
+
+  it.each([500, 502, 503])('reports a %i as a failure', async (status) => {
+    const { watch, api } = watched(reply(status))
+    await api.GET('/api/Tasks', {})
+    expect(watch.failed).toHaveBeenCalledOnce()
+    expect(watch.worked).not.toHaveBeenCalled()
+  })
+
+  it('reports a request that got no answer, and still throws', async () => {
+    const offline = (async () => {
+      throw new TypeError('Failed to fetch')
+    }) as typeof fetch
+    const { watch, api } = watched(offline)
+    await expect(api.GET('/api/Tasks', {})).rejects.toThrow('Failed to fetch')
+    expect(watch.failed).toHaveBeenCalledOnce()
+  })
+
+  it('reports a success', async () => {
+    const { watch, api } = watched(reply(200))
+    await api.GET('/api/Tasks', {})
+    expect(watch.worked).toHaveBeenCalledOnce()
+    expect(watch.failed).not.toHaveBeenCalled()
+  })
+
+  // A refused request says nothing about the server or the database.
+  it.each([400, 404])('says nothing about a %i', async (status) => {
+    const { watch, api } = watched(reply(status))
+    await api.GET('/api/Tasks', {})
+    expect(watch.worked).not.toHaveBeenCalled()
+    expect(watch.failed).not.toHaveBeenCalled()
   })
 })

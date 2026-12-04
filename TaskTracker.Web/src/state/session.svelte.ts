@@ -1,4 +1,5 @@
 import { UnauthorizedError } from '../api/client'
+import { reloadForNextUser } from './view.svelte'
 
 // Sign out is offered once we know accounts are on: the API answered 401 in this session,
 // or a returning user's cookie is still good (manage/info answers 200).
@@ -44,7 +45,7 @@ export async function signOut(fetchFn: typeof fetch = fetch): Promise<boolean> {
  * Back from the sign-in screen. Drafts, the open task and the selection are still in memory, to carry
  * on with; they are the last user's, so another one gets a freshly loaded page.
  */
-export function signedIn(email: string, reload = () => location.reload()): void {
+export function signedIn(email: string, reload: () => void = reloadForNextUser): void {
   const before = user
   user = normalised(email)
   if (before && before !== user) reload()

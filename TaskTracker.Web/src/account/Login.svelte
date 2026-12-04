@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { requestFailed, requestWorked } from '../state/health.svelte'
+
   let { onsignedin }: { onsignedin: (email: string) => void } = $props()
 
   let email = $state('')
@@ -18,12 +20,16 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password }),
       })
+      // Plain fetch, so this says how it went itself: 200 and 401 both took a working database.
+      if (response.ok || response.status === 401) requestWorked()
+      else if (response.status >= 500) void requestFailed()
       if (response.ok) onsignedin(email)
       else if (response.status === 401) error = 'Wrong email or password, or the account is locked for a few minutes.'
       else if (response.status === 429) error = 'Too many attempts, try again in a minute.'
       else error = `Sign-in failed (${response.status}).`
     } catch {
       error = 'Could not reach the server.'
+      void requestFailed()
     } finally {
       busy = false
     }

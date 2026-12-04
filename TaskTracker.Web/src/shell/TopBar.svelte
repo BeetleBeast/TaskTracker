@@ -1,9 +1,11 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { viewHash } from '../lib/view'
+  import { addressOf } from '../lib/address'
+  import { filter } from '../state/filter.svelte'
   import { openPopover, popover } from '../state/popover.svelte'
   import { session, signOut } from '../state/session.svelte'
   import { chooseTheme, theme, THEME_LABELS, THEMES } from '../state/theme.svelte'
+  import { reloadForNextUser } from '../state/view.svelte'
   import Dropdown from '../popovers/task/Dropdown.svelte'
   import FilterBar from './FilterBar.svelte'
   import SearchBox from './SearchBox.svelte'
@@ -38,7 +40,7 @@
   async function onsignout() {
     signOutError = ''
     // A reload drops the signed-out user's drafts, filter and loaded data before anyone else signs in.
-    if (await signOut()) location.reload()
+    if (await signOut()) reloadForNextUser()
     else signOutError = 'Could not sign out. Try again.'
   }
 </script>
@@ -48,7 +50,7 @@
 <header class="topbar" bind:this={bar} bind:offsetHeight={height}>
   <div class="row">
     <div class="start">
-      <a class="home" href={viewHash('dashboard')}>TaskTracker</a>
+      <a class="home" href={addressOf('dashboard', filter)}>TaskTracker</a>
       <ViewSwitcher />
     </div>
 

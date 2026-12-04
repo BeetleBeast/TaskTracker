@@ -3,15 +3,17 @@
   import Login from './account/Login.svelte'
   import Toast from './components/Toast.svelte'
   import { isTextEntry } from './lib/group-map/drag'
+  import ConnectionProblem from './shell/ConnectionProblem.svelte'
   import PopoverHost from './shell/PopoverHost.svelte'
   import ShortcutTip from './shell/ShortcutTip.svelte'
   import TopBar from './shell/TopBar.svelte'
   import { bump, data, loadReference } from './state/data.svelte'
   import { openPopover, popover } from './state/popover.svelte'
+  import { health } from './state/health.svelte'
   import { clearOnEscape } from './state/selection.svelte'
   import { checkSignedIn, session, signedIn } from './state/session.svelte'
   import { statusNotice, undoMove } from './state/status-changes.svelte'
-  import { view } from './state/view.svelte'
+  import { view, writeAddress } from './state/view.svelte'
   import Board from './views/board/Board.svelte'
   import Dashboard from './views/dashboard/Dashboard.svelte'
   import GroupMap from './views/group-map/GroupMap.svelte'
@@ -47,6 +49,9 @@
     openPopover(kind, opener)
   }
 
+  // Keeps the filter in the address.
+  $effect(() => writeAddress())
+
   onMount(() => {
     checkSignedIn()
     load()
@@ -56,11 +61,14 @@
 <svelte:window {onkeydown} />
 
 {#if session.needsLogin}
+  <ConnectionProblem retry={false} />
   <Login {onsignedin} />
 {:else}
   <TopBar />
   <main>
-    {#if data.loadError}<p class="error" role="alert">{data.loadError}</p>{/if}
+    <ConnectionProblem />
+    <!-- The message above says more than this one would. -->
+    {#if data.loadError && !health.problem}<p class="error" role="alert">{data.loadError}</p>{/if}
     {#if view.current === 'board'}
       <Board />
     {:else if view.current === 'groups'}
