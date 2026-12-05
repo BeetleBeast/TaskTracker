@@ -3,7 +3,6 @@
   import FirstSteps from '../../components/FirstSteps.svelte'
   import type { Status, Task } from '../../api/types'
   import { BOARD_STATUSES, sortQuery } from '../../lib/board'
-  import { dropTarget } from '../../lib/board-drag'
   import { toTaskQuery } from '../../lib/filter'
   import { selectedCards } from '../../state/board-cards.svelte'
   import { forgetManual } from '../../state/board-manual.svelte'
@@ -11,7 +10,10 @@
   import { filter } from '../../state/filter.svelte'
   import { changes } from '../../state/group-changes.svelte'
   import { askWait, moveTasks } from '../../state/status-changes.svelte'
+  import { draggedTasks, dropTarget } from '../../lib/board-drag'
+  import { selected, toggle } from '../../state/selection.svelte'
   import BoardColumn from './BoardColumn.svelte'
+  import { touchBoard } from './touch-board'
 
   // As text, so that a change which leaves the query the same does not reload the columns.
   // The sort rides along with the filter: a change of either loads the columns again.
@@ -32,6 +34,12 @@
     forgetManual()
   })
 
+  // A finger drags as the mouse does; holding without moving selects, which takes Ctrl with a mouse.
+  const fingers = touchBoard(
+    (id) => draggedTasks(id, selected, selectedCards()).length || 1,
+    (id) => toggle(id),
+  )
+
   function ondragtasks(tasks: Task[] | null) {
     dragging = tasks
     overDone = false
@@ -51,7 +59,7 @@
 
 <FirstSteps />
 
-<div class={['board', { 'with-bar': barShown }]}>
+<div class={['board', { 'with-bar': barShown }]} {@attach fingers}>
   {#each BOARD_STATUSES as status (status)}
     <BoardColumn {status} {filterKey} {dragging} {ondragtasks} {ondroptasks} />
   {/each}
@@ -113,5 +121,27 @@
 
   .board.with-bar {
     height: calc(100dvh - var(--topbar-height, 3.5rem) - 5.5rem);
+  }
+
+  /* On a phone one column fills most of the screen, with the next one's edge showing, and stops there. */
+  @media (max-width: 40rem) {
+    .board {
+      grid-auto-columns: min(82vw, 20rem);
+      gap: 0.5rem;
+      scroll-snap-type: x proximity;
+    }
+
+    .board > :global(section) {
+      scroll-snap-align: center;
+    }
+
+    /* Or it would pull back while a dragged card scrolls the columns. */
+    .board:global([data-dragging]) {
+      scroll-snap-type: none;
+    }
+
+    .board.with-bar {
+      height: calc(100dvh - var(--topbar-height, 3.5rem) - 8rem);
+    }
   }
 </style>

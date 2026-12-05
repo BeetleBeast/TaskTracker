@@ -3,12 +3,13 @@ import { gesture, releaseVelocity, type PanSample } from '../../lib/group-map/ca
 import { edgeVelocity, loadedText, movedPast, rectBetween } from '../../lib/group-map/drag'
 import { contains, type Rect } from '../../lib/group-map/geometry'
 import { cardsInRect, groupsAt } from '../../lib/group-map/hit'
+import { HOLD_MS, HOLD_SLOP } from '../../lib/touch-drag'
 import { hasDrawnGroup, NO_GROUP, withAncestors } from '../../lib/group-map/regions'
 import { pan, screenToWorld, worldToScreen, type Viewport } from '../../lib/group-map/viewport'
 import { data } from '../../state/data.svelte'
 import { addToGroups } from '../../state/group-changes.svelte'
 import { groupParents, map } from '../../state/map.svelte'
-import { clearSelection, selected, selectMany } from '../../state/selection.svelte'
+import { clearSelection, selected, selectMany, toggle } from '../../state/selection.svelte'
 import { pointIn, type Camera } from './camera.svelte'
 
 type Point = { x: number; y: number }
@@ -40,22 +41,31 @@ const DOUBLE_CLICK_SLOP = 16
 type Gesture =
   | { kind: 'card'; pointerId: number; taskId: number; start: Point }
   | { kind: 'carry'; pointerId: number }
+  /** A finger rested on a card, which is picked up. */
+  | { kind: 'held'; pointerId: number; taskId: number; start: Point }
   | { kind: 'marquee'; pointerId: number; start: Point; moved: boolean }
   /** Escape was pressed; the button is still down. */
   | { kind: 'cancelled'; pointerId: number }
 
 const modified = (e: PointerEvent) => e.ctrlKey || e.metaKey || e.shiftKey
 
+const rested = (from: Point, to: Point) => Math.hypot(to.x - from.x, to.y - from.y) <= HOLD_SLOP
+
 /**
  * What the pointers do on the map: pan, glide and pinch, drag cards onto groups, draw a selection
- * rectangle, and select or zoom by clicking. Points are in screen pixels from the surface's top left
- * corner.
+ * rectangle, and select or zoom by clicking. A mouse drags a card at once; a finger pans, and picks a
+ * card up by resting on it, to drag it or, let go again, to select it. Points are in screen pixels from
+ * the surface's top left corner.
  *
  * pointerdown, lostpointercapture, click (capture) and dblclick belong on the surface; pointermove,
  * pointerup, pointercancel and the keys on the window, as a drag leaves the surface.
  */
 export class MapPointer {
   panning = $state(false)
+  /** The card a resting finger has picked up, before it moves. */
+  held = $state<number | null>(null)
+  /** Runs while a finger rests on a card. */
+  #resting: ReturnType<typeof setTimeout> | undefined
   /** The tasks being dragged as they were when picked up, the one grabbed first. */
   #lifted = $state.raw<Task[] | null>(null)
   /**
@@ -128,6 +138,7 @@ export class MapPointer {
       if (event.pointerId !== current.pointerId) return
       this.#end()
     }
+    clearTimeout(this.#resting)
     this.#gesture = null
     this.#swallow = coasting
     this.note = ''
@@ -159,6 +170,12 @@ export class MapPointer {
     this.#panners.set(event.pointerId, { ...point, start: point })
     this.#tap = this.#panners.size === 1 && slot === null && !modified(event) && !coasting
     this.panning = true
+    // A card's own buttons are pressed, not picked up.
+    if (!mouse && slot && first && !coasting && !(event.target as Element).closest('button')) {
+      const taskId = Number(slot.dataset.taskId)
+      const { pointerId } = event
+      this.#resting = setTimeout(() => this.#hold(pointerId, taskId), HOLD_MS)
+    }
   }
 
   onpointermove = (event: PointerEvent) => {
@@ -173,6 +190,7 @@ export class MapPointer {
     const point = pointIn(this.#surface, event)
 
     if (panner) {
+      if (!rested(panner.start, point)) clearTimeout(this.#resting)
       if (movedPast(panner.start, point)) {
         this.#tap = false
         this.#swallow = true
@@ -189,6 +207,11 @@ export class MapPointer {
       camera.viewport = gesture(camera.viewport, camera.size, before, [...this.#panners.values()], camera.rects)
     } else if (current!.kind === 'card') {
       if (movedPast(current!.start, point)) this.#lift(current!.taskId, event, point)
+    } else if (current!.kind === 'held') {
+      if (!rested(current!.start, point)) {
+        this.held = null
+        this.#lift(current!.taskId, event, point)
+      }
     } else if (current!.kind === 'carry') {
       this.at = point
       this.#alt = event.altKey
@@ -215,6 +238,7 @@ export class MapPointer {
     const current = this.#gesture
     if (current?.pointerId !== event.pointerId) return
 
+    if (current.kind === 'held') toggle(current.taskId)
     if (current.kind === 'carry') {
       this.at = pointIn(this.#surface, event)
       this.#alt = event.altKey
@@ -316,9 +340,22 @@ export class MapPointer {
   }
 
   destroy(): void {
+    clearTimeout(this.#resting)
     this.#end()
     this.#panners.clear()
     this.panning = false
+  }
+
+  /** The finger has rested long enough: it no longer pans, it has the card. */
+  #hold(pointerId: number, taskId: number): void {
+    const panner = this.#panners.get(pointerId)
+    if (!panner || this.#panners.size !== 1 || !this.#host.cardsShown()) return
+    this.#unpan(pointerId)
+    this.#capture(pointerId)
+    this.#gesture = { kind: 'held', pointerId, taskId, start: panner.start }
+    this.#swallow = true
+    this.held = taskId
+    navigator.vibrate?.(10)
   }
 
   /** Turns a press on a card into a drag of the selection. */
@@ -378,6 +415,7 @@ export class MapPointer {
   }
 
   #unpan(pointerId: number): void {
+    clearTimeout(this.#resting)
     this.#panners.delete(pointerId)
     this.#tap = false
     this.panning = this.#panners.size > 0
@@ -386,6 +424,7 @@ export class MapPointer {
   /** Ends a press, a drag or a selection rectangle. */
   #end(): void {
     this.#gesture = null
+    this.held = null
     this.#lifted = null
     this.over = []
     this.overKey = null

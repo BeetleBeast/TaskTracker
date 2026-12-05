@@ -22,13 +22,16 @@ export function cardKeyAction(
 
 /**
  * What a click on a task card does: it opens the task, or with Ctrl, Cmd or Shift selects it. Where
- * there is nothing to open, every click selects.
+ * there is nothing to open, every click selects. `touchSelecting`: a finger tapped while cards are
+ * selected, where a tap adds or removes one, as there is no Ctrl to hold.
  */
 export function cardClickAction(
   event: Pick<MouseEvent, 'ctrlKey' | 'metaKey' | 'shiftKey'>,
   can: { open: boolean; select: boolean },
-): 'open' | 'select' | null {
+  touchSelecting = false,
+): 'open' | 'select' | 'toggle' | null {
   const modified = event.ctrlKey || event.metaKey || event.shiftKey
+  if (touchSelecting && can.select) return 'toggle'
   if (can.open && !modified) return 'open'
   return can.select ? 'select' : null
 }

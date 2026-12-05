@@ -14,7 +14,7 @@
 
   onMount(() => {
     const first = frame.querySelector<HTMLElement>(
-      'a[href], button:enabled, input:enabled:not([type="hidden"]), select:enabled, textarea:enabled, summary, [tabindex]:not([tabindex="-1"])',
+      'a[href], button:enabled:not(.popover-close), input:enabled:not([type="hidden"]), select:enabled, textarea:enabled, summary, [tabindex]:not([tabindex="-1"])',
     )
     // With nothing to focus yet, focus the dialog itself so screen readers announce it.
     ;(first ?? frame).focus()
@@ -51,6 +51,7 @@
 <svelte:window {onkeydown} onpointerdowncapture={onpointerdown} onclickcapture={onclick} />
 
 <div class={['popover', size]} role="dialog" aria-labelledby={titleId} tabindex="-1" bind:this={frame}>
+  <button type="button" class="popover-close" aria-label="Close {title}" onclick={onclose}>×</button>
   <h2 id={titleId}>{title}</h2>
   {@render children()}
 </div>

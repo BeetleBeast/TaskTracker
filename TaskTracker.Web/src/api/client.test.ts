@@ -76,3 +76,14 @@ describe('watching for trouble', () => {
     expect(watch.failed).not.toHaveBeenCalled()
   })
 })
+
+describe('an answer from what was kept', () => {
+  it('is told apart: neither a success nor a failure', async () => {
+    const kept = vi.fn(async () => new Response('{}', { headers: { 'Content-Type': 'application/json', 'X-TaskTracker-Cached-At': '2026-12-05T10:00:00.000Z' } }))
+    const watch = { failed: vi.fn(), worked: vi.fn(), cached: vi.fn() }
+    await createApi(kept, 'http://localhost', watch).GET('/api/Groups')
+    expect(watch.cached).toHaveBeenCalledWith('2026-12-05T10:00:00.000Z')
+    expect(watch.worked).not.toHaveBeenCalled()
+    expect(watch.failed).not.toHaveBeenCalled()
+  })
+})

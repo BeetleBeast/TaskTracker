@@ -3,7 +3,12 @@ import { diagnose, type Problem } from '../lib/health'
 // Whether the server or its database is out of reach, for the message the app shows. The api client
 // reports how each request went.
 
-export const health = $state({ problem: null as Problem | null, checking: false })
+export const health = $state({
+  problem: null as Problem | null,
+  checking: false,
+  /** Set while something shown was kept from before: when the oldest of it was read. */
+  cachedAt: null as string | null,
+})
 
 /** Goes up with every success, so that a check from before it is not believed. */
 let successes = 0
@@ -28,4 +33,10 @@ export function requestWorked(): void {
   running = null
   health.checking = false
   health.problem = null
+  health.cachedAt = null
+}
+
+/** The server could not be reached, and what it said before is shown instead. */
+export function requestCached(readAt: string): void {
+  if (health.cachedAt === null || readAt < health.cachedAt) health.cachedAt = readAt
 }

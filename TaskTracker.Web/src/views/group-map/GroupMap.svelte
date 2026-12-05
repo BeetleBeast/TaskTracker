@@ -320,6 +320,9 @@
   })
 
   function oncontextmenu(event: MouseEvent & { currentTarget: HTMLElement }) {
+    // A finger resting on a card picks it up instead; selected, a full card has its own remove buttons.
+    const press = (event as MouseEvent & { pointerType?: string }).pointerType
+    if (press === 'touch' || press === 'pen') return event.preventDefault()
     const slot = (event.target as Element).closest<HTMLElement>('.slot')
     if (!slot || pointer.carried) return
     const task = map.tasks.get(Number(slot.dataset.taskId))
@@ -467,7 +470,7 @@
                     ui.highlightGroupId !== null &&
                     !isInGroup(task.groupIds, ui.highlightGroupId, [...data.groups, ...data.archivedGroups])}
                   <div
-                    class={['slot', { lifted: lifted.has(card.id), found: seek.marked?.id === card.id }]}
+                    class={['slot', { lifted: lifted.has(card.id), held: pointer.held === card.id, found: seek.marked?.id === card.id }]}
                     {@attach glide(card.x, card.y)}
                     {@attach seek.marked?.id === card.id ? seek.takeFocus : undefined}
                     data-task-id={card.id}
@@ -486,6 +489,7 @@
                       oncomplete={() => void moveTasks([task], 'Done')}
                       showContent={showsContent(lod, card.rows)}
                       onremovegroup={(groupId) => remove(card.id, groupId)}
+                      touchSelects
                     />
                     {#if card.echoes.length > 0}
                       <!-- Three marks fit in the height of a card; past that, two and a count. -->
@@ -777,6 +781,12 @@
     outline-offset: calc(4 * var(--px));
   }
 
+  /* Picked up by a finger. */
+  .held {
+    scale: 1.06;
+    filter: drop-shadow(0 calc(4 * var(--px)) calc(8 * var(--px)) rgb(0 0 0 / 0.35));
+  }
+
   /* The originals of a drag stay where they are: nothing leaves a group. */
   .lifted {
     opacity: 0.35;
@@ -851,6 +861,21 @@
   .corner.hidden {
     visibility: hidden;
     opacity: 0;
+  }
+
+  /* On a phone the minimap would take half the width, and a pinch does its job. */
+  @media (max-width: 40rem) {
+    .corner {
+      display: none;
+    }
+
+    .key {
+      max-width: calc(100% - 1.5rem);
+    }
+
+    .messages {
+      max-width: calc(100% - 9rem);
+    }
   }
 
   /* Below the messages and buttons. */

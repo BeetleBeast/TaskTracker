@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Problem } from '../lib/health'
-import { health, requestFailed, requestWorked } from './health.svelte'
+import { health, requestCached, requestFailed, requestWorked } from './health.svelte'
 
 beforeEach(() => requestWorked())
 
@@ -63,6 +63,24 @@ describe('requestWorked', () => {
     expect(health.checking).toBe(true)
     next.answer('server')
     await done
+    expect(health.problem).toBe('server')
+  })
+})
+
+describe('showing what was kept', () => {
+  it('keeps the oldest time shown, until a request reaches the server again', () => {
+    requestCached('2026-12-05T10:00:00.000Z')
+    requestCached('2026-12-04T09:00:00.000Z')
+    requestCached('2026-12-05T11:00:00.000Z')
+    expect(health.cachedAt).toBe('2026-12-04T09:00:00.000Z')
+    requestWorked()
+    expect(health.cachedAt).toBeNull()
+  })
+
+  it('keeps saying so when a request with nothing kept fails', async () => {
+    requestCached('2026-12-05T10:00:00.000Z')
+    await requestFailed(async () => 'server')
+    expect(health.cachedAt).toBe('2026-12-05T10:00:00.000Z')
     expect(health.problem).toBe('server')
   })
 })

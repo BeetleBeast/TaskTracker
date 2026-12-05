@@ -7,6 +7,7 @@
   import { STATUS_LABELS } from '../lib/status'
   import { progressLabel } from '../lib/subtasks'
   import { data } from '../state/data.svelte'
+  import { selected as selection, toggle } from '../state/selection.svelte'
   import { ui } from '../state/ui.svelte'
   import GroupMark from './GroupMark.svelte'
   import PriorityFlag from './PriorityFlag.svelte'
@@ -22,6 +23,7 @@
     onremovegroup,
     oncomplete,
     showContent = true,
+    touchSelects = false,
   }: {
     task: Task
     /** The task's groups, resolved from `task.groupIds` by the caller. */
@@ -38,6 +40,8 @@
     oncomplete?: () => void
     /** Whether a task's description, tags, links and wait are shown, where the size has room. */
     showContent?: boolean
+    /** Where holding a card selects it, so that while cards are selected a tap adds or removes one. */
+    touchSelects?: boolean
   } = $props()
 
   const interactive = $derived(onselect !== undefined || onopen !== undefined)
@@ -47,10 +51,16 @@
   )
   const extra = $derived(showContent && size !== 'chip' ? cardContent(task) : null)
 
+  /** Whether the last press was a finger or a pen: not every browser says so on the click itself. */
+  let touched = false
+
   function onclick(event: MouseEvent & { currentTarget: HTMLElement }) {
-    const action = cardClickAction(event, { open: onopen !== undefined, select: onselect !== undefined })
+    const can = { open: onopen !== undefined, select: onselect !== undefined }
+    // A key press has no pointer (detail 0).
+    const action = cardClickAction(event, can, touchSelects && touched && event.detail > 0 && selection.size > 0)
     if (action === 'open') onopen!(event.currentTarget)
     else if (action === 'select') onselect!(event)
+    else if (action === 'toggle') toggle(task.id)
   }
 
   // Not a button element: it could not hold what the card may need to.
@@ -137,6 +147,7 @@
     aria-pressed={onselect ? selected : undefined}
     title={chipTitle}
     onclick={interactive ? onclick : undefined}
+    onpointerdown={(event) => (touched = event.pointerType !== 'mouse')}
     onkeydown={interactive ? onkeydown : undefined}
   >
     {@render content()}
@@ -206,8 +217,10 @@
 
   .card[role='button'] {
     cursor: pointer;
-    /* A double click would otherwise select the text. */
+    /* A double click would otherwise select the text, and a long press offer to. */
     user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
   }
 
   .selected {
@@ -281,6 +294,13 @@
   .frame:not(:hover, :focus-within, :has(> .selected)) .complete {
     opacity: 0;
     pointer-events: none;
+  }
+
+  /* A finger has no hover to bring it up, and a tap in that corner would complete by mistake. */
+  @media (hover: none) {
+    .complete {
+      display: none;
+    }
   }
 
   .end {

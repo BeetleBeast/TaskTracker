@@ -61,3 +61,26 @@ export function tileFilter(key: TileKey, today: Date): Partial<Filter> {
   if (key === 'dueThisWeek') return { overdue: false, dueFrom: from, dueTo: to, statuses: [...OPEN_STATUSES] }
   return { statuses: [key === 'waiting' ? 'Waiting' : 'InProgress'] }
 }
+
+/**
+ * Reads the Dashboard for today, and when the server cannot be reached, for the last day it was read:
+ * several of its queries name the day, so offline only that day's are there.
+ */
+export async function withLastDay<T>(
+  today: Date,
+  lastDay: string | null,
+  load: (day: Date) => Promise<T>,
+): Promise<{ value: T; day: string }> {
+  try {
+    return { value: await load(today), day: localDate(today) }
+  } catch (e) {
+    // fetch gives a TypeError when there is no answer at all.
+    const [year, month, date] = (lastDay ?? '').split('-').map(Number)
+    if (!(e instanceof TypeError) || !date || lastDay === localDate(today)) throw e
+    try {
+      return { value: await load(new Date(year, month - 1, date)), day: lastDay! }
+    } catch {
+      throw e
+    }
+  }
+}

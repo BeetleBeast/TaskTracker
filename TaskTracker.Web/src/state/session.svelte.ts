@@ -1,4 +1,5 @@
 import { UnauthorizedError } from '../api/client'
+import { DATA_CACHE } from '../sw/offline'
 import { reloadForNextUser } from './view.svelte'
 
 // Sign out is offered once we know accounts are on: the API answered 401 in this session,
@@ -9,9 +10,22 @@ export const session = $state({ accountsOn: false, needsLogin: false })
 let user = ''
 const normalised = (email: string) => email.trim().toLowerCase()
 
+/**
+ * What was kept to be read offline belongs to whoever was signed in. The service worker drops it too, but a
+ * page it does not control (after a hard reload) has to do it itself.
+ */
+async function forgetOfflineData(): Promise<void> {
+  try {
+    await globalThis.caches?.delete(DATA_CACHE)
+  } catch (e) {
+    console.warn('Could not clear what was kept for offline use.', e)
+  }
+}
+
 /** Routes a 401 to the sign-in screen. Returns true when it handled the error. */
 export function handleApiError(e: unknown): boolean {
   if (!(e instanceof UnauthorizedError)) return false
+  void forgetOfflineData()
   session.accountsOn = true
   session.needsLogin = true
   return true
@@ -37,6 +51,7 @@ export async function signOut(fetchFn: typeof fetch = fetch): Promise<boolean> {
   } catch {
     return false
   }
+  await forgetOfflineData()
   session.needsLogin = true
   return true
 }

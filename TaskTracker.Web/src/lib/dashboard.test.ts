@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { OPEN_STATUSES } from '../api/types'
-import { dashboardQueries, localDate, milestonePercent, openMilestones, tileFilter, tileQuery, weekRange } from './dashboard'
+import { dashboardQueries, localDate, milestonePercent, openMilestones, tileFilter, tileQuery, weekRange, withLastDay } from './dashboard'
 
 describe('localDate', () => {
   // In UTC, an implementation built on toISOString would pass the tests below.
@@ -96,5 +96,40 @@ describe('opening a tile', () => {
     expect(tileFilter('overdue', today)).toEqual({ overdue: true, dueFrom: null, dueTo: null })
     expect(tileFilter('dueThisWeek', today)).toEqual({ overdue: false, dueFrom: '2026-12-03', dueTo: '2026-12-09', statuses: [...OPEN_STATUSES] })
     expect(tileFilter('inProgress', today)).toEqual({ statuses: ['InProgress'] })
+  })
+})
+
+describe('withLastDay', () => {
+  const today = new Date(2026, 11, 6, 8)
+
+  it('reads for today', async () => {
+    const load = vi.fn(async (day: Date) => localDate(day))
+    expect(await withLastDay(today, '2026-12-05', load)).toEqual({ value: '2026-12-06', day: '2026-12-06' })
+    expect(load).toHaveBeenCalledOnce()
+  })
+
+  // Offline, only what was read before is there, and its queries name that day.
+  it('reads for the last day that worked when today cannot be read', async () => {
+    const load = vi.fn(async (day: Date) => {
+      if (localDate(day) !== '2026-12-05') throw new TypeError('Failed to fetch')
+      return 'kept'
+    })
+    expect(await withLastDay(today, '2026-12-05', load)).toEqual({ value: 'kept', day: '2026-12-05' })
+  })
+
+  it('gives today’s failure when there is no other day, or that fails too', async () => {
+    const fail = vi.fn(async (day: Date): Promise<string> => {
+      throw new TypeError(localDate(day))
+    })
+    await expect(withLastDay(today, null, fail)).rejects.toThrow('2026-12-06')
+    await expect(withLastDay(today, '2026-12-05', fail)).rejects.toThrow('2026-12-06')
+  })
+
+  it('does not hide a failure that is not the connection', async () => {
+    const load = vi.fn(async (): Promise<string> => {
+      throw new Error('Not signed in')
+    })
+    await expect(withLastDay(today, '2026-12-05', load)).rejects.toThrow('Not signed in')
+    expect(load).toHaveBeenCalledOnce()
   })
 })

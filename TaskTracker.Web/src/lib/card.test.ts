@@ -57,6 +57,11 @@ describe('cardClickAction', () => {
     expect(cardClickAction(click({ [key]: true }), both)).toBe('select')
   })
 
+  it('adds or removes a tapped card while a finger is selecting', () => {
+    expect(cardClickAction(click(), both, true)).toBe('toggle')
+    expect(cardClickAction(click(), { open: true, select: false }, true)).toBe('open')
+  })
+
   it('selects where there is nothing to open, and does nothing where there is neither', () => {
     expect(cardClickAction(click(), { open: false, select: true })).toBe('select')
     expect(cardClickAction(click(), { open: false, select: false })).toBeNull()

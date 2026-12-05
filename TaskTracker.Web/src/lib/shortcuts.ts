@@ -47,6 +47,17 @@ export const SHORTCUTS: ShortcutGroup[] = [
     ],
   },
   {
+    title: 'Touch',
+    keys: [
+      { combo: [['Tap']], what: 'Open the task; while cards are selected on the Board or Map, select or unselect it' },
+      { combo: [['Hold']], what: 'On the Board or Map: select or unselect a card' },
+      { combo: [['Hold', 'Drag']], what: 'On the Board: move it to another column or onto Done, or reorder it when sorted Manual' },
+      { combo: [['Hold', 'Drag']], what: 'On the Map: drop it on a group or its Legend entry to add it' },
+      { combo: [['Swipe']], what: 'Scroll, or move around the Map' },
+      { combo: [['Pinch']], what: 'Zoom the Map in or out' },
+    ],
+  },
+  {
     title: 'Adding a task',
     keys: [
       { combo: [['Enter']], what: 'Add it and close' },

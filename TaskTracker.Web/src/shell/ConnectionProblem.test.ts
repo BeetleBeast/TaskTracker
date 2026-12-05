@@ -12,6 +12,7 @@ const html = (retry = true) =>
 beforeEach(() => {
   health.problem = null
   health.checking = false
+  health.cachedAt = null
 })
 
 describe('ConnectionProblem', () => {
@@ -50,5 +51,25 @@ describe('ConnectionProblem', () => {
   it('leaves the button out where there is nothing of its own to try', () => {
     health.problem = 'server'
     expect(html(false)).not.toContain('Try again')
+  })
+})
+
+describe('ConnectionProblem while showing what was kept', () => {
+  it('says that it is old, from when, and that changes are not saved', () => {
+    health.cachedAt = new Date(2026, 11, 4, 9, 5).toISOString()
+    health.problem = 'server'
+    const body = html()
+    expect(body).toContain('Can’t reach the TaskTracker server')
+    expect(body).toContain('4 Dec')
+    expect(body).toContain('09:05')
+    expect(body).toContain('changes can’t be saved')
+    expect(body).toContain('>Try again<')
+    expect(body).not.toContain('dotnet run')
+  })
+
+  it('still explains a database that cannot be reached', () => {
+    health.cachedAt = new Date(2026, 11, 4, 9, 5).toISOString()
+    health.problem = 'database'
+    expect(html()).toContain('can’t reach its database')
   })
 })

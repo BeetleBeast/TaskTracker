@@ -66,7 +66,7 @@
           aria-haspopup="dialog"
           aria-expanded={popover.open === 'task'}
           aria-keyshortcuts="N"
-          onclick={(event) => openPopover('task', event.currentTarget)}>+ New task</button
+          onclick={(event) => openPopover('task', event.currentTarget)}>+<span class="words">&nbsp;New task</span></button
         >
         <Dropdown class="new-more" title="Add a group or milestone">
           {#snippet label()}<span aria-hidden="true">▾</span><span class="sr-only">Add a group or milestone</span>{/snippet}
@@ -100,6 +100,19 @@
       >
         <CalendarIcon size={16} />
         <span class="sr-only">Calendar feed</span>
+      </button>
+
+      <button
+        type="button"
+        class="icon-button"
+        title="Alerts and app"
+        data-popover="app"
+        aria-haspopup="dialog"
+        aria-expanded={popover.open === 'app'}
+        onclick={(event) => openPopover('app', event.currentTarget)}
+      >
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 11.25c.9-.9 1-1.9 1-4.25a3.5 3.5 0 0 1 7 0c0 2.35.1 3.35 1 4.25Z" /><path d="M6.75 13.25a1.35 1.35 0 0 0 2.5 0" /></svg>
+        <span class="sr-only">Alerts and app</span>
       </button>
 
       <Dropdown class="icon-button" title="Theme">
@@ -202,6 +215,77 @@
 
   .new {
     display: inline-flex;
+  }
+
+  /* On a phone: the views with New task beside them, then the search with the icons. The name goes, as
+     Dashboard is the same place. */
+  @media (max-width: 40rem) {
+    /* Flex, not a grid: the icons are wider than New task, and as one column they would squeeze the
+       views. */
+    .row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.1875rem 0.375rem;
+    }
+
+    /* The line break between the two rows. */
+    .row::after {
+      content: '';
+      order: 2;
+      width: 100%;
+    }
+
+    .start,
+    .middle {
+      display: contents;
+    }
+
+    .home {
+      display: none;
+    }
+
+    .start :global(.view-switcher) {
+      flex: 1;
+      min-width: 0;
+    }
+
+    /* Less padding, or the last view is cut off on the narrowest phones. */
+    .start :global(.view-switcher button) {
+      flex: 1;
+      padding-inline: 0.375rem;
+    }
+
+    .middle :global(.search) {
+      order: 3;
+      flex: 1;
+      min-width: 0;
+      max-width: none;
+    }
+
+    .new {
+      order: 1;
+    }
+
+    .end {
+      order: 4;
+      gap: 0;
+    }
+
+    /* Still its name to a screen reader. */
+    .words {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    .new-task {
+      min-width: 2.75rem;
+      font-size: 1.125rem;
+      line-height: 1;
+    }
   }
 
   .new-task,

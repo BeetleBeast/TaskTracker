@@ -1,5 +1,6 @@
 <script lang="ts">
   import { emptyReminder, MAX_REMINDERS, type ReminderRow } from '../../lib/reminders'
+  import { alerts } from '../../state/alerts.svelte'
 
   let { rows = $bindable(), disabled = false }: { rows: ReminderRow[]; disabled?: boolean } = $props()
 </script>
@@ -24,7 +25,11 @@
     <button type="button" class="link" onclick={() => (rows = [...rows, emptyReminder()])}>+ Add reminder</button>
   {/if}
   {#if rows.length > 0}
-    <small>Saved with the task; the app does not send alerts yet.</small>
+    <small>
+      {alerts.on && alerts.permission === 'granted'
+        ? 'Alerts show while the app is open.'
+        : 'For alerts, switch them on with the bell in the top bar.'}
+    </small>
   {/if}
 </div>
 

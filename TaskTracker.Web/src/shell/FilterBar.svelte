@@ -246,6 +246,42 @@
     position: relative;
   }
 
+  /* On a phone the chips are one line to swipe along, rather than several lines of the screen. */
+  @media (max-width: 40rem), (max-height: 30rem) {
+    .filters {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      scrollbar-width: none;
+      /* Room for the focus outline, which the scroll box would clip. */
+      margin: -3px;
+      padding: 3px;
+      box-sizing: content-box;
+      width: 100%;
+    }
+
+    .part,
+    .sort,
+    .clear-all,
+    .count {
+      flex: none;
+      white-space: nowrap;
+    }
+
+    .count,
+    .sort,
+    .count + .sort {
+      margin-left: 0;
+    }
+  }
+
+  @media (pointer: coarse) {
+    .filters :global(.chip),
+    .x,
+    .sort button {
+      height: 2rem;
+    }
+  }
+
   .column {
     flex-direction: column;
     max-height: none;

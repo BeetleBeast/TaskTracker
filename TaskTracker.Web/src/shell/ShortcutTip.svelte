@@ -47,7 +47,9 @@
 
   function onfocusin(event: FocusEvent) {
     const el = withTip(event.target)
-    // Only for the keyboard: a click focuses the button too.
+    // Only for the keyboard: a click focuses the button too. On a touch screen a field counts as
+    // keyboard focus whenever it is tapped.
+    if (window.matchMedia('(hover: none)').matches) return
     if (el && el === event.target && el.matches(':focus-visible')) show(el)
   }
 </script>

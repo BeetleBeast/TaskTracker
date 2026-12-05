@@ -310,6 +310,17 @@
     flex: 1;
   }
 
+  /* The narrowest phones: closer, so that the last button stays on the line. */
+  @media (max-width: 22rem) {
+    .actions {
+      gap: 0.25rem;
+    }
+
+    .actions :global(button) {
+      padding-inline: 0.375rem;
+    }
+  }
+
   .unsaved {
     color: var(--muted);
     font-size: 0.875rem;

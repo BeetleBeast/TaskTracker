@@ -213,6 +213,7 @@
         <li
           class={{ above: line?.at === i && !line.below, below: line?.at === i && line.below, sub: row.depth > 0 }}
           style:--depth={Math.min(row.depth, 3)}
+          data-task-id={row.heading ? undefined : task.id}
           draggable={row.heading ? undefined : 'true'}
           ondragstart={(event) => ondragstart(event, task.id)}
           ondragend={() => ondragtasks(null)}
@@ -233,6 +234,7 @@
               onselect={(event) => selectOnClick(task.id, event)}
               onopen={(card) => void openTask(task.id, card, undefined, task)}
               oncomplete={() => void moveTasks([task], 'Done')}
+              touchSelects
             />
           {/if}
         </li>
@@ -323,6 +325,14 @@
   li {
     position: relative;
     margin-left: calc(var(--depth, 0) * 0.9rem);
+  }
+
+  /* Picked up by a finger. */
+  li:global([data-lifted]) {
+    opacity: 0.55;
+    outline: 2px dashed var(--accent);
+    outline-offset: 1px;
+    border-radius: 0.4rem;
   }
 
   li.sub::before {

@@ -60,7 +60,14 @@
   }
 </script>
 
-<svelte:window onpointerdowncapture={onpointerdown} onscrollcapture={() => (open = false)} onresize={() => (open = false)} />
+<!-- Scrolling away from the panel closes it; scrolling a long list inside it does not. -->
+<svelte:window
+  onpointerdowncapture={onpointerdown}
+  onscrollcapture={(event) => {
+    if (!panel?.contains(event.target as Node)) open = false
+  }}
+  onresize={() => (open = false)}
+/>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <span class="dropdown" bind:this={root} {onkeydown}>

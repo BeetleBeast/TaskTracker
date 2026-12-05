@@ -17,6 +17,9 @@
   /** Whether the list is wanted: from typing or focusing until Escape, a choice or leaving. */
   let open = $state(false)
 
+  /** A touch screen has no Ctrl+K to name. */
+  const touch = globalThis.matchMedia?.('(hover: none)').matches === true
+
   const onMap = $derived(view.current === 'groups')
   const text = $derived(filter.search.trim())
   const shown = $derived(open && onMap && text !== '')
@@ -88,7 +91,7 @@
     type="search"
     aria-label="Search tasks"
     aria-keyshortcuts="Control+K"
-    placeholder="Search (Ctrl+K)"
+    placeholder={touch ? 'Search' : 'Search (Ctrl+K)'}
     bind:this={input}
     bind:value={filter.search}
     onfocus={() => (open = true)}

@@ -7,6 +7,7 @@
   import PopoverHost from './shell/PopoverHost.svelte'
   import ShortcutTip from './shell/ShortcutTip.svelte'
   import TopBar from './shell/TopBar.svelte'
+  import { startAlerts } from './state/alerts.svelte'
   import { bump, data, loadReference } from './state/data.svelte'
   import { openPopover, popover } from './state/popover.svelte'
   import { changes, undoChange } from './state/group-changes.svelte'
@@ -57,6 +58,7 @@
   onMount(() => {
     checkSignedIn()
     load()
+    return startAlerts()
   })
 </script>
 

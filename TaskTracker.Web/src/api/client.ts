@@ -1,5 +1,6 @@
 import createClient, { type Middleware } from 'openapi-fetch'
-import { requestFailed, requestWorked } from '../state/health.svelte'
+import { requestCached, requestFailed, requestWorked } from '../state/health.svelte'
+import { CACHED_HEADER } from '../sw/offline'
 import type { paths } from './schema'
 
 export class UnauthorizedError extends Error {
@@ -35,12 +36,17 @@ const throwOnAuthAndConflict: Middleware = {
   },
 }
 
-/** Told how requests went: `failed` for no answer or a server error, `worked` for a success. */
-export type Watch = { failed: () => void; worked: () => void }
+/**
+ * Told how requests went: `failed` for no answer or a server error, `worked` for a success, `cached` for an
+ * answer the service worker gave from what it kept, with when that was read.
+ */
+export type Watch = { failed: () => void; worked: () => void; cached?: (readAt: string) => void }
 
 const reportTo = (watch: Watch): Middleware => ({
   onResponse({ response }) {
-    if (response.status >= 500) watch.failed()
+    const readAt = response.headers.get(CACHED_HEADER)
+    if (readAt) watch.cached?.(readAt)
+    else if (response.status >= 500) watch.failed()
     else if (response.ok) watch.worked()
   },
   onError() {
@@ -55,4 +61,8 @@ export function createApi(fetch?: typeof globalThis.fetch, baseUrl?: string, wat
   return client
 }
 
-export const api = createApi(undefined, undefined, { failed: () => void requestFailed(), worked: requestWorked })
+export const api = createApi(undefined, undefined, {
+  failed: () => void requestFailed(),
+  worked: requestWorked,
+  cached: requestCached,
+})

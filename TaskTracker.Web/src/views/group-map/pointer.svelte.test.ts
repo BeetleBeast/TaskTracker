@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Group, Task } from '../../api/types'
 import { NO_GROUP } from '../../lib/group-map/regions'
+import { HOLD_MS } from '../../lib/touch-drag'
 import { data } from '../../state/data.svelte'
 import { map } from '../../state/map.svelte'
 import { selected, selectMany } from '../../state/selection.svelte'
@@ -200,7 +201,7 @@ describe('pressing a card', () => {
     expect(camera.viewport).toEqual({ cx: 400, cy: 300, scale: 1 })
   })
 
-  it('is never lifted by a finger, which pans', () => {
+  it('pans when a finger on it moves at once', () => {
     pointer.onpointerdown(at(100, 100, { target: card(10), pointerType: 'touch' }))
     // Not captured at once, or a tap would not reach the card.
     expect(captured).toEqual([])
@@ -211,6 +212,74 @@ describe('pressing a card', () => {
     expect(camera.viewport.cx).toBe(340)
     pointer.onpointerup(at(160, 100, { pointerType: 'touch' }))
     expect(clickSwallowed(pointer)).toBe(true)
+  })
+})
+
+describe('a finger resting on a card', () => {
+  beforeEach(() => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }))
+  afterEach(() => vi.useRealTimers())
+
+  const finger = (x: number, y: number, more: More = {}) => at(x, y, { pointerType: 'touch', ...more })
+  const rest = (more: More = {}) => {
+    pointer.onpointerdown(finger(100, 100, { target: card(10), ...more }))
+    vi.advanceTimersByTime(HOLD_MS)
+  }
+
+  it('picks it up', () => {
+    rest()
+    expect(pointer.held).toBe(10)
+    expect(captured).toEqual([1])
+    expect(pointer.panning).toBe(false)
+  })
+
+  it('selects it when let go without moving, and no click follows', () => {
+    rest()
+    pointer.onpointermove(finger(103, 100))
+    pointer.onpointerup(finger(103, 100))
+    expect([...selected]).toEqual([10])
+    expect(pointer.held).toBeNull()
+    expect(pointer.carried).toBeNull()
+    expect(clickSwallowed(pointer)).toBe(true)
+  })
+
+  it('takes it out of the selection again', () => {
+    selectMany([10, 11])
+    rest()
+    pointer.onpointerup(finger(100, 100))
+    expect([...selected]).toEqual([11])
+  })
+
+  it('drags it once it moves, without panning, and drops it', () => {
+    rest()
+    pointer.onpointermove(finger(350, 100))
+    expect(carried()).toEqual([10])
+    expect(pointer.held).toBeNull()
+    expect(camera.viewport.cx).toBe(400)
+    pointer.onpointerup(finger(350, 100))
+    expect(drop).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    ['let go at once', () => pointer.onpointerup(finger(100, 100))],
+    ['joined by a second finger', () => pointer.onpointerdown(finger(300, 100, { pointerId: 2 }))],
+    ['moved away', () => pointer.onpointermove(finger(130, 100))],
+    ['taken away', () => pointer.onpointercancel(finger(100, 100))],
+  ])('is not picked up when %s first', (_, then) => {
+    pointer.onpointerdown(finger(100, 100, { target: card(10) }))
+    then()
+    vi.advanceTimersByTime(HOLD_MS)
+    expect(pointer.held).toBeNull()
+    expect(selected.size).toBe(0)
+  })
+
+  it('is not for a mouse, or on empty space', () => {
+    pointer.onpointerdown(at(100, 100, { target: card(10) }))
+    vi.advanceTimersByTime(HOLD_MS)
+    expect(pointer.held).toBeNull()
+    pointer.onpointerup(at(100, 100))
+    pointer.onpointerdown(finger(500, 500))
+    vi.advanceTimersByTime(HOLD_MS)
+    expect(pointer.held).toBeNull()
   })
 })
 

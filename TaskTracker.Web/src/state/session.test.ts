@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { UnauthorizedError } from '../api/client'
 import { checkSignedIn, handleApiError, session, signedIn, signOut } from './session.svelte'
 
@@ -92,5 +92,26 @@ describe('signing in again', () => {
     signedIn('bob@example.com', reload)
     signedIn('bob@example.com', reload)
     expect(reload).toHaveBeenCalledOnce()
+  })
+})
+
+describe('what was kept for offline use', () => {
+  const stubbed = () => {
+    const remove = vi.fn(async () => true)
+    vi.stubGlobal('caches', { delete: remove })
+    return remove
+  }
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('goes on signing out', async () => {
+    const remove = stubbed()
+    await signOut(async () => new Response(''))
+    expect(remove).toHaveBeenCalledWith('tasktracker-data-1')
+  })
+
+  it('goes when a session has ended', () => {
+    const remove = stubbed()
+    handleApiError(new UnauthorizedError())
+    expect(remove).toHaveBeenCalledWith('tasktracker-data-1')
   })
 })

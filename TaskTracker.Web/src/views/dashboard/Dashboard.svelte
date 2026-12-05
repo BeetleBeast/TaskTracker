@@ -6,20 +6,44 @@
   import GroupMark from '../../components/GroupMark.svelte'
   import TaskCard from '../../components/TaskCard.svelte'
   import { dayLabel } from '../../lib/day-picks'
-  import { dashboardQueries, milestonePercent, openMilestones, tileFilter, tileQuery, type TileKey } from '../../lib/dashboard'
+  import {
+    dashboardQueries,
+    milestonePercent,
+    openMilestones,
+    tileFilter,
+    tileQuery,
+    withLastDay,
+    type TileKey,
+  } from '../../lib/dashboard'
   import { combineQueries, isFilterActive, searchDebounce, toTaskQuery } from '../../lib/filter'
   import { groupOptions, groupsOf, milestoneOptions } from '../../lib/groups'
   import { data } from '../../state/data.svelte'
   import { filter } from '../../state/filter.svelte'
   import { openGroup, openMilestone } from '../../state/manage.svelte'
   import { selected, selectOnClick } from '../../state/selection.svelte'
+  import { health } from '../../state/health.svelte'
   import { moveTasks } from '../../state/status-changes.svelte'
   import { openTask } from '../../state/task-popover.svelte'
   import { handleApiError } from '../../state/session.svelte'
   import { goTo } from '../../state/view.svelte'
 
-  async function fetchDashboard(narrow: TaskQuery, milestoneIds: number[]) {
-    const queries = dashboardQueries(new Date())
+  const LAST_DAY = 'tasktracker.dashboard.day'
+
+  /** The day last read from the server itself; offline, its queries are the ones kept. */
+  function lastDay(day?: string): string | null {
+    try {
+      if (day) localStorage.setItem(LAST_DAY, day)
+      return localStorage.getItem(LAST_DAY)
+    } catch {
+      return null
+    }
+  }
+
+  /** The day whose queries the figures shown came from. */
+  let readFor = new Date()
+
+  async function fetchDashboard(narrow: TaskQuery, milestoneIds: number[], today: Date) {
+    const queries = dashboardQueries(today)
     // A query the filter rules out is answered here, without a request.
     const count = async (view: TaskQuery) => {
       const query = combineQueries(view, narrow)
@@ -86,8 +110,12 @@
     debounce.loaded(narrow)
     failed = false
     try {
-      const loaded = await fetchDashboard(narrow, milestoneIds)
-      if (request === latest) result = loaded
+      const loaded = await withLastDay(new Date(), lastDay(), (day) => fetchDashboard(narrow, milestoneIds, day))
+      if (request !== latest) return
+      const [year, month, date] = loaded.day.split('-').map(Number)
+      readFor = new Date(year, month - 1, date)
+      result = loaded.value
+      if (health.cachedAt === null) lastDay(loaded.day)
     } catch (e) {
       if (request !== latest || handleApiError(e)) return
       console.error('Could not load the dashboard.', e)
@@ -117,7 +145,7 @@
     if (!key) return
     const request = ++tileRequest
     tileFailed = false
-    const query = combineQueries(tileQuery(key, new Date()), narrow)
+    const query = combineQueries(tileQuery(key, health.cachedAt === null ? new Date() : readFor), narrow)
     ;(query ? listTasks(query) : Promise.resolve({ items: [], total: 0 }))
       .then((page) => {
         if (request !== tileRequest) return
