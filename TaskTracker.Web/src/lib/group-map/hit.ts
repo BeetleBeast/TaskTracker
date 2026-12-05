@@ -1,4 +1,4 @@
-import { area, overlaps, type Rect } from './geometry'
+import { area, contains, overlaps, union, type Rect } from './geometry'
 import { cardBox, type Placed } from './place-tasks'
 import { NO_GROUP, withAncestors } from './regions'
 
@@ -31,4 +31,19 @@ export function groupsAt(
     .sort(([a, r], [b, s]) => area(r) - area(s) || a - b)
     .map(([id]) => id)
   return topmostOnly ? found.slice(0, 1) : found
+}
+
+/**
+ * The box of the overview at `p`: the innermost group there, the groups of an overlap together, or the
+ * no group area; null outside them all.
+ */
+export function boxAt(
+  p: { x: number; y: number },
+  rects: ReadonlyMap<number, Rect>,
+  parentOf: ReadonlyMap<number, number | null>,
+): Rect | null {
+  const hit = groupsAt(p, rects, parentOf).map((id) => rects.get(id)!)
+  if (hit.length > 0) return union(hit)
+  const none = rects.get(NO_GROUP)
+  return none && contains(none, { ...p, w: 0, h: 0 }) ? none : null
 }

@@ -1,7 +1,31 @@
 import { describe, expect, it } from 'vitest'
-import { FIT_PADDING, flightAt, focusRect, gesture, keyViewport, minimapBounds, minimapPoint, wheelFactor } from './camera'
+import {
+  CARD_ZOOM,
+  FIT_PADDING,
+  coastStep,
+  flightAt,
+  focusRect,
+  gesture,
+  keyViewport,
+  minScaleFor,
+  minimapBounds,
+  minimapPoint,
+  overviewTarget,
+  releaseVelocity,
+  wheelFactor,
+  zoomView,
+} from './camera'
 import { contains } from './geometry'
-import { MAX_SCALE, MIN_SCALE, fitRects, screenToWorld, visibleWorldRect, worldToScreen } from './viewport'
+import {
+  MAX_SCALE,
+  MIN_SCALE,
+  fitRects,
+  screenToWorld,
+  showsAll,
+  visibleWorldRect,
+  worldToScreen,
+  zoomAt,
+} from './viewport'
 
 const size = { w: 800, h: 600 }
 const view = { cx: 100, cy: 50, scale: 0.5 }
@@ -26,6 +50,13 @@ describe('gesture', () => {
   it('stays finite when the two pointers start on one spot', () => {
     const next = gesture(view, size, [{ x: 5, y: 5 }, { x: 5, y: 5 }], [{ x: 0, y: 0 }, { x: 10, y: 10 }])
     expect(next).toEqual(view)
+  })
+
+  it('does not pinch out past the limit', () => {
+    const before = [{ x: 200, y: 300 }, { x: 600, y: 300 }]
+    const after = [{ x: 390, y: 300 }, { x: 410, y: 300 }]
+    const rects = new Map([[1, { x: 0, y: 0, w: 1640, h: 300 }]])
+    expect(gesture(view, size, before, after, rects).scale).toBe(minScaleFor(rects, size))
   })
 
   it('ignores a third pointer and no pointers', () => {
@@ -67,8 +98,10 @@ describe('keyViewport', () => {
 
   it('zooms about the middle with plus and minus', () => {
     for (const key of ['+', '=']) expect(press(key)!.scale).toBeGreaterThan(view.scale)
-    expect(press('-')!).toMatchObject({ cx: view.cx, cy: view.cy })
-    expect(press('-')!.scale).toBeLessThan(view.scale)
+    // With no layout there is no limit to run into.
+    const out = keyViewport(view, size, '-', new Map())!
+    expect(out).toMatchObject({ cx: view.cx, cy: view.cy })
+    expect(out.scale).toBeLessThan(view.scale)
   })
 
   it('fits everything with 0 and leaves other keys alone', () => {
@@ -80,7 +113,13 @@ describe('keyViewport', () => {
 
   it('stays within the zoom limits', () => {
     expect(keyViewport({ ...view, scale: MAX_SCALE }, size, '+', rects)!.scale).toBe(MAX_SCALE)
-    expect(keyViewport({ ...view, scale: MIN_SCALE }, size, '-', rects)!.scale).toBe(MIN_SCALE)
+    expect(keyViewport({ ...view, scale: MIN_SCALE }, size, '-', new Map())!.scale).toBe(MIN_SCALE)
+  })
+
+  it('stops zooming out with minus where all the rectangles fit', () => {
+    const wide = new Map([[1, { x: 0, y: 0, w: 4000, h: 300 }]])
+    const fit = fitRects([...wide.values()], size, FIT_PADDING).scale
+    expect(keyViewport({ ...view, scale: fit * 1.1 }, size, '-', wide)!.scale).toBe(fit)
   })
 })
 
@@ -136,5 +175,115 @@ describe('minimap', () => {
 
   it('stays finite without rectangles', () => {
     expect(minimapBounds([], box)).toEqual({ x: 0, y: 0, w: 180, h: 120 })
+  })
+})
+
+describe('minScaleFor', () => {
+  it('is the scale at which every rectangle fits with the margin', () => {
+    const rects = new Map([
+      [1, { x: 0, y: 0, w: 1000, h: 500 }],
+      [2, { x: 3000, y: 0, w: 1000, h: 500 }],
+    ])
+    expect(minScaleFor(rects, size)).toBe(fitRects([...rects.values()], size, FIT_PADDING).scale)
+  })
+
+  it('never keeps a small map closer than full size', () => {
+    expect(minScaleFor(new Map([[1, { x: 0, y: 0, w: 100, h: 80 }]]), size)).toBe(1)
+  })
+
+  it('is the absolute limit before there is a layout or a window, or for a huge map', () => {
+    const huge = new Map([[1, { x: 0, y: 0, w: 1e7, h: 1e7 }]])
+    expect(minScaleFor(new Map(), size)).toBe(MIN_SCALE)
+    expect(minScaleFor(huge, { w: 0, h: 0 })).toBe(MIN_SCALE)
+    expect(minScaleFor(huge, size)).toBe(MIN_SCALE)
+  })
+})
+
+describe('overviewTarget', () => {
+  it('fits the group when its cards then show their titles', () => {
+    const rect = { x: 1000, y: 500, w: 800, h: 600 }
+    expect(overviewTarget(rect, { x: 1010, y: 510 }, size)).toEqual(focusRect(rect, size))
+  })
+
+  it('goes to the clicked place at that zoom when the group is too large to fit', () => {
+    const rect = { x: 0, y: 0, w: 8000, h: 6000 }
+    expect(overviewTarget(rect, { x: 700, y: 900 }, size)).toEqual({ cx: 700, cy: 900, scale: CARD_ZOOM })
+  })
+})
+
+describe('releaseVelocity', () => {
+  const at = (t: number, x: number, y = 0) => ({ t, x, y })
+
+  it('is how fast the pointer moved over the last tenth of a second, in pixels per millisecond', () => {
+    const samples = [at(0, 0), at(900, 100), at(950, 150, 25), at(1000, 200, 50)]
+    expect(releaseVelocity(samples, 1000)).toEqual({ x: 1, y: 0.5 })
+  })
+
+  it('is nothing when the pointer rested before it was let go', () => {
+    expect(releaseVelocity([at(0, 0), at(20, 100)], 200)).toEqual({ x: 0, y: 0 })
+  })
+
+  it('is nothing for a slow drag, or one with too little to go by', () => {
+    expect(releaseVelocity([at(0, 0), at(50, 3)], 50)).toEqual({ x: 0, y: 0 })
+    expect(releaseVelocity([at(0, 0)], 0)).toEqual({ x: 0, y: 0 })
+    expect(releaseVelocity([at(0, 0), at(1, 40)], 1)).toEqual({ x: 0, y: 0 })
+    expect(releaseVelocity([], 0)).toEqual({ x: 0, y: 0 })
+  })
+
+  it('is capped, so that a jerk does not throw the map away', () => {
+    const v = releaseVelocity([at(0, 0), at(20, 600, 800)], 20)
+    expect(Math.hypot(v.x, v.y)).toBeCloseTo(4)
+    expect(v.y / v.x).toBeCloseTo(4 / 3)
+  })
+})
+
+describe('coastStep', () => {
+  it('moves on and slows down', () => {
+    const first = coastStep({ x: 1, y: 0 }, 16)
+    expect(first.dx).toBeGreaterThan(10)
+    expect(first.dx).toBeLessThan(16)
+    expect(first.dy).toBe(0)
+    expect(first.velocity!.x).toBeLessThan(1)
+    expect(coastStep(first.velocity!, 16).dx).toBeLessThan(first.dx)
+  })
+
+  it('covers the same ground whatever the frame rate', () => {
+    const one = coastStep({ x: 2, y: 0 }, 32)
+    const half = coastStep({ x: 2, y: 0 }, 16)
+    expect(one.dx).toBeCloseTo(half.dx + coastStep(half.velocity!, 16).dx)
+  })
+
+  it('ends when it has nearly stopped', () => {
+    expect(coastStep({ x: 0.021, y: 0 }, 16).velocity).toBeNull()
+  })
+})
+
+describe('zoomView', () => {
+  const rects = new Map([
+    [1, { x: 0, y: 0, w: 2000, h: 1000 }],
+    [2, { x: 3000, y: 1500, w: 1000, h: 500 }],
+  ])
+  const corner = { x: 780, y: 580 }
+  const start = { cx: 3900, cy: 1900, scale: 1 }
+
+  it('ends on all the rectangles, centred, wherever the cursor is', () => {
+    let v = start
+    for (let i = 0; i < 20; i++) v = zoomView(v, size, corner, 0.8, rects)
+    expect(v.scale).toBe(minScaleFor(rects, size))
+    expect(v.cx).toBeCloseTo(2000)
+    expect(v.cy).toBeCloseTo(1000)
+    expect(showsAll(v, size, rects)).toBe(true)
+  })
+
+  it('stays close to the cursor while there is far to go', () => {
+    const anchored = zoomAt(start, size, corner, 0.95)
+    const v = zoomView(start, size, corner, 0.95, rects)
+    expect(Math.abs(v.cx - anchored.cx)).toBeLessThan(Math.abs(2000 - anchored.cx) / 20)
+  })
+
+  it('zooms in about the cursor, and leaves a view past the limit where it is', () => {
+    expect(zoomView(start, size, corner, 1.2, rects)).toEqual(zoomAt(start, size, corner, 1.2))
+    const out = { cx: 5, cy: 5, scale: 0.05 }
+    expect(zoomView(out, size, corner, 0.5, rects)).toEqual(out)
   })
 })

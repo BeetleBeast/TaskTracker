@@ -127,7 +127,7 @@ describe('calling the map from an effect', () => {
     await state.ensureLoaded([1], 'full', client)
     const runs = await effectRuns(() => {
       state.reset()
-      void state.ensureLoaded([1], 'dot', client)
+      void state.ensureLoaded([1], 'overview', client)
     })
     expect(runs).toBe(1)
   })

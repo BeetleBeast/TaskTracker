@@ -81,8 +81,8 @@ describe('nextLoads', () => {
   // Group 5 has no cursor yet.
   const visible = [1, 2, 3, 4, 5, 6, NO_GROUP]
 
-  it('nextLoads skips dot level, loading and complete groups and respects maxConcurrent', () => {
-    expect(nextLoads(visible, cursors, 'dot', 10)).toEqual([])
+  it('nextLoads skips the overview, loading and complete groups and respects maxConcurrent', () => {
+    expect(nextLoads(visible, cursors, 'overview', 10)).toEqual([])
     expect(nextLoads(visible, cursors, 'chip', 10)).toEqual([3, 4, 5, NO_GROUP])
     // Group 1 is already loading, so it takes one of the three places.
     expect(nextLoads(visible, cursors, 'compact', 3)).toEqual([3, 4])

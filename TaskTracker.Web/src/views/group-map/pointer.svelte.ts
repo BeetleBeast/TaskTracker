@@ -1,10 +1,10 @@
 import type { Task } from '../../api/types'
-import { gesture } from '../../lib/group-map/camera'
+import { gesture, releaseVelocity, type PanSample } from '../../lib/group-map/camera'
 import { edgeVelocity, loadedText, movedPast, rectBetween } from '../../lib/group-map/drag'
 import { contains, type Rect } from '../../lib/group-map/geometry'
 import { cardsInRect, groupsAt } from '../../lib/group-map/hit'
 import { hasDrawnGroup, NO_GROUP, withAncestors } from '../../lib/group-map/regions'
-import { pan, screenToWorld, worldToScreen } from '../../lib/group-map/viewport'
+import { pan, screenToWorld, worldToScreen, type Viewport } from '../../lib/group-map/viewport'
 import { data } from '../../state/data.svelte'
 import { addToGroups } from '../../state/group-changes.svelte'
 import { groupParents, map } from '../../state/map.svelte'
@@ -19,12 +19,22 @@ export type PointerHost = {
   /** The element under a point of the window. */
   elementAt: (x: number, y: number) => Element | null
   drop: (tasks: Task[], add: number[]) => void
+  /** Whether the map draws cards just now, rather than the overview. */
+  cardsShown: () => boolean
+  /** Where a click at this screen point of empty space zooms to; null where it zooms nowhere. */
+  zoomTarget: (point: Point) => Viewport | null
 }
 
 const browser: PointerHost = {
   elementAt: (x, y) => document.elementFromPoint(x, y),
   drop: (tasks, add) => void addToGroups(tasks, add),
+  cardsShown: () => true,
+  zoomTarget: () => null,
 }
+
+// A second press this soon and this near after a click that zoomed is the rest of a double click.
+const DOUBLE_CLICK_MS = 500
+const DOUBLE_CLICK_SLOP = 16
 
 /** What one pointer is doing, other than panning. */
 type Gesture =
@@ -37,8 +47,9 @@ type Gesture =
 const modified = (e: PointerEvent) => e.ctrlKey || e.metaKey || e.shiftKey
 
 /**
- * What the pointers do on the map: pan and pinch, drag cards onto groups, draw a selection rectangle,
- * and select by clicking. Points are in screen pixels from the surface's top left corner.
+ * What the pointers do on the map: pan, glide and pinch, drag cards onto groups, draw a selection
+ * rectangle, and select or zoom by clicking. Points are in screen pixels from the surface's top left
+ * corner.
  *
  * pointerdown, lostpointercapture, click (capture) and dblclick belong on the surface; pointermove,
  * pointerup, pointercancel and the keys on the window, as a drag leaves the surface.
@@ -77,6 +88,12 @@ export class MapPointer {
   #surface: HTMLElement | null = null
   /** The pointers that are panning the map, where they last were and where they started. */
   #panners = new Map<number, Point & { start: Point }>()
+  /** Where the one pointer that pans has been of late, for the glide. */
+  #samples: PanSample[] = []
+  /** Set once a second finger joins a pan, which then does not glide. */
+  #pinched = false
+  /** The click that last zoomed to a box of the overview. */
+  #zoomed: (Point & { time: number }) | null = null
   #gesture: Gesture | null = null
   /** Whether the press on empty space may still turn out to be a click. */
   #tap = false
@@ -94,9 +111,17 @@ export class MapPointer {
   }
 
   onpointerdown = (event: SurfaceEvent) => {
-    this.#camera.stopFlight()
     const mouse = event.pointerType === 'mouse'
-    if (mouse && event.button !== 0) return
+    const left = !mouse || event.button === 0
+    // The zoom a click started goes on, and nothing that has come under the pointer is pressed.
+    if (left && this.#panners.size === 0 && this.#again(pointIn(event.currentTarget, event), event.timeStamp)) {
+      this.#swallow = true
+      return
+    }
+    // A press that stops a glide does nothing else: what was under it was still moving.
+    const coasting = this.#camera.coasting
+    this.#camera.stopFlight()
+    if (!left) return
     const current = this.#gesture
     if (current && current.kind !== 'card') {
       // Another finger during a drag is ignored. The same pointer again means its release was missed.
@@ -104,7 +129,7 @@ export class MapPointer {
       this.#end()
     }
     this.#gesture = null
-    this.#swallow = false
+    this.#swallow = coasting
     this.note = ''
     this.#surface = event.currentTarget
     // A card's own buttons: a drag from one would take the card along.
@@ -119,7 +144,7 @@ export class MapPointer {
       this.#gesture = { kind: 'card', pointerId: event.pointerId, taskId, start: point }
       return
     }
-    if (mouse && event.shiftKey) {
+    if (mouse && event.shiftKey && this.#host.cardsShown()) {
       this.#capture(event.pointerId)
       this.#gesture = { kind: 'marquee', pointerId: event.pointerId, start: point, moved: false }
       this.at = point
@@ -127,9 +152,12 @@ export class MapPointer {
       return
     }
     if (!slot) this.#capture(event.pointerId)
+    // The same pointer again means its release was missed.
+    const first = this.#panners.size === 0 || (this.#panners.size === 1 && this.#panners.has(event.pointerId))
+    this.#pinched = !first
+    if (first) this.#samples = [{ ...point, t: event.timeStamp }]
     this.#panners.set(event.pointerId, { ...point, start: point })
-    const onCard = slot !== null || (event.target as Element).closest('.task-dot') !== null
-    this.#tap = this.#panners.size === 1 && !onCard && !modified(event)
+    this.#tap = this.#panners.size === 1 && slot === null && !modified(event) && !coasting
     this.panning = true
   }
 
@@ -150,10 +178,15 @@ export class MapPointer {
         this.#swallow = true
         this.#capture(event.pointerId)
       }
+      if (!this.#pinched) {
+        this.#samples.push({ ...point, t: event.timeStamp })
+        // Only the last moments count.
+        if (this.#samples.length > 30) this.#samples.shift()
+      }
       const camera = this.#camera
       const before = [...this.#panners.values()]
       this.#panners.set(event.pointerId, { ...point, start: panner.start })
-      camera.viewport = gesture(camera.viewport, camera.size, before, [...this.#panners.values()])
+      camera.viewport = gesture(camera.viewport, camera.size, before, [...this.#panners.values()], camera.rects)
     } else if (current!.kind === 'card') {
       if (movedPast(current!.start, point)) this.#lift(current!.taskId, event, point)
     } else if (current!.kind === 'carry') {
@@ -170,9 +203,13 @@ export class MapPointer {
     if (!this.#surface) return
     const panner = this.#panners.get(event.pointerId)
     if (panner) {
-      const click = this.#tap && !movedPast(panner.start, pointIn(this.#surface, event))
+      const point = pointIn(this.#surface, event)
+      const moved = movedPast(panner.start, point)
+      const click = this.#tap && !moved
+      const flick = moved && !this.#pinched
       this.#unpan(event.pointerId)
-      if (click) clearSelection()
+      if (click) this.#click(point, event.timeStamp)
+      else if (flick) this.#camera.coast(releaseVelocity(this.#samples, event.timeStamp))
       return
     }
     const current = this.#gesture
@@ -213,7 +250,10 @@ export class MapPointer {
   ondblclick = (event: MouseEvent & { currentTarget: HTMLElement }) => {
     if ((event.target as Element).closest('.slot')) return
     const camera = this.#camera
-    const point = screenToWorld(camera.viewport, camera.size, pointIn(event.currentTarget, event))
+    const screen = pointIn(event.currentTarget, event)
+    // Its first click zoomed to a box of the overview.
+    if (this.#again(screen, event.timeStamp)) return
+    const point = screenToWorld(camera.viewport, camera.size, screen)
     const parents = groupParents()
     const none = map.rects.get(NO_GROUP)
     const id =
@@ -301,6 +341,23 @@ export class MapPointer {
     this.#alt = event.altKey
     this.#lifted = tasks
     this.retarget()
+  }
+
+  /** A click on empty space: zooms to the box of the overview there, or else clears the selection. */
+  #click(point: Point, time: number): void {
+    const target = this.#host.zoomTarget(point)
+    this.#zoomed = target ? { ...point, time } : null
+    if (target) this.#camera.flyTo(target)
+    else clearSelection()
+  }
+
+  #again(point: Point, time: number): boolean {
+    const last = this.#zoomed
+    return (
+      last !== null &&
+      time - last.time < DOUBLE_CLICK_MS &&
+      Math.hypot(point.x - last.x, point.y - last.y) <= DOUBLE_CLICK_SLOP
+    )
   }
 
   #setAlt(event: KeyboardEvent, down: boolean): void {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Rect } from './geometry'
-import { cardsInRect, groupsAt } from './hit'
+import { boxAt, cardsInRect, groupsAt } from './hit'
 import { CARD, type Placed } from './place-tasks'
 import { NO_GROUP } from './regions'
 
@@ -75,5 +75,30 @@ describe('groupsAt', () => {
       [2, 1],
     ])
     expect(groupsAt({ x: 350, y: 100 }, rects, cycle)).toEqual([2, 1])
+  })
+})
+
+describe('boxAt', () => {
+  const rects = new Map([
+    [NO_GROUP, { x: -300, y: 0, w: 200, h: 200 }],
+    [1, { x: 0, y: 0, w: 400, h: 400 }],
+    [2, { x: 300, y: 0, w: 400, h: 400 }],
+    [3, { x: 50, y: 200, w: 100, h: 100 }],
+  ])
+  const parents = new Map<number, number | null>([[3, 1]])
+  const at = (x: number, y: number) => boxAt({ x, y }, rects, parents)
+
+  it('is the innermost group there', () => {
+    expect(at(200, 100)).toEqual(rects.get(1))
+    expect(at(60, 210)).toEqual(rects.get(3))
+  })
+
+  it('is both groups of an overlap together', () => {
+    expect(at(350, 100)).toEqual({ x: 0, y: 0, w: 700, h: 400 })
+  })
+
+  it('is the no group area, or nothing', () => {
+    expect(at(-200, 100)).toEqual(rects.get(NO_GROUP))
+    expect(at(-50, 900)).toBeNull()
   })
 })

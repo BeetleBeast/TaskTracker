@@ -410,7 +410,7 @@ describe('archived top-level groups', () => {
 })
 
 describe('reset after a filter change', () => {
-  it('drops the dots of the old filter, which nothing would otherwise replace', async () => {
+  it('drops the cards of the old filter in the overview, which nothing would otherwise replace', async () => {
     const byGroup = { 1: [task(1, [1])] }
     await laidOut([group(1)], byGroup)
     const { client } = stubApi(serving(byGroup))
@@ -418,7 +418,7 @@ describe('reset after a filter change', () => {
 
     filter.statuses = ['ToDo']
     state.reset()
-    await state.ensureLoaded([1], 'dot', client)
+    await state.ensureLoaded([1], 'overview', client)
 
     expect(state.map.tasks.size).toBe(0)
     expect(state.map.placed).toEqual([])
@@ -459,10 +459,10 @@ describe('ensureLoaded', () => {
     expect(state.map.error).toBe('')
   })
 
-  it('does nothing at the dot level', async () => {
+  it('does nothing in the overview', async () => {
     await laidOut([group(1)])
     const { client, calls } = stubApi(serving({ 1: [task(1, [1])] }))
-    await state.ensureLoaded([1], 'dot', client)
+    await state.ensureLoaded([1], 'overview', client)
     expect(calls).toEqual([])
   })
 
@@ -722,12 +722,61 @@ describe('ensureStats', () => {
     await first
   })
 
-  it('counts nothing for the no group area', async () => {
-    await laidOut([])
-    const { client, calls } = stubApi(counting)
+  const open = (id: number, groupIds: number[], more: Partial<Task> = {}) =>
+    ({ ...task(id, groupIds), status: 'ToDo', dueDate: null, followUpDate: null, ...more }) as Task
+
+  it('counts the tasks with no group here, as the API cannot ask for them', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 11, 2, 12))
+    await laidOut([group(1)])
+    const all = [
+      open(1, [], { dueDate: '2026-12-01T09:00:00' }),
+      open(2, [], { dueDate: '2026-12-04T09:00:00' }),
+      open(3, [], { status: 'Waiting', followUpDate: '2026-12-02T00:00:00' }),
+      open(4, [], { status: 'Waiting', followUpDate: '2026-12-20T00:00:00' }),
+      open(5, [1], { dueDate: '2026-12-01T09:00:00' }),
+    ]
+    const { client, calls } = stubApi((q) => page(all, q))
+
     await state.ensureStats([NO_GROUP], client)
+
+    expect(state.map.stats.get(NO_GROUP)).toEqual({ open: 4, overdue: 1, dueThisWeek: 1, waiting: 2, followUpDue: 1 })
+    expect(calls).toHaveLength(1)
+    expect(calls[0].get('topLevel')).toBe('true')
+    expect(calls[0].has('groupId')).toBe(false)
+  })
+
+  it('says there may be more when there are too many tasks to go through', async () => {
+    await laidOut([group(1)])
+    const all = Array.from({ length: 1200 }, (_, i) => open(i + 1, []))
+    const { client, calls } = stubApi((q) => page(all, q))
+
+    await state.ensureStats([NO_GROUP], client)
+
+    expect(calls).toHaveLength(10)
+    expect(state.map.stats.get(NO_GROUP)).toMatchObject({ open: 1000, more: true })
+  })
+
+  it('counts no task without a group, and asks nothing, when the filter names a group', async () => {
+    filter.groupIds = [1]
+    await laidOut([group(1)])
+    const { client, calls } = stubApi(counting)
+
+    await state.ensureStats([NO_GROUP], client)
+
     expect(calls).toEqual([])
-    expect(state.map.stats.size).toBe(0)
+    expect(state.map.stats.get(NO_GROUP)).toMatchObject({ open: 0, overdue: 0 })
+  })
+
+  it('counts the no group area again after tasks joined or left a group', async () => {
+    await laidOut([group(1), group(2)])
+    const { client } = stubApi((q) => (isCount(q) ? counting(q) : page([open(1, [])], q)))
+    await state.ensureStats([1, 2, NO_GROUP], client)
+
+    data.revision++
+    state.recountGroups([1], data.revision - 1)
+
+    expect([...state.map.stats.keys()]).toEqual([2])
   })
 
   it('counts what the filter rules out as 0 without a request', async () => {
@@ -1139,20 +1188,20 @@ describe('reset', () => {
     for (const [id, at] of positions()) expect(at).toBe(before.get(id))
   })
 
-  it('keeps the dots until a load can replace them', async () => {
+  it('keeps the cards in the overview until a load can replace them', async () => {
     const { client } = await shownOutOfOrder()
     const before = positions()
 
     state.reset()
-    // Nothing is loaded for dots, so nothing could take their place.
-    await state.ensureLoaded([1, 2], 'dot', client)
+    // Nothing is loaded for the overview, so nothing could take their place.
+    await state.ensureLoaded([1, 2], 'overview', client)
     expect(positions()).toEqual(before)
 
     await state.ensureLoaded([1, 2], 'full', stubApi(serving({ 1: [both(50)] })).client)
     expect(placedIds()).toEqual([50])
   })
 
-  it('keeps the dots when the zoom reaches them while a reload is on its way', async () => {
+  it('keeps the cards when the zoom reaches the overview while a reload is on its way', async () => {
     await shownOutOfOrder()
     const before = positions()
     state.reset()
@@ -1161,7 +1210,7 @@ describe('reset', () => {
     const running = state.ensureLoaded([1], 'full', client)
     await vi.waitFor(() => expect(held.waiting).toHaveLength(1))
 
-    void state.ensureLoaded([1], 'dot', client)
+    void state.ensureLoaded([1], 'overview', client)
     held.waiting[0](json({ items: [both(50)], total: 2 }))
     await running
 
@@ -1400,11 +1449,11 @@ describe('findCard', () => {
   async function opened(byGroup: Record<number, Task[]>, groups = [group(1), group(2)]) {
     await laidOut(groups, byGroup, [])
     const stub = stubApi(serving(byGroup))
-    await state.ensureLoaded([], 'dot', stub.client)
+    await state.ensureLoaded([], 'overview', stub.client)
     return stub
   }
 
-  it('loads the pages of the main group until the task is there, even for dots', async () => {
+  it('loads the pages of the main group until the task is there, even in the overview', async () => {
     const byGroup = { 1: many(350, [1]), 2: many(5, [2], 5000) }
     const { calls } = await opened(byGroup, [group(1, 350), group(2)])
     const wanted = byGroup[1][150]
@@ -1425,7 +1474,7 @@ describe('findCard', () => {
     await opened(byGroup)
     await state.findCard(byGroup[1][0])
     const { client, calls } = stubApi(serving(byGroup))
-    await state.ensureLoaded([], 'dot', client)
+    await state.ensureLoaded([], 'overview', client)
 
     expect((await state.findCard(byGroup[1][0])).state).toBe('found')
     expect(calls).toEqual([])
@@ -1474,7 +1523,7 @@ describe('findCard', () => {
 
   it('says a page failed', async () => {
     await laidOut([group(1)])
-    await state.ensureLoaded([], 'dot', stubApi(() => json({}, 500)).client)
+    await state.ensureLoaded([], 'overview', stubApi(() => json({}, 500)).client)
     expect(await state.findCard(task(1, [1]))).toEqual({ state: 'failed', main: 1 })
     expect(state.map.error).toBe('Could not load some tasks.')
   })

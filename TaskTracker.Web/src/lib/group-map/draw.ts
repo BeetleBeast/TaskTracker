@@ -41,6 +41,17 @@ export function labelArea(id: number, rects: ReadonlyMap<number, Rect>, parentOf
 }
 
 /**
+ * Where a group's label goes in the overview: the largest part of it that no other group but its
+ * ancestors covers, so that neither a subgroup nor an overlap is written over.
+ */
+export function boxLabelArea(id: number, rects: ReadonlyMap<number, Rect>, parentOf: Parents): Rect {
+  const rect = rects.get(id)!
+  const own = withAncestors([id], parentOf)
+  const others = [...rects].filter(([each]) => !own.has(each)).map(([, other]) => other)
+  return subtractAll(rect, others)[0] ?? rect
+}
+
+/**
  * How wide, in world units, a label on top of a group's edge may be, given every group's labelArea. A
  * nested group keeps to its own area, as its parent's cards are beside it. A top-level label may reach
  * on to the next label on the same line, and has no limit (Infinity) when there is none.

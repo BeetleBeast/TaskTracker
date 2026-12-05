@@ -5,6 +5,7 @@ import { api, UnauthorizedError } from '../api/client'
 import { countTasks, listTasks, type TaskQuery } from '../api/tasks'
 import { OPEN_STATUSES, type Task } from '../api/types'
 import { weekRange } from '../lib/dashboard'
+import { isOverdue } from '../lib/due'
 import { combineQueries, toTaskQuery } from '../lib/filter'
 import { overlaps, type Rect } from '../lib/group-map/geometry'
 import { drawnParents, layoutGroups, type LayoutGroup } from '../lib/group-map/groups-layout'
@@ -48,6 +49,8 @@ export type GroupStats = {
   waiting: number
   /** Waiting tasks to chase up: their follow-up date is today or earlier. */
   followUpDue: number
+  /** Set when not every task could be gone through: the counts are the least there are. */
+  more?: boolean
 }
 
 export const map = $state({
@@ -387,9 +390,9 @@ function startLoads(): void {
 
 /** Loading is over: drops what a reload did not bring again, and places what is still waiting. */
 function settle(): void {
-  // Nothing is loaded for dots, so nothing could take the place of the tasks from before a reset().
-  // They stay, unless the filter changed: then they would be shown, and selectable, against it.
-  const replaced = wanted?.lod !== 'dot' || refiltered
+  // Nothing is loaded for the overview, so nothing could take the place of the tasks from before a
+  // reset(). They stay, unless the filter changed: then they would be selectable against it.
+  const replaced = wanted?.lod !== 'overview' || refiltered
   const dropped = replaced && stale.size > 0
   if (dropped) {
     for (const id of stale) map.tasks.delete(id)
@@ -442,14 +445,15 @@ async function loadPage(id: number, cursor: Cursor, query: TaskQuery, client: ty
 
 /**
  * Loads the tasks of the visible groups, page after page, until each has them all or MAX_GROUP_PAGES
- * pages of them, a later call asks for other groups, or reset() is called. Nothing is loaded for dots.
+ * pages of them, a later call asks for other groups, or reset() is called. Nothing is loaded for the
+ * overview.
  * A group that failed is left alone until reset(). Resolves when no page is on its way, with the cards
  * placed; never rejects.
  */
 export async function ensureLoaded(visible: number[], lod: Lod, client = api): Promise<void> {
   untrack(() => {
     wanted = { visible: [...visible], lod, base: toTaskQuery(filter), client }
-    if (lod !== 'dot') loadedFilter = JSON.stringify(wanted.base)
+    if (lod !== 'overview') loadedFilter = JSON.stringify(wanted.base)
     startLoads()
     if (running.size === 0) settle()
   })
@@ -544,12 +548,12 @@ function syncStats(): void {
   map.stats.clear()
 }
 
-/** Counts the tasks once a request is free; null when the answer is not wanted any more. */
-async function countInTurn(query: TaskQuery, wanted: () => boolean, client: typeof api): Promise<number | null> {
+/** Sends a request once one is free; null when the answer is not wanted any more. */
+async function inTurn<T>(request: () => Promise<T>, wanted: () => boolean): Promise<T | null> {
   while (counting >= MAX_REQUESTS) await new Promise<void>((resolve) => countQueue.push(resolve))
   counting++
   try {
-    return wanted() ? await countTasks(query, client) : null
+    return wanted() ? await request() : null
   } catch (e) {
     // Before the next in line goes: every other request would be refused too.
     if (handleApiError(e)) stopStats()
@@ -560,15 +564,50 @@ async function countInTurn(query: TaskQuery, wanted: () => boolean, client: type
   }
 }
 
+/**
+ * The counts of the tasks with no group on the map, gone through page by page here: the API cannot ask
+ * for them. Null when the answer is not wanted any more.
+ */
+async function countUngrouped(base: TaskQuery, wanted: () => boolean, client: typeof api): Promise<GroupStats | null> {
+  const now = new Date()
+  const { from: today, to } = weekRange(now)
+  const stats: GroupStats = { open: 0, overdue: 0, dueThisWeek: 0, waiting: 0, followUpDue: 0 }
+  let offset = 0
+  for (let pages = 0; pages < NO_GROUP_MAX_PAGES; pages++) {
+    const query = groupPageQuery(NO_GROUP, base, offset)
+    if (!query) return stats
+    const page = await inTurn(() => listTasks(query, client), wanted)
+    if (!page) return null
+    for (const task of page.items) {
+      if (hasDrawnGroup(task.groupIds, parents, map.rects)) continue
+      const due = task.dueDate?.slice(0, 10)
+      stats.open++
+      if (isOverdue(task, now)) stats.overdue++
+      if (due && due >= today && due <= to) stats.dueThisWeek++
+      if (task.status !== 'Waiting') continue
+      stats.waiting++
+      if (task.followUpDate && task.followUpDate.slice(0, 10) <= today) stats.followUpDue++
+    }
+    offset += page.items.length
+    if (page.items.length === 0 || offset >= page.total) return stats
+  }
+  return { ...stats, more: true }
+}
+
 async function loadStats(id: number, base: TaskQuery, wanted: () => boolean, client: typeof api): Promise<void> {
   const { from: today, to } = weekRange(new Date())
   const open = [...OPEN_STATUSES]
   const view: TaskQuery = { groupId: [id], topLevel: true }
   const count = (more: TaskQuery) => {
     const query = combineQueries({ ...view, ...more }, base)
-    return query ? countInTurn(query, wanted, client) : Promise.resolve(0)
+    return query ? inTurn(() => countTasks(query, client), wanted) : Promise.resolve(0)
   }
   try {
+    if (id === NO_GROUP) {
+      const stats = await countUngrouped(base, wanted, client)
+      if (stats && wanted()) map.stats.set(id, stats)
+      return
+    }
     const [all, overdue, dueThisWeek, waiting, followUpDue] = await Promise.all([
       count({ status: open }),
       count({ overdue: true }),
@@ -592,8 +631,8 @@ async function loadStats(id: number, base: TaskQuery, wanted: () => boolean, cli
 }
 
 /**
- * Counts the visible groups that have no counts yet. NO_GROUP gets none, as the API cannot count tasks
- * without a group. A group that failed is left alone until reset(). Never rejects.
+ * Counts the visible groups that have no counts yet. NO_GROUP takes many requests, so ask for it only
+ * where its counts show. A group that failed is left alone until reset(). Never rejects.
  */
 export async function ensureStats(visible: number[], client = api): Promise<void> {
   // Untracked, or an effect would run again for each group counted.
@@ -601,7 +640,7 @@ export async function ensureStats(visible: number[], client = api): Promise<void
     syncStats()
     const base = toTaskQuery(filter)
     return visible
-      .filter((id) => id !== NO_GROUP && !map.stats.has(id) && !failedStats.has(id))
+      .filter((id) => !map.stats.has(id) && !failedStats.has(id))
       .map((id) => {
         const running = countsRunning.get(id)
         if (running) return running.done
@@ -631,7 +670,8 @@ export function recountGroups(changed: number[], since: number): void {
   untrack(() => {
     if (countedFor.revision !== since || countedFor.view !== statsView() || filter.groupIds.length > 0) return
     countedFor.revision = data.revision
-    for (const id of withAncestors(changed, parents)) {
+    // A task that joined or left a group may have left or joined the no group area.
+    for (const id of [...withAncestors(changed, parents), NO_GROUP]) {
       map.stats.delete(id)
       countsRunning.delete(id)
       failedStats.delete(id)

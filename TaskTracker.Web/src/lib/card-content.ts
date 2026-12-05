@@ -21,7 +21,7 @@ export const cardRows = (task: Source): 1 | 2 => (cardContent(task) ? 2 : 1)
  * Whether a map card shows its content: only at full zoom, and only in two slots. In one slot the
  * content would push the title out of the card.
  */
-export const showsContent = (lod: 'dot' | 'chip' | 'compact' | 'full', rows: 1 | 2): boolean =>
+export const showsContent = (lod: 'chip' | 'compact' | 'full', rows: 1 | 2): boolean =>
   lod === 'full' && rows === 2
 
 /** Null for a task with nothing to show: its card stays the normal size. */

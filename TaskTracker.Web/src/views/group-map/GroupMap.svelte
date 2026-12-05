@@ -1,18 +1,35 @@
 <script lang="ts">
   import FirstSteps from '../../components/FirstSteps.svelte'
   import { onDestroy, tick, untrack } from 'svelte'
+  import { fade } from 'svelte/transition'
   import type { TaskQuery } from '../../api/tasks'
   import GroupMark from '../../components/GroupMark.svelte'
   import TaskCard from '../../components/TaskCard.svelte'
   import { searchDebounce, toTaskQuery } from '../../lib/filter'
-  import { FIT_PADDING, focusRect } from '../../lib/group-map/camera'
+  import { CARD_ZOOM, FADE_MS, FIT_PADDING, focusRect, overviewTarget } from '../../lib/group-map/camera'
   import { dragNote, isTextEntry, isUndoKey, landingSlots, previewDrop } from '../../lib/group-map/drag'
-  import { aboveLabelWidth, drawOrder, labelArea, overlapAreas, readingOrder, visibleCards } from '../../lib/group-map/draw'
+  import {
+    aboveLabelWidth,
+    boxLabelArea,
+    drawOrder,
+    labelArea,
+    overlapAreas,
+    readingOrder,
+    visibleCards,
+  } from '../../lib/group-map/draw'
+  import { boxAt } from '../../lib/group-map/hit'
   import { mapShortcut, selectionBounds } from '../../lib/group-map/keys'
   import { showsContent } from '../../lib/card-content'
   import { CARD, cardBox } from '../../lib/group-map/place-tasks'
   import { NO_GROUP } from '../../lib/group-map/regions'
-  import { countableGroupIds, fitRects, lodFor, visibleGroupIds, visibleWorldRect } from '../../lib/group-map/viewport'
+  import {
+    fitRects,
+    lodFor,
+    screenToWorld,
+    showsAll,
+    visibleGroupIds,
+    visibleWorldRect,
+  } from '../../lib/group-map/viewport'
   import { groupsOf, isInGroup } from '../../lib/groups'
   import { data } from '../../state/data.svelte'
   import { filter } from '../../state/filter.svelte'
@@ -53,8 +70,37 @@
   const camera = new Camera(
     () => scheduleLoad(),
     () => seek.stop(),
+    () => map.rects,
   )
-  const pointer = new MapPointer(camera)
+  const pointer = new MapPointer(camera, {
+    cardsShown: () => lodFor(camera.viewport.scale) !== 'overview',
+    zoomTarget,
+  })
+
+  // Zooming from the overview.
+
+  /** Where a click on the overview goes: to the box there, if there is one. */
+  function zoomTarget(screen: { x: number; y: number }) {
+    if (lodFor(camera.viewport.scale) !== 'overview') return null
+    const point = screenToWorld(camera.viewport, camera.size, screen)
+    const box = boxAt(point, map.rects, groupParents())
+    return box && overviewTarget(box, point, camera.size)
+  }
+
+  /** The same from the keyboard, with a group's label focused. */
+  function zoomToGroup(id: number) {
+    const rect = map.rects.get(id)
+    if (!rect) return
+    seek.stop()
+    // A group too large to fit is entered at its top left, where its cards start.
+    const start = {
+      x: rect.x + Math.min(rect.w, camera.size.w / CARD_ZOOM) / 2,
+      y: rect.y + Math.min(rect.h, camera.size.h / CARD_ZOOM) / 2,
+    }
+    // The label goes away with the overview, and would take the focus with it.
+    surface?.focus({ preventScroll: true })
+    camera.flyTo(overviewTarget(rect, start, camera.size))
+  }
 
   // Opens on all the groups.
   $effect(() => camera.fit(map.rects))
@@ -82,9 +128,10 @@
     // A flight passes over groups that are not worth loading; its end schedules again.
     if (!camera.fitted || reloadPending || camera.flying) return
     const visible = visibleGroupIds(camera.viewport, camera.size, map.rects)
-    void ensureLoaded(visible, lodFor(camera.viewport.scale))
-    // A group a few pixels across has no counts anyone could read.
-    void ensureStats(countableGroupIds(visible, map.rects, camera.viewport.scale))
+    const lod = lodFor(camera.viewport.scale)
+    void ensureLoaded(visible, lod)
+    // Counting the no group area takes many requests, so only the overview, which shows it, asks.
+    void ensureStats(lod === 'overview' ? visible : visible.filter((id) => id !== NO_GROUP))
     evictFar(visibleWorldRect(camera.viewport, camera.size))
     // After ensureLoaded, which says how to load.
     void seek.look()
@@ -134,7 +181,7 @@
     // Or the toast would show again when the map is next opened.
     changes.message = ''
     // The state outlives the view: without this it would go on loading pages for a map nobody sees.
-    void ensureLoaded([], 'dot')
+    void ensureLoaded([], 'overview')
     stopStats()
   })
 
@@ -160,7 +207,10 @@
   let gone = false
 
   function focusCard(taskId: number) {
-    surface?.querySelector<HTMLElement>(`[data-task-id="${taskId}"] [role="button"]`)?.focus({ preventScroll: true })
+    // Not the one in a layer that is fading out.
+    surface
+      ?.querySelector<HTMLElement>(`.cards:not([inert]) [data-task-id="${taskId}"] [role="button"]`)
+      ?.focus({ preventScroll: true })
   }
 
   // Going to a search result.
@@ -293,9 +343,12 @@
 
   const lod = $derived(lodFor(camera.viewport.scale))
   const parents = $derived(groupParents())
+  // The minimap would only repeat the screen.
+  const allShown = $derived(camera.ready && showsAll(camera.viewport, camera.size, map.rects))
   const order = $derived(drawOrder(map.rects, parents))
   const hatched = $derived(overlapAreas(map.rects, parents))
   const labelAreas = $derived(new Map(order.map((id) => [id, labelArea(id, map.rects, parents)])))
+  const boxAreas = $derived(new Map(order.map((id) => [id, boxLabelArea(id, map.rects, parents)])))
   const groupsById = $derived(new Map(data.groups.map((g) => [g.id, g])))
   const hidden = $derived(new Map(map.overflow.map((o) => [o.main, o.count])))
   // A plain copy: filtering it on every pan is much quicker than reading through the state proxy.
@@ -328,7 +381,11 @@
     if (!slot || !surface?.contains(slot)) return
     const id = Number(slot.dataset.taskId)
     void tick().then(() => {
-      if (document.activeElement === document.body) focusCard(id)
+      const active = document.activeElement
+      if (active !== document.body && !active?.closest('[inert]')) return
+      // The overview has no card to give it to.
+      if (lodFor(camera.viewport.scale) === 'overview') surface?.focus({ preventScroll: true })
+      else focusCard(id)
     })
   })
 </script>
@@ -347,9 +404,9 @@
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
   <div
     bind:this={surface}
-    class={['surface', { dragging: pointer.panning }]}
+    class={['surface', { dragging: pointer.panning, overview: lod === 'overview' }]}
     role="application"
-    aria-label="Map. Arrow keys move, plus and minus zoom, 0 shows everything, G adds the selected tasks to a group, F shows them."
+    aria-label="Map. Arrow keys move, plus and minus zoom, 0 shows everything, G adds the selected tasks to a group, F shows them. Zoomed far out, Tab goes through the groups and Enter zooms in."
     tabindex="0"
     bind:clientWidth={camera.width}
     bind:clientHeight={camera.height}
@@ -382,6 +439,8 @@
               aboveWidth={aboveLabelWidth(id, labelAreas, parents)}
               hidden={hidden.get(id)}
               target={target.has(id)}
+              boxArea={boxAreas.get(id)}
+              onzoom={() => zoomToGroup(id)}
             />
           {/if}
         {/each}
@@ -396,65 +455,63 @@
           ></div>
         {/each}
 
-        {#each cards as card (card.id)}
-          <!-- A card can be there a moment longer than its task. -->
-          {@const task = map.tasks.get(card.id)}
-          {#if task}
-            {@const dimmed =
-              ui.highlightGroupId !== null &&
-              !isInGroup(task.groupIds, ui.highlightGroupId, [...data.groups, ...data.archivedGroups])}
-            {#if lod === 'dot'}
-              <span
-                class={['task-dot', { dimmed, selected: selected.has(card.id), lifted: lifted.has(card.id) }]}
-                style:left="{card.x + CARD.w / 2}px"
-                style:top="{card.y + cardBox(card).h / 2}px"
-                style:background="var(--status-{task.status})"
-              ></span>
-            {:else}
-              <div
-                class={['slot', { lifted: lifted.has(card.id), found: seek.marked?.id === card.id }]}
-                {@attach glide(card.x, card.y)}
-                {@attach seek.marked?.id === card.id ? seek.takeFocus : undefined}
-                data-task-id={card.id}
-                style:left="{card.x}px"
-                style:top="{card.y}px"
-                style:width="{CARD.w}px"
-                style:height="{cardBox(card).h}px"
-              >
-                <TaskCard
-                  {task}
-                  groups={groupsOf(task, data.groups)}
-                  size={lod}
-                  selected={selected.has(card.id)}
-                  onselect={(event) => selectOnClick(card.id, event)}
-                  onopen={(element) => void openTask(card.id, element, undefined, task)}
-                  oncomplete={() => void moveTasks([task], 'Done')}
-                  showContent={showsContent(lod, card.rows)}
-                  onremovegroup={(groupId) => remove(card.id, groupId)}
-                />
-                {#if card.echoes.length > 0}
-                  <!-- Three marks fit in the height of a card; past that, two and a count. -->
-                  {@const shown = card.echoes.length > 3 ? 2 : card.echoes.length}
-                  <span class={['echoes', { dimmed }]}>
-                    <span class="sr-only">Also in</span>
-                    {#each card.echoes.slice(0, shown) as echo (echo)}
-                      {@const group = groupsById.get(echo)}
-                      {#if group}
-                        <GroupMark groups={[group]} size={13} />
-                      {/if}
-                    {/each}
-                    {#if card.echoes.length > shown}
-                      <span>+{card.echoes.length - shown}</span>
+        <!-- A layer for each zoom level, so that the old one and the new fade across each other. -->
+        {#key lod}
+          <div class="cards" transition:fade={{ duration: FADE_MS }}>
+            {#if lod !== 'overview'}
+              {#each cards as card (card.id)}
+                <!-- A card can be there a moment longer than its task. -->
+                {@const task = map.tasks.get(card.id)}
+                {#if task}
+                  {@const dimmed =
+                    ui.highlightGroupId !== null &&
+                    !isInGroup(task.groupIds, ui.highlightGroupId, [...data.groups, ...data.archivedGroups])}
+                  <div
+                    class={['slot', { lifted: lifted.has(card.id), found: seek.marked?.id === card.id }]}
+                    {@attach glide(card.x, card.y)}
+                    {@attach seek.marked?.id === card.id ? seek.takeFocus : undefined}
+                    data-task-id={card.id}
+                    style:left="{card.x}px"
+                    style:top="{card.y}px"
+                    style:width="{CARD.w}px"
+                    style:height="{cardBox(card).h}px"
+                  >
+                    <TaskCard
+                      {task}
+                      groups={groupsOf(task, data.groups)}
+                      size={lod}
+                      selected={selected.has(card.id)}
+                      onselect={(event) => selectOnClick(card.id, event)}
+                      onopen={(element) => void openTask(card.id, element, undefined, task)}
+                      oncomplete={() => void moveTasks([task], 'Done')}
+                      showContent={showsContent(lod, card.rows)}
+                      onremovegroup={(groupId) => remove(card.id, groupId)}
+                    />
+                    {#if card.echoes.length > 0}
+                      <!-- Three marks fit in the height of a card; past that, two and a count. -->
+                      {@const shown = card.echoes.length > 3 ? 2 : card.echoes.length}
+                      <span class={['echoes', { dimmed }]}>
+                        <span class="sr-only">Also in</span>
+                        {#each card.echoes.slice(0, shown) as echo (echo)}
+                          {@const group = groupsById.get(echo)}
+                          {#if group}
+                            <GroupMark groups={[group]} size={13} />
+                          {/if}
+                        {/each}
+                        {#if card.echoes.length > shown}
+                          <span>+{card.echoes.length - shown}</span>
+                        {/if}
+                      </span>
                     {/if}
-                  </span>
+                  </div>
                 {/if}
-              </div>
+              {/each}
             {/if}
-          {/if}
-        {/each}
+          </div>
+        {/key}
 
         <!-- Where the dragged cards would go. -->
-        {#each landing as slot (slot.id)}
+        {#each lod === 'overview' ? [] : landing as slot (slot.id)}
           <div
             class="landing"
             style:left="{slot.x}px"
@@ -546,7 +603,7 @@
   </div>
 
   {#if camera.ready}
-    <div class="corner">
+    <div class={['corner', { hidden: allShown }]}>
       <Minimap
         rects={map.rects}
         viewport={camera.viewport}
@@ -621,7 +678,13 @@
     user-select: none;
   }
 
+  .surface.overview :global(.area) {
+    cursor: zoom-in;
+  }
+
   .surface.dragging,
+  .surface.overview.dragging :global(.area),
+  .carrying .surface.overview :global(.area),
   .carrying,
   .carrying :global(*),
   .carrying .slot :global(.card) {
@@ -647,6 +710,14 @@
       color-mix(in srgb, var(--fg) 22%, transparent) 0 var(--px),
       transparent 0 calc(8 * var(--px))
     );
+  }
+
+  /* Over the groups' outlines, under their labels, also while it fades. */
+  .cards {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 2;
   }
 
   .slot {
@@ -692,16 +763,6 @@
     line-height: 1;
   }
 
-  /* Four screen pixels across at any zoom. */
-  .task-dot {
-    position: absolute;
-    z-index: 2;
-    width: calc(4 * var(--px));
-    height: calc(4 * var(--px));
-    margin: calc(-2 * var(--px));
-    border-radius: 50%;
-  }
-
   .dimmed {
     opacity: 0.35;
   }
@@ -714,10 +775,6 @@
 
   .slot :global(.card.selected:focus-visible) {
     outline-offset: calc(4 * var(--px));
-  }
-
-  .task-dot.selected {
-    box-shadow: 0 0 0 calc(2 * var(--px)) var(--accent);
   }
 
   /* The originals of a drag stay where they are: nothing leaves a group. */
@@ -786,6 +843,14 @@
     position: absolute;
     right: 0.75rem;
     bottom: 0.75rem;
+    transition:
+      opacity 120ms,
+      visibility 120ms;
+  }
+
+  .corner.hidden {
+    visibility: hidden;
+    opacity: 0;
   }
 
   /* Below the messages and buttons. */

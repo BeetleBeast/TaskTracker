@@ -3,11 +3,12 @@ import type { Rect } from './geometry'
 import {
   MAX_SCALE,
   MIN_SCALE,
-  countableGroupIds,
+  OVERVIEW_SCALE,
   fitRects,
   lodFor,
   pan,
   screenToWorld,
+  showsAll,
   visibleGroupIds,
   visibleWorldRect,
   worldToScreen,
@@ -70,6 +71,16 @@ describe('zoomAt', () => {
     expectPoint(worldToScreen(near, size, under), cursor.x, cursor.y)
     expectPoint(worldToScreen(far, size, under), cursor.x, cursor.y)
   })
+
+  it('stops zooming out at the limit it is given', () => {
+    expect(zoomAt(view, size, { x: 0, y: 0 }, 1e-9, 0.25).scale).toBe(0.25)
+  })
+
+  it('does not zoom in a view that is already past the limit', () => {
+    // The layout or the window changed under it: zooming out does nothing, zooming in works.
+    expect(zoomAt(view, size, { x: 0, y: 0 }, 0.5, 0.8).scale).toBe(view.scale)
+    expect(zoomAt(view, size, { x: 0, y: 0 }, 1.2, 0.8).scale).toBeCloseTo(0.6, 6)
+  })
 })
 
 describe('fitRects', () => {
@@ -119,9 +130,10 @@ describe('fitRects', () => {
 })
 
 describe('lodFor', () => {
-  it('lodFor at 0.14, 0.15, 0.39, 0.4, 0.79, 0.8', () => {
-    expect([0.14, 0.15, 0.39, 0.4, 0.79, 0.8].map(lodFor)).toEqual([
-      'dot',
+  it('draws the overview below its zoom, then chips, compact cards and full cards', () => {
+    expect([0.02, 0.29, OVERVIEW_SCALE, 0.39, 0.4, 0.79, 0.8].map(lodFor)).toEqual([
+      'overview',
+      'overview',
       'chip',
       'chip',
       'compact',
@@ -149,18 +161,23 @@ describe('visible area', () => {
   })
 })
 
-describe('countableGroupIds', () => {
+describe('showsAll', () => {
   const rects = new Map<number, Rect>([
     [1, { x: 0, y: 0, w: 400, h: 300 }],
-    [2, { x: 0, y: 0, w: 800, h: 100 }],
-    [3, { x: 0, y: 0, w: 100, h: 500 }],
+    [2, { x: 600, y: 0, w: 200, h: 100 }],
   ])
 
-  it('keeps the groups at least 40 pixels wide or tall on screen', () => {
-    expect(countableGroupIds([1, 2, 3], rects, 1)).toEqual([1, 2, 3])
-    expect(countableGroupIds([1, 2, 3], rects, 0.08)).toEqual([2, 3])
-    expect(countableGroupIds([1, 2, 3], rects, 0.05)).toEqual([2])
-    expect(countableGroupIds([1, 2, 3], rects, 0.02)).toEqual([])
-    expect(countableGroupIds([7], rects, 1)).toEqual([])
+  it('is true while every rectangle is on the screen', () => {
+    expect(showsAll({ cx: 400, cy: 150, scale: 1 }, size, rects)).toBe(true)
+  })
+
+  it('is false once any of them reaches past an edge', () => {
+    expect(showsAll({ cx: 401, cy: 150, scale: 1 }, size, rects)).toBe(false)
+    expect(showsAll({ cx: 400, cy: 150, scale: 1.1 }, size, rects)).toBe(false)
+  })
+
+  it('is false before there is a layout or a window', () => {
+    expect(showsAll(view, size, new Map())).toBe(false)
+    expect(showsAll(view, { w: 0, h: 0 }, rects)).toBe(false)
   })
 })

@@ -55,6 +55,7 @@ type More = Partial<{
   metaKey: boolean
   shiftKey: boolean
   altKey: boolean
+  timeStamp: number
   target: unknown
 }>
 
@@ -70,6 +71,7 @@ const at = (x: number, y: number, more: More = {}) =>
     metaKey: false,
     shiftKey: false,
     altKey: false,
+    timeStamp: 0,
     target: empty,
     currentTarget: surface,
     ...more,
@@ -438,5 +440,161 @@ describe('double click', () => {
     pointer.ondblclick(at(750, 400))
     expect(selected.size).toBe(0)
     expect(pointer.note).toBe('')
+  })
+})
+
+describe('gliding after a pan', () => {
+  beforeEach(() => vi.stubGlobal('matchMedia', () => ({ matches: false })))
+
+  /** Drags empty space 100 px to the right in 50 ms, and lets go at `released`. */
+  function flick(released = 50, more: More = {}) {
+    pointer.onpointerdown(at(100, 100, { timeStamp: 0, ...more }))
+    pointer.onpointermove(at(150, 100, { timeStamp: 25, ...more }))
+    pointer.onpointermove(at(200, 100, { timeStamp: 50, ...more }))
+    pointer.onpointerup(at(200, 100, { timeStamp: released, ...more }))
+  }
+
+  it('lets the map glide on from the speed it was let go at', () => {
+    const coast = vi.spyOn(camera, 'coast')
+    flick()
+    expect(coast).toHaveBeenCalledExactlyOnceWith({ x: 2, y: 0 })
+    expect(camera.coasting).toBe(true)
+  })
+
+  it('does so for a finger as well', () => {
+    flick(50, { pointerType: 'touch' })
+    expect(camera.coasting).toBe(true)
+  })
+
+  it('does not glide when the pointer rested before it was let go', () => {
+    flick(400)
+    expect(camera.coasting).toBe(false)
+  })
+
+  it('does not glide after two fingers', () => {
+    const finger = (pointerId: number, x: number, timeStamp: number) => at(x, 100, { pointerId, pointerType: 'touch', timeStamp })
+    pointer.onpointerdown(finger(1, 100, 0))
+    pointer.onpointerdown(finger(2, 300, 0))
+    pointer.onpointermove(finger(2, 340, 20))
+    pointer.onpointerup(finger(2, 340, 25))
+    pointer.onpointermove(finger(1, 150, 30))
+    pointer.onpointermove(finger(1, 200, 50))
+    pointer.onpointerup(finger(1, 200, 50))
+    expect(camera.coasting).toBe(false)
+  })
+
+  it('stops on a press, which then neither clears the selection nor opens a card', () => {
+    selectMany([10])
+    camera.coast({ x: 1, y: 0 })
+    pointer.onpointerdown(at(100, 100))
+    pointer.onpointerup(at(100, 100))
+
+    expect(camera.coasting).toBe(false)
+    expect([...selected]).toEqual([10])
+
+    camera.coast({ x: 1, y: 0 })
+    pointer.onpointerdown(at(100, 100, { target: card(10) }))
+    pointer.onpointerup(at(100, 100))
+    expect(clickSwallowed(pointer)).toBe(true)
+  })
+
+  it('pinches out no further than the map allows', () => {
+    camera = new Camera(
+      () => {},
+      () => {},
+      () => map.rects,
+    )
+    camera.width = 800
+    camera.height = 600
+    camera.viewport = { cx: 400, cy: 300, scale: 1 }
+    pointer = new MapPointer(camera, { drop, elementAt: () => under })
+    const finger = (pointerId: number, x: number) => at(x, 300, { pointerId, pointerType: 'touch' })
+
+    pointer.onpointerdown(finger(1, 100))
+    pointer.onpointerdown(finger(2, 700))
+    pointer.onpointermove(finger(1, 395))
+    pointer.onpointermove(finger(2, 405))
+
+    expect(camera.viewport.scale).toBeCloseTo(camera.minScale)
+  })
+})
+
+describe('the overview', () => {
+  const target = { cx: 200, cy: 300, scale: 0.5 }
+  let zoomTarget: ReturnType<typeof vi.fn<(point: { x: number; y: number }) => typeof target | null>>
+
+  beforeEach(() => {
+    // Reduced motion, so that a flight is there at once.
+    vi.stubGlobal('matchMedia', () => ({ matches: true }))
+    zoomTarget = vi.fn(() => target)
+    pointer = new MapPointer(camera, { drop, elementAt: () => under, cardsShown: () => false, zoomTarget })
+  })
+
+  const press = (x: number, y: number, timeStamp: number) => {
+    pointer.onpointerdown(at(x, y, { timeStamp }))
+    pointer.onpointerup(at(x, y, { timeStamp: timeStamp + 20 }))
+  }
+
+  it('zooms to the box clicked, and keeps the selection', () => {
+    selectMany([10])
+    press(100, 120, 1000)
+
+    expect(zoomTarget).toHaveBeenCalledExactlyOnceWith({ x: 100, y: 120 })
+    expect(camera.viewport).toEqual(target)
+    expect([...selected]).toEqual([10])
+  })
+
+  it('clears the selection on a click outside the boxes', () => {
+    zoomTarget.mockReturnValue(null)
+    selectMany([10])
+    press(100, 120, 1000)
+
+    expect(selected.size).toBe(0)
+    expect(camera.viewport.scale).toBe(1)
+  })
+
+  it('takes no notice of the second click of a double click', () => {
+    press(100, 120, 1000)
+    selectMany([10])
+    // The card that has since appeared under the pointer.
+    pointer.onpointerdown(at(101, 120, { timeStamp: 1150, target: card(10) }))
+    pointer.onpointerup(at(101, 120, { timeStamp: 1170 }))
+
+    expect(clickSwallowed(pointer)).toBe(true)
+    expect(zoomTarget).toHaveBeenCalledOnce()
+    pointer.ondblclick({ clientX: 101, clientY: 120, timeStamp: 1170, target: empty, currentTarget: surface } as unknown as MouseEvent & {
+      currentTarget: HTMLElement
+    })
+    expect([...selected]).toEqual([10])
+    expect(pointer.note).toBe('')
+  })
+
+  it('takes a click elsewhere, or a later one, as usual', () => {
+    press(100, 120, 1000)
+    zoomTarget.mockReturnValue(null)
+    selectMany([10])
+    press(400, 120, 1100)
+    expect(selected.size).toBe(0)
+
+    selectMany([10])
+    press(100, 120, 5000)
+    expect(selected.size).toBe(0)
+  })
+
+  it('pans on a drag from a box, without zooming to it', () => {
+    pointer.onpointerdown(at(100, 100, { timeStamp: 1000 }))
+    pointer.onpointermove(at(160, 100, { timeStamp: 1200 }))
+    pointer.onpointerup(at(160, 100, { timeStamp: 1600 }))
+
+    expect(zoomTarget).not.toHaveBeenCalled()
+    expect(camera.viewport.cx).toBe(340)
+  })
+
+  it('draws no selection box, as there are no cards to see in it', () => {
+    pointer.onpointerdown(at(100, 100, { shiftKey: true }))
+    pointer.onpointermove(at(200, 200, { shiftKey: true }))
+
+    expect(pointer.marquee).toBeNull()
+    expect(camera.viewport.cx).toBe(300)
   })
 })

@@ -48,7 +48,7 @@ const isComplete = (c: Cursor) => c.total !== null && c.loaded >= c.total
 /**
  * The groups to start loading a page for now: visible ones, in the order given, that are neither
  * loading nor complete. Loads already running, in view or not, count towards `maxConcurrent`. Nothing
- * is loaded for dots.
+ * is loaded for the overview, which draws no cards.
  */
 export function nextLoads(
   visible: number[],
@@ -56,7 +56,7 @@ export function nextLoads(
   lod: Lod,
   maxConcurrent: number,
 ): number[] {
-  if (lod === 'dot') return []
+  if (lod === 'overview') return []
   const running = [...cursors.values()].filter((c) => c.loading).length
   const waiting = [...new Set(visible)].filter((id) => {
     const c = cursors.get(id)

@@ -32,6 +32,7 @@ export const SHORTCUTS: ShortcutGroup[] = [
     title: 'Map',
     keys: [
       { combo: [['Drag']], what: 'From empty space: move around' },
+      { combo: [['Click'], ['Enter']], what: 'Zoomed far out: zoom in on a group' },
       { combo: [['Shift', 'Drag']], what: 'Draw a box to select the tasks in it' },
       { combo: [['Double-click']], what: 'Select every task in a group' },
       { combo: [['Drag']], what: 'From a card: drop it on a group (or its Legend entry) to add it, with the other selected cards' },

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { aboveLabelWidth, drawOrder, groupCss, labelArea, milestoneText, overlapAreas, readingOrder, visibleCards } from './draw'
+import { aboveLabelWidth, boxLabelArea, drawOrder, groupCss, labelArea, milestoneText, overlapAreas, readingOrder, visibleCards } from './draw'
 import { NO_GROUP } from './regions'
 
 const rect = (x: number, y: number, w: number, h: number) => ({ x, y, w, h })
@@ -131,5 +131,34 @@ describe('groupCss', () => {
     const { fill, outline } = groupCss('#0072B2')
     expect(fill).toMatch(/^light-dark\(oklch\(0\.93 .+\), oklch\(0\.28 .+\)\)$/)
     expect(outline).toMatch(/^light-dark\(oklch\(0\.55 .+\), oklch\(0\.7 .+\)\)$/)
+  })
+})
+
+describe('boxLabelArea', () => {
+  const rects = new Map([
+    [1, { x: 0, y: 0, w: 400, h: 600 }],
+    [2, { x: 0, y: 100, w: 250, h: 150 }],
+    [3, { x: 500, y: 0, w: 300, h: 200 }],
+    [4, { x: 700, y: 0, w: 300, h: 200 }],
+  ])
+  const parents = new Map<number, number | null>([[2, 1]])
+  const of = (id: number) => boxLabelArea(id, rects, parents)
+
+  it('is the largest part of a group its subgroups leave free', () => {
+    expect(of(1)).toEqual({ x: 0, y: 250, w: 400, h: 350 })
+  })
+
+  it('is the whole of a group nothing covers, its parent aside', () => {
+    expect(of(2)).toEqual(rects.get(2))
+  })
+
+  it('keeps out of an overlap', () => {
+    expect(of(3)).toEqual({ x: 500, y: 0, w: 200, h: 200 })
+    expect(of(4)).toEqual({ x: 800, y: 0, w: 200, h: 200 })
+  })
+
+  it('falls back to the whole group when all of it is covered', () => {
+    const covered = new Map([...rects, [5, { x: 0, y: 100, w: 250, h: 150 }]])
+    expect(boxLabelArea(2, covered, parents)).toEqual(rects.get(2))
   })
 })
