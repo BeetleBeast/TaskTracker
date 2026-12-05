@@ -46,3 +46,14 @@ describe('showsContent', () => {
     expect(showsContent('compact', 2)).toBe(false)
   })
 })
+
+describe('cardContent with a place', () => {
+  it('names it first on the info line, so it is cut off last', () => {
+    expect(cardContent(task({ location: 'Bunnings', tags: ['diy'] }))?.info).toBe('At Bunnings · #diy')
+  })
+
+  it('is enough to give the card content', () => {
+    expect(cardContent(task({ location: 'Bunnings' }))).not.toBeNull()
+    expect(cardContent(task({ location: null }))).toBeNull()
+  })
+})

@@ -1,5 +1,7 @@
 <script lang="ts">
   import type { Task } from '../../api/types'
+  import CalendarIcon from '../../components/CalendarIcon.svelte'
+  import { eventsOf } from '../../lib/calendar'
   import { groupOptions, milestoneOptions } from '../../lib/groups'
   import { PRIORITY_BANDS, priorityLabel } from '../../lib/priority'
   import { ALL_STATUSES, STATUS_LABELS } from '../../lib/status'
@@ -7,6 +9,7 @@
   import type { TaskForm } from '../../lib/task-edit'
   import { data } from '../../state/data.svelte'
   import GroupChecks from '../GroupChecks.svelte'
+  import CalendarChoices from './CalendarChoices.svelte'
   import Dropdown from './Dropdown.svelte'
   import MoreFields from './MoreFields.svelte'
 
@@ -48,6 +51,15 @@
     <span>Due</span>
     <input type="date" disabled={locked} bind:value={form.dueDate} />
   </label>
+  {#if eventsOf(task).length > 0}
+    <div class="prop">
+      <span></span>
+      <Dropdown title="Add this task to Google Calendar, Outlook or another calendar">
+        {#snippet label()}<CalendarIcon /> Add to calendar ▾{/snippet}
+        {#snippet children(close)}<CalendarChoices {task} onchoose={close} />{/snippet}
+      </Dropdown>
+    </div>
+  {/if}
   <label class="prop">
     <span>Priority</span>
     <select disabled={locked} bind:value={form.priority}>

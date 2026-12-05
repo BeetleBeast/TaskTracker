@@ -167,3 +167,41 @@ describe('createRequestOf', () => {
     })
   })
 })
+
+describe('the place', () => {
+  const placed = () => task({ location: 'Home', latitude: -36.8, longitude: 174.7 })
+
+  it('is in the form, and untouched sends nothing', () => {
+    expect(formOf(placed())).toMatchObject({ location: 'Home', coordinates: '-36.8, 174.7' })
+    expect(patchOf(placed(), formOf(placed()))).toEqual({})
+    expect(edit({ coordinates: '-36.800000,174.7' }, placed())).toEqual({})
+  })
+
+  it('sends the text trimmed, and both coordinates together', () => {
+    expect(edit({ location: ' Work ', coordinates: '1, 2' })).toEqual({ location: 'Work', latitude: 1, longitude: 2 })
+  })
+
+  it('clears with null', () => {
+    expect(edit({ location: ' ', coordinates: '' }, placed())).toEqual({ location: null, latitude: null, longitude: null })
+  })
+
+  it('counts unreadable coordinates as a change, and says what is wrong', () => {
+    const form = { ...formOf(task()), coordinates: 'here' }
+    expect(Object.keys(patchOf(task(), form))).not.toHaveLength(0)
+    expect(validateEdit(form)).toEqual(['Coordinates must look like -36.848461, 174.763336.'])
+  })
+
+  it('refuses a place over 200 characters', () => {
+    expect(validateEdit({ ...formOf(task()), location: 'x'.repeat(201) })).toEqual(['The place can be at most 200 characters.'])
+    expect(validateEdit({ ...formOf(task()), location: ` ${'x'.repeat(200)} ` })).toEqual([])
+  })
+
+  it('goes with a new task', () => {
+    expect(createRequestOf({ ...emptyForm(), title: 'x', location: 'Home', coordinates: '1, 2' })).toMatchObject({
+      location: 'Home',
+      latitude: 1,
+      longitude: 2,
+    })
+    expect(createRequestOf({ ...emptyForm(), title: 'x' })).not.toHaveProperty('latitude')
+  })
+})

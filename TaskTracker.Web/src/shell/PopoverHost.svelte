@@ -3,6 +3,7 @@
   import AddMilestonePopover from '../popovers/AddMilestonePopover.svelte'
   import AddTaskPopover from '../popovers/AddTaskPopover.svelte'
   import AddToGroupPopover from '../popovers/AddToGroupPopover.svelte'
+  import CalendarPopover from '../popovers/CalendarPopover.svelte'
   import EditGroupPopover from '../popovers/EditGroupPopover.svelte'
   import EditMilestonePopover from '../popovers/EditMilestonePopover.svelte'
   import Popover from '../popovers/Popover.svelte'
@@ -23,11 +24,12 @@
     editMilestone: 'Milestone',
     waiting: 'Waiting on',
     shortcuts: 'Keyboard and mouse shortcuts',
+    calendar: 'Calendar feed',
   }
 
   /** Closing an open task, group or milestone keeps what was typed about it. */
   const closers: Partial<Record<PopoverKind, () => void>> = { edit: closeTask, editGroup: closeGroup, editMilestone: closeMilestone }
-  const medium: readonly PopoverKind[] = ['task', 'group', 'milestone', 'editGroup', 'editMilestone']
+  const medium: readonly PopoverKind[] = ['task', 'group', 'milestone', 'editGroup', 'editMilestone', 'calendar']
 </script>
 
 {#if popover.open}
@@ -57,6 +59,8 @@
           <WaitingPopover />
         {:else if popover.open === 'shortcuts'}
           <ShortcutsPopover />
+        {:else if popover.open === 'calendar'}
+          <CalendarPopover />
         {/if}
       {/snippet}
     </Popover>

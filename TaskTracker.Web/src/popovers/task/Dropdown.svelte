@@ -39,7 +39,7 @@
     // Without room below it, as from a bar at the foot of the window, it opens upwards.
     const height = panel?.offsetHeight ?? 0
     if (place.top + height > window.innerHeight - 8 && box.top - 4 - height >= 8) place.top = box.top - 4 - height
-    panel?.querySelector<HTMLElement>('button, input, select, textarea')?.focus()
+    panel?.querySelector<HTMLElement>('a[href], button, input, select, textarea')?.focus()
   }
 
   function close() {
@@ -109,12 +109,16 @@
     display: flex;
     justify-content: space-between;
     gap: 1rem;
+    /* A link, unlike a button, would add its padding to the width. */
+    box-sizing: border-box;
     width: 100%;
     padding: 0.3rem 0.5rem;
     text-align: left;
     background: transparent;
     border: 0;
     border-radius: 0.4rem;
+    color: inherit;
+    text-decoration: none;
   }
 
   .panel :global(.option:hover),

@@ -6,6 +6,7 @@
   import { session, signOut } from '../state/session.svelte'
   import { chooseTheme, theme, THEME_LABELS, THEMES } from '../state/theme.svelte'
   import { reloadForNextUser } from '../state/view.svelte'
+  import CalendarIcon from '../components/CalendarIcon.svelte'
   import Dropdown from '../popovers/task/Dropdown.svelte'
   import FilterBar from './FilterBar.svelte'
   import SearchBox from './SearchBox.svelte'
@@ -88,6 +89,19 @@
     </div>
 
     <div class="end">
+      <button
+        type="button"
+        class="icon-button"
+        title="Calendar feed"
+        data-popover="calendar"
+        aria-haspopup="dialog"
+        aria-expanded={popover.open === 'calendar'}
+        onclick={(event) => openPopover('calendar', event.currentTarget)}
+      >
+        <CalendarIcon size={16} />
+        <span class="sr-only">Calendar feed</span>
+      </button>
+
       <Dropdown class="icon-button" title="Theme">
         {#snippet label()}
           <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
@@ -178,6 +192,11 @@
     .middle {
       grid-column: 1 / -1;
       grid-row: 2;
+    }
+
+    /* On a phone the icons would otherwise cover the end of the view switcher. */
+    .start {
+      flex-wrap: wrap;
     }
   }
 

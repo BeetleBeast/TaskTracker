@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { LOCATION_MAX, mapLink } from '../../lib/location'
   import { reminderDtos, reminderLabel, validateReminders } from '../../lib/reminders'
   import { REPEAT_CHOICES } from '../../lib/repeat'
   import type { TaskForm } from '../../lib/task-edit'
@@ -14,6 +15,8 @@
     locked = false,
     selfId = null,
   }: { form: TaskForm; locked?: boolean; selfId?: number | null } = $props()
+
+  const map = $derived(mapLink(form.location, form.coordinates))
 
   const reminderSummary = $derived.by(() => {
     const rows = form.reminders
@@ -73,6 +76,20 @@
     <input type="text" autocomplete="off" maxlength="20" aria-label="Unit" placeholder="unit" disabled={locked} bind:value={form.progressUnit} />
   </div>
 </div>
+<label class="prop">
+  <span>Place</span>
+  <input type="text" autocomplete="off" maxlength={LOCATION_MAX} placeholder="Name or address" disabled={locked} bind:value={form.location} />
+</label>
+<label class="prop" title="In Google Maps, right-click the spot and click the numbers to copy them">
+  <span>Coordinates</span>
+  <input type="text" autocomplete="off" spellcheck="false" placeholder="lat, lng (optional)" disabled={locked} bind:value={form.coordinates} />
+</label>
+{#if map}
+  <div class="prop">
+    <span></span>
+    <a class="map" href={map} target="_blank" rel="noopener noreferrer">Open in Maps <span aria-hidden="true">↗</span></a>
+  </div>
+{/if}
 <div class="prop">
   <span>Blocked by</span>
   <BlockedByField bind:ids={form.blockedBy} {selfId} />
@@ -114,5 +131,10 @@
 
   .progress span {
     color: var(--muted);
+  }
+
+  .map {
+    padding: 0 0.4rem;
+    color: var(--accent);
   }
 </style>

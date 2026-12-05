@@ -28,3 +28,21 @@ describe('the priority picker', () => {
     expect(patchOf(task, { ...formOf(task), priority: '' }).priority).toBeNull()
   })
 })
+
+describe('the calendar button', () => {
+  const dated = (more: Partial<Task>) => {
+    const t = { ...task, dueDate: null, scheduledDate: null, ...more } as Task
+    return render(Properties, { props: { task: t, form: formOf(t) } }).body
+  }
+
+  it('is only there for a task with a date', () => {
+    expect(dated({})).not.toContain('Add to calendar')
+    expect(dated({ scheduledDate: '2026-12-10T00:00:00' })).toContain('Add to calendar')
+  })
+
+  it('sits by the due date, where it is in sight', () => {
+    const html = dated({ dueDate: '2026-12-10T23:59:00' })
+    expect(html.indexOf('Add to calendar')).toBeGreaterThan(html.indexOf('>Due<'))
+    expect(html.indexOf('Add to calendar')).toBeLessThan(html.indexOf('>Priority<'))
+  })
+})

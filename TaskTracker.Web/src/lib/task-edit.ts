@@ -1,4 +1,5 @@
 import type { NewTask, Status, Task, TaskPatch } from '../api/types'
+import { coordinatesText, LOCATION_MAX, parseCoordinates } from './location'
 import { reminderDtos, reminderKey, reminderRows, validateReminders, type ReminderRow } from './reminders'
 import { repeatChoice, ruleOf, type RepeatChoice } from './repeat'
 
@@ -30,6 +31,10 @@ export type TaskForm = {
   progressUnit: string
   assignee: string
   blockedBy: number[]
+  /** The place's name or address. */
+  location: string
+  /** `''` or `lat, lng`. */
+  coordinates: string
 }
 
 const TITLE_MAX = 200
@@ -58,6 +63,8 @@ export const formOf = (task: Task): TaskForm => ({
   progressUnit: task.progressUnit ?? '',
   assignee: task.assignee ?? '',
   blockedBy: [...(task.blockedBy ?? [])],
+  location: task.location ?? '',
+  coordinates: coordinatesText(task),
 })
 
 /** What a blank task looks like as a task, to add a new one as its changes. */
@@ -80,6 +87,9 @@ const BLANK = {
   progressUnit: null,
   assignee: null,
   blockedBy: [],
+  location: null,
+  latitude: null,
+  longitude: null,
 } as unknown as Task
 
 export const emptyForm = (): TaskForm => formOf(BLANK)
@@ -110,6 +120,8 @@ export function validateEdit(form: TaskForm): string[] {
   if (unit.length > UNIT_MAX) problems.push(`The unit can be at most ${UNIT_MAX} characters.`)
   if (form.assignee.trim().length > ASSIGNEE_MAX) problems.push(`The assignee can be at most ${ASSIGNEE_MAX} characters.`)
   problems.push(...validateReminders(form.reminders))
+  if (form.location.trim().length > LOCATION_MAX) problems.push(`The place can be at most ${LOCATION_MAX} characters.`)
+  if (parseCoordinates(form.coordinates) === 'invalid') problems.push('Coordinates must look like -36.848461, 174.763336.')
   return problems
 }
 
@@ -156,6 +168,14 @@ export function patchOf(task: Task, form: TaskForm): TaskPatch {
   if (form.progressUnit.trim() !== was.progressUnit) patch.progressUnit = form.progressUnit.trim() || null
   if (form.assignee.trim() !== was.assignee) patch.assignee = form.assignee.trim() || null
   if (!same(form.blockedBy, task.blockedBy ?? [])) patch.blockedBy = [...form.blockedBy]
+  if (form.location.trim() !== was.location.trim()) patch.location = form.location.trim() || null
+  const point = parseCoordinates(form.coordinates)
+  // The two come together or not at all. Unreadable text still counts as a change; validateEdit stops it being sent.
+  if (point === 'invalid' || coordinatesText(point ?? {}) !== was.coordinates) {
+    const sent = point === 'invalid' ? null : point
+    patch.latitude = sent?.latitude ?? null
+    patch.longitude = sent?.longitude ?? null
+  }
   return patch
 }
 

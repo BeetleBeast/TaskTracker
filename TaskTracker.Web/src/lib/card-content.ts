@@ -8,11 +8,11 @@ export type CardContent = {
   description: string
   /** How many of the extra lines the description may take. */
   descriptionLines: 2 | 3
-  /** Tags, links and who or what the task waits on, on one line. */
+  /** Place, tags, links and who or what the task waits on, on one line. */
   info: string
 }
 
-type Source = Partial<Pick<Task, 'description' | 'tags' | 'links' | 'waitingOn'>>
+type Source = Partial<Pick<Task, 'description' | 'tags' | 'links' | 'waitingOn' | 'location'>>
 
 /** How many map slots high the task's card is. */
 export const cardRows = (task: Source): 1 | 2 => (cardContent(task) ? 2 : 1)
@@ -29,6 +29,7 @@ export function cardContent(task: Source): CardContent | null {
   const description = (task.description ?? '').replace(/\s+/g, ' ').trim()
   const links = task.links?.length ?? 0
   const info = [
+    task.location ? `At ${task.location}` : '',
     (task.tags ?? []).map((tag) => `#${tag}`).join(' '),
     links === 0 ? '' : `${links} ${links === 1 ? 'link' : 'links'}`,
     task.waitingOn ? `Waiting on ${task.waitingOn}` : '',
