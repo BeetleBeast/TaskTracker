@@ -1,9 +1,10 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApi } from '../api/client'
 import type { Group, Task } from '../api/types'
+import { overlaps } from '../lib/group-map/geometry'
 import { data } from './data.svelte'
 import { addToGroups, changes, removeFromGroup, undoChange } from './group-changes.svelte'
-import { ensureStats, initMap, map, reset } from './map.svelte'
+import { ensureStats, initMap, map, reset, retidy } from './map.svelte'
 import { session } from './session.svelte'
 import { undo } from './undo.svelte'
 
@@ -237,6 +238,56 @@ describe('undoChange', () => {
     expect(session.needsLogin).toBe(true)
     expect(undo.entries).toHaveLength(1)
     expect(changes.busy).toBe(false)
+  })
+})
+
+describe('the layout after a change', () => {
+  /** Saves group lists, and lists the tasks as they now stand, so that the map can be laid out from them. */
+  function keeping(tasks: Task[], status = 200) {
+    const store = new Map(tasks.map((t) => [t.id, t]))
+    const stub = async (req: Request) => {
+      if (req.method === 'GET') return json({ items: [...store.values()], total: store.size })
+      const id = Number(new URL(req.url).pathname.split('/')[3])
+      const { groupIds } = (await req.clone().json()) as { groupIds: number[] }
+      if (status !== 200) return json({ title: 'No' }, status)
+      store.set(id, task(id, groupIds, `n${groupIds.length}`))
+      return json(store.get(id))
+    }
+    return createApi(stub as unknown as typeof fetch, 'http://localhost')
+  }
+  const together = () => overlaps(map.rects.get(1)!, map.rects.get(2)!)
+
+  it('overlaps two groups once a task is in both, and parts them again on undo', async () => {
+    const client = keeping([task(1, [1])])
+    await retidy(client)
+    expect(together()).toBe(false)
+
+    await addToGroups([task(1, [1])], [2], client)
+    await vi.waitFor(() => expect(together()).toBe(true))
+
+    await undoChange(client)
+    await vi.waitFor(() => expect(together()).toBe(false))
+  })
+
+  it('parts them when a task is taken out of one', async () => {
+    const client = keeping([task(1, [1, 2])])
+    await retidy(client)
+    expect(together()).toBe(true)
+
+    await removeFromGroup({ ...task(1, [1, 2]), title: 't' }, 2, client)
+
+    await vi.waitFor(() => expect(together()).toBe(false))
+  })
+
+  it('stays as it is when nothing was saved', async () => {
+    const client = keeping([task(1, [1])], 412)
+    await retidy(client)
+    const before = map.rects
+
+    await addToGroups([task(1, [1])], [2], client)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+
+    expect(map.rects).toBe(before)
   })
 })
 

@@ -1429,6 +1429,24 @@ describe('retidy', () => {
     expect(corners()).toEqual(computed)
   })
 
+  it('counts again when asked while an earlier count is still running, and lays out from the later one', async () => {
+    await laidOut([group(1), group(2)])
+    const counting = (first: number) => {
+      return stubApi((q) => {
+        if (!isCount(q)) return page([], q)
+        return json({ items: [], total: q.get('groupId') === '1' ? first : 1 })
+      })
+    }
+    const older = counting(400)
+    const newer = counting(1)
+
+    const [first, second] = await Promise.all([state.retidy(older.client), state.retidy(newer.client)])
+
+    expect(newer.calls.filter(isCount)).toHaveLength(2)
+    expect([first, second]).toEqual([false, true])
+    expect(state.map.rects.get(1)!.w).toBe(state.map.rects.get(2)!.w)
+  })
+
   it('keeps the layout when the sample fails, and says so', async () => {
     await laidOut([group(1)])
     const rects = state.map.rects

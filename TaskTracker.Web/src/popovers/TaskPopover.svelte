@@ -1,10 +1,10 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte'
-  import { buttonsFor, type MoveButton } from '../lib/status-moves'
+  import { buttonsFor, canSkip, type MoveButton } from '../lib/status-moves'
   import { patchOf } from '../lib/task-edit'
   import { data } from '../state/data.svelte'
   import { popover } from '../state/popover.svelte'
-  import { askWait, moveTasks, statusNotice } from '../state/status-changes.svelte'
+  import { askWait, moveTasks, skipOccurrence, statusNotice } from '../state/status-changes.svelte'
   import { loadSubtasks, subtasks } from '../state/subtasks.svelte'
   import { deleteOpenTask, duplicateOpenTask, extras, loadExtras } from '../state/task-extras.svelte'
   import { closeTask, discardTask, editor, openTask, saveTask } from '../state/task-popover.svelte'
@@ -70,6 +70,12 @@
     if (!saved) return
     if (button.to === 'Waiting') askWait([saved], opener)
     else await moveTasks([saved], button.to)
+  }
+
+  /** Saves what was typed first, as a move does. */
+  async function skip() {
+    const saved = await saveTask(undefined, { keepStatus: true })
+    if (saved) await skipOccurrence(saved)
   }
 
   const moveLabel = (button: MoveButton) =>
@@ -157,6 +163,9 @@
               {#each others as button (button.label)}
                 <button type="button" class="option" onclick={() => (close(), move(button))}>{moveLabel(button)}</button>
               {/each}
+              {#if canSkip(task)}
+                <button type="button" class="option" onclick={() => (close(), skip())}>Skip this time</button>
+              {/if}
             {/snippet}
           </Dropdown>
         {/if}

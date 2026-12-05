@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApi } from '../api/client'
-import type { Task } from '../api/types'
+import type { Group, Task } from '../api/types'
 import { data } from './data.svelte'
+import { map, retidy } from './map.svelte'
 import { popover } from './popover.svelte'
 import { session } from './session.svelte'
 import { statusNotice } from './status-changes.svelte'
@@ -26,6 +27,8 @@ function server(store: Record<number, Task>, write?: (call: Call) => Response | 
     calls.push(call)
     const id = Number(path.split('/')[3])
     await new Promise((resolve) => setTimeout(resolve, id === 1 && req.method === 'GET' ? 5 : 1))
+    // The list, which the map is laid out from.
+    if (path === '/api/Tasks') return json({ items: [], total: 0 })
     if (req.method === 'GET') return json(store[id])
     return write?.(call) ?? json({ ...store[id], ...(call.body as object), version: 's1' })
   }
@@ -198,6 +201,39 @@ describe('saveTask', () => {
     await saveTask(client)
     expect(writes(calls)).toEqual([])
     expect(editor.problems).toHaveLength(1)
+  })
+})
+
+describe('the map layout after a save', () => {
+  const group = (id: number) => ({ id, name: `g${id}`, parentId: null, taskCount: 1, archived: false }) as Group
+
+  /** Opens task `id` with the map laid out, and gives that layout. */
+  async function opened(id: number, more: Partial<Task> = {}) {
+    data.groups = [group(1), group(2)]
+    data.archivedGroups = []
+    const { client } = server({ [id]: task(id, more) })
+    await retidy(client)
+    await openTask(id, null, client)
+    return { client, before: map.rects }
+  }
+
+  it.each(['ToDo', 'Done'] as const)('is worked out again when the groups of a %s task change', async (status) => {
+    const { client, before } = await opened(40, { status })
+    editor.form!.groupIds = [2]
+
+    await saveTask(client)
+
+    await vi.waitFor(() => expect(map.rects).not.toBe(before))
+  })
+
+  it('stays as it is when the groups do not change', async () => {
+    const { client, before } = await opened(41)
+    editor.form!.title = 'New'
+
+    await saveTask(client)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+
+    expect(map.rects).toBe(before)
   })
 })
 

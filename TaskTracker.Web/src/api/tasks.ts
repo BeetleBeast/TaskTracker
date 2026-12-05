@@ -67,6 +67,11 @@ export async function completeTask(task: Pick<Task, 'id' | 'version'>, client = 
   return unwrap(await client.POST('/api/Tasks/{id}/complete', writing(task)))
 }
 
+/** Moves a repeating task to its next occurrence without counting this one as done. */
+export async function skipTask(task: Pick<Task, 'id' | 'version'>, client = api): Promise<Task> {
+  return unwrap(await client.POST('/api/Tasks/{id}/skip', writing(task)))
+}
+
 export async function reopenTask(task: Pick<Task, 'id' | 'version'>, client = api): Promise<Task> {
   return unwrap(await client.POST('/api/Tasks/{id}/reopen', writing(task)))
 }

@@ -1,5 +1,5 @@
 import { api, UnauthorizedError } from '../api/client'
-import { completeTask, deleteTask, patchTask, placeTask, reopenTask } from '../api/tasks'
+import { completeTask, deleteTask, patchTask, placeTask, reopenTask, skipTask } from '../api/tasks'
 import type { Status, Task, TaskPatch } from '../api/types'
 import { reasonOf } from '../api/unwrap'
 import { deleteOrder } from '../lib/board-selection'
@@ -142,6 +142,31 @@ export async function moveTasks(tasks: Task[], to: Status, wait?: Wait, client =
     statusNotice.undoable = last.length > 0
     saved(outcome.changes)
     if (outcome.signedOut) handleApiError(outcome.signedOut)
+  } finally {
+    statusNotice.busy = false
+  }
+}
+
+/** Skips the current occurrence of a repeating task. The API cannot take that back, so no undo. */
+export async function skipOccurrence(task: Task, client = api): Promise<void> {
+  if (statusNotice.busy) return
+  last = []
+  statusNotice.busy = true
+  statusNotice.undoable = false
+  statusNotice.message = ''
+  try {
+    const after = await skipTask(task, client)
+    statusNotice.message =
+      after.status === 'Done'
+        ? `Skipped “${task.title}”. That was its last time, so it is now Done.`
+        : `Skipped “${task.title}”: ${nextDue(after)}.`
+    saved([{ before: task, after }])
+  } catch (e) {
+    if (handleApiError(e)) return
+    console.error('Could not skip the task.', e)
+    statusNotice.message = [`Could not skip “${task.title}”.`, reasonOf(e)].filter(Boolean).join(' ')
+    // It may be refused because it changed elsewhere.
+    bump()
   } finally {
     statusNotice.busy = false
   }

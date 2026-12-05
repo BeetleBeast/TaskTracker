@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Status } from '../api/types'
-import { buttonsFor, canMove } from './status-moves'
+import { buttonsFor, canMove, canSkip } from './status-moves'
 import { ALL_STATUSES } from './status'
 
 /** The API's table (README, "Status moves"): from each status, where it may go. */
@@ -13,6 +13,16 @@ const allowed: Record<Status, Status[]> = {
   Done: ['ToDo'],
   Cancelled: ['ToDo'],
 }
+
+describe('canSkip', () => {
+  it.each(ALL_STATUSES)('a repeating task in %s only while it is open', (status) => {
+    expect(canSkip({ status, recurrence: 'FREQ=DAILY' })).toBe(status !== 'Done' && status !== 'Cancelled')
+  })
+
+  it('never a task that does not repeat', () => {
+    expect(canSkip({ status: 'ToDo', recurrence: null })).toBe(false)
+  })
+})
 
 describe('canMove', () => {
   it.each(ALL_STATUSES)('from %s follows the table', (from) => {

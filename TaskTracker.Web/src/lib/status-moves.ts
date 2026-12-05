@@ -1,4 +1,4 @@
-import { OPEN_STATUSES, type Status } from '../api/types'
+import { OPEN_STATUSES, type Status, type Task } from '../api/types'
 
 // Which status a task may move to, as the API allows it (README, "Status moves").
 
@@ -8,6 +8,11 @@ export function canMove(from: Status, to: Status): boolean {
   if (!OPEN_STATUSES.includes(from)) return to === 'ToDo'
   // Something not started yet has nothing to review.
   return !(from === 'Backlog' && to === 'InReview')
+}
+
+/** Whether the task has an occurrence to skip: it repeats and is not finished. */
+export function canSkip(task: Pick<Task, 'status' | 'recurrence'>): boolean {
+  return !!task.recurrence && OPEN_STATUSES.includes(task.status)
 }
 
 export type MoveButton = {

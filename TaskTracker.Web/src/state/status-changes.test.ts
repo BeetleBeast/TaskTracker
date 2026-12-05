@@ -5,7 +5,7 @@ import { data } from './data.svelte'
 import { popover } from './popover.svelte'
 import { clearSelection, selected, selectMany } from './selection.svelte'
 import { session } from './session.svelte'
-import { askWait, deleteTasks, moveTasks, reorderTask, statusNotice, undoMove, waiting } from './status-changes.svelte'
+import { askWait, deleteTasks, moveTasks, reorderTask, skipOccurrence, statusNotice, undoMove, waiting } from './status-changes.svelte'
 
 const task = (id: number, status: string, more: Partial<Task> = {}) =>
   ({ id, title: `t${id}`, status, version: `V${id}`, waitingOn: null, followUpDate: null, dueDate: null, ...more }) as Task
@@ -49,6 +49,64 @@ beforeEach(async () => {
   await moveTasks([], 'ToDo')
 })
 afterEach(() => vi.restoreAllMocks())
+
+describe('skipOccurrence', () => {
+  const repeating = () => task(1, 'ToDo', { recurrence: 'FREQ=WEEKLY' })
+  const after = (status: string, dueDate: string | null) =>
+    json(task(1, status, { dueDate, recurrence: 'FREQ=WEEKLY', version: 's1' }))
+
+  it('skips with the version, says when it is next due and has the views reload', async () => {
+    const { client, calls } = server(() => after('ToDo', '2026-12-14T09:00:00'))
+    const revision = data.revision
+
+    await skipOccurrence(repeating(), client)
+
+    expect(short(calls)).toEqual(['POST 1/skip "V1"'])
+    const day = new Date('2026-12-14T09:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+    expect(statusNotice).toMatchObject({ busy: false, undoable: false, message: `Skipped “t1”: next due ${day}.` })
+    expect(data.revision).toBe(revision + 1)
+  })
+
+  it('says that the last time makes it Done', async () => {
+    const { client } = server(() => after('Done', null))
+    selectMany([1])
+
+    await skipOccurrence(repeating(), client)
+
+    expect(statusNotice.message).toBe('Skipped “t1”. That was its last time, so it is now Done.')
+    expect(selected.has(1)).toBe(false)
+  })
+
+  it('says why it was refused, and has the views reload', async () => {
+    const { client } = server(() => json({ title: 'Task cannot be skipped', detail: 'It has open subtasks.' }, 409))
+    const revision = data.revision
+
+    await skipOccurrence(repeating(), client)
+
+    expect(statusNotice.message).toBe('Could not skip “t1”. It has open subtasks.')
+    expect(statusNotice.busy).toBe(false)
+    expect(data.revision).toBe(revision + 1)
+  })
+
+  it('sends the user to sign in on a 401', async () => {
+    const { client } = server(() => json({}, 401))
+
+    await skipOccurrence(repeating(), client)
+
+    expect(session.needsLogin).toBe(true)
+    expect(statusNotice).toMatchObject({ busy: false, message: '' })
+  })
+
+  it('ends the undo of the move before it', async () => {
+    await moveTasks([task(2, 'ToDo')], 'InProgress', undefined, server().client)
+    await skipOccurrence(repeating(), server(() => after('ToDo', null)).client)
+    const { client, calls } = server()
+
+    await undoMove(client)
+
+    expect(calls).toEqual([])
+  })
+})
 
 describe('moveTasks', () => {
   it('patches the status with the version, says so and has the views reload', async () => {

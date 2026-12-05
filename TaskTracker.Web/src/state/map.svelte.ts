@@ -259,14 +259,23 @@ export async function initMap(client = api): Promise<void> {
   }
 }
 
+/** Goes up with every retidy, so that only the latest one is laid out. */
+let tidying = 0
+
 /**
  * Lays data.groups out again from the newest tasks and counts, whatever is saved, and places every card
- * anew. False when that could not be done; the layout then stays. Never rejects.
+ * anew. False when that could not be done, or a later call took its place; the layout then stays.
+ * Never rejects.
  */
 export async function retidy(client = api): Promise<boolean> {
+  const mine = ++tidying
+  const latest = () => mine === tidying
   try {
     const tasks = await (sample = fetchSample(client))
-    if (groupsPending() || !(await computeLayout(tasks, client))) return false
+    if (!latest() || groupsPending()) return false
+    // Counts already under way may be from before what this call is for.
+    weighing = null
+    if (!(await computeLayout(tasks, client, latest))) return false
   } catch (e) {
     fail(e, RETIDY_ERROR)
     return false

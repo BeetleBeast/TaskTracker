@@ -15,7 +15,7 @@ import {
 } from '../lib/group-map/drop'
 import { withAncestors } from '../lib/group-map/regions'
 import { bump, data } from './data.svelte'
-import { groupParents, recountGroups, updateTasks } from './map.svelte'
+import { groupParents, recountGroups, retidy, updateTasks } from './map.svelte'
 import { handleApiError } from './session.svelte'
 import { recordChange, undo, undoChanges, undoLast } from './undo.svelte'
 
@@ -33,11 +33,14 @@ export const changes = $state({
 })
 
 /**
- * Takes in what the server saved and has every view load again. `changed` are the groups that tasks
- * joined or left, when they are all known: then only their counts on the map are out of date.
+ * Takes in what the server saved, has every view load again and, when tasks changed groups, lays the
+ * map out anew. `changed` are the groups that tasks joined or left, when they are all known: then only
+ * their counts on the map are out of date.
  */
-function refresh(result: DropResult, changed: number[] | null = null): void {
+function refresh(result: DropResult, client: typeof api, changed: number[] | null = null): void {
   updateTasks(result.saved)
+  // Not waited for: the change is saved, and the map says itself when it cannot be laid out.
+  if (result.saved.length > 0) void retidy(client)
   if (result.saved.length + result.changedElsewhere.length + result.failed.length === 0) return
   const since = data.revision
   bump()
@@ -57,6 +60,7 @@ async function save(
   send: () => Promise<DropResult>,
   label: (saved: number) => string,
   message: (result: DropResult) => string,
+  client: typeof api,
 ): Promise<void> {
   changes.busy = true
   changes.message = sending > 0 ? `Saving ${sending}…` : ''
@@ -67,12 +71,12 @@ async function save(
     record(result)
     changes.message = message(result)
     changes.undoable = result.saved.length > 0
-    refresh(result, changedGroups(before, result.saved))
+    refresh(result, client, changedGroups(before, result.saved))
   } catch (e) {
     changes.message = ''
     if (e instanceof DropInterruptedError) {
       record(e.result)
-      refresh(e.result)
+      refresh(e.result, client)
     }
     if (!handleApiError(e)) throw e
   } finally {
@@ -93,6 +97,7 @@ export async function addToGroups(tasks: Task[], add: number[], client = api, pa
     () => applyAddGroups(tasks, add, client, parents),
     (count) => `Added ${names.join(', ')} to ${count} ${count === 1 ? 'task' : 'tasks'}`,
     (result) => summarize(result, names),
+    client,
   )
 }
 
@@ -110,6 +115,7 @@ export async function removeFromGroup(task: Task, groupId: number, client = api)
     () => saveGroups([{ id, version, groupIds: removeGroupIds(task.groupIds, groupId) }], client),
     () => `Removed ${name} from ${title}`,
     (result) => summarizeRemove(result, name, title),
+    client,
   )
 }
 
@@ -124,10 +130,10 @@ export async function undoChange(client = api): Promise<void> {
     const result = await undoLast(client)
     changes.message = summarizeUndo(result)
     changes.undoable = false
-    refresh(result, changed)
+    refresh(result, client, changed)
   } catch (e) {
     changes.message = ''
-    if (e instanceof DropInterruptedError) refresh(e.result)
+    if (e instanceof DropInterruptedError) refresh(e.result, client)
     if (!handleApiError(e)) throw e
   } finally {
     changes.busy = false
