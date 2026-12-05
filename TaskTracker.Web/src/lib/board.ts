@@ -96,9 +96,10 @@ export function columnPager(
   }
 }
 
-/** How the Board orders each column: by due date (the API's default) or most important first. */
-export type BoardSort = 'due' | 'priority'
+/** How the Board orders each column: by due date (the API's default), most important first, or by hand. */
+export type BoardSort = 'due' | 'priority' | 'manual'
 
 export function sortQuery(by: BoardSort): Pick<TaskQuery, 'sort' | 'order'> {
+  if (by === 'manual') return { sort: 'Rank' }
   return by === 'priority' ? { sort: 'Priority', order: 'Desc' } : {}
 }

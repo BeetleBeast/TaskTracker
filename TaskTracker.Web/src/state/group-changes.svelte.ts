@@ -81,9 +81,8 @@ async function save(
 }
 
 /** Adds the groups to each task, keeping the ones it has. Never removes. */
-export async function addToGroups(tasks: Task[], add: number[], client = api): Promise<void> {
+export async function addToGroups(tasks: Task[], add: number[], client = api, parents = groupParents()): Promise<void> {
   if (changes.busy || tasks.length === 0 || add.length === 0) return
-  const parents = groupParents()
   // Only the groups some task lacks are worth naming, if any.
   const missing = add.filter((id) => tasks.some((t) => !withAncestors(t.groupIds, parents).has(id)))
   const names = (missing.length > 0 ? missing : add).map(nameOf)

@@ -20,6 +20,9 @@
   /** A Done task takes no changes but to how it is filed and who did it. */
   const locked = $derived(task?.status === 'Done')
   const parent = $derived(task && subtasks.of === task.id ? subtasks.parent : null)
+  const hasSubtasks = $derived(
+    task !== null && (subtasks.of === task.id ? subtasks.total : task.subtaskCount) > 0,
+  )
   const unsaved = $derived(task && editor.form ? Object.keys(patchOf(task, editor.form)).length : 0)
   const moves = $derived(task ? buttonsFor(task.status) : [])
   /** The likely next move gets the main button; the others go in the Move menu. */
@@ -173,9 +176,14 @@
               <button type="button" class="option danger" disabled={editor.saving} onclick={() => (close(), deleteOpenTask())}>Delete</button>
               <button type="button" class="option" onclick={() => (confirmingDelete = false)}>Keep it</button>
             {:else}
-              <button type="button" class="option" disabled={editor.saving} onclick={() => (close(), duplicateOpenTask())}>
-                Duplicate <span class="hint">with subtasks</span>
+              <button type="button" class="option" disabled={editor.saving} onclick={() => (close(), duplicateOpenTask(true))}>
+                Duplicate {#if hasSubtasks}<span class="hint">with subtasks</span>{/if}
               </button>
+              {#if hasSubtasks}
+                <button type="button" class="option" disabled={editor.saving} onclick={() => (close(), duplicateOpenTask(false))}>
+                  Duplicate <span class="hint">without subtasks</span>
+                </button>
+              {/if}
               <button type="button" class="option danger" onclick={() => (confirmingDelete = true)}>Delete…</button>
             {/if}
           {/snippet}

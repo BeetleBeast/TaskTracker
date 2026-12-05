@@ -1,11 +1,15 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte'
   import FirstSteps from '../../components/FirstSteps.svelte'
   import type { Status, Task } from '../../api/types'
   import { BOARD_STATUSES, sortQuery } from '../../lib/board'
   import { dropTarget } from '../../lib/board-drag'
   import { toTaskQuery } from '../../lib/filter'
+  import { selectedCards } from '../../state/board-cards.svelte'
+  import { forgetManual } from '../../state/board-manual.svelte'
   import { boardSort } from '../../state/board-sort.svelte'
   import { filter } from '../../state/filter.svelte'
+  import { changes } from '../../state/group-changes.svelte'
   import { askWait, moveTasks } from '../../state/status-changes.svelte'
   import BoardColumn from './BoardColumn.svelte'
 
@@ -17,7 +21,16 @@
   /** The Done area shows a moment later: changing the page as a drag starts can cancel it. */
   let doneShown = $state(false)
   let overDone = $state(false)
-  const loaded = new Map<Status, Task[]>()
+
+  /** The bar for the selected cards sits below the columns, which make room for it. */
+  const barShown = $derived(selectedCards().length > 0)
+
+  // What was said about adding to a group is said here; it is old news by the next visit, as is what
+  // the Manual sort loaded.
+  onDestroy(() => {
+    changes.message = ''
+    forgetManual()
+  })
 
   function ondragtasks(tasks: Task[] | null) {
     dragging = tasks
@@ -38,9 +51,9 @@
 
 <FirstSteps />
 
-<div class="board">
+<div class={['board', { 'with-bar': barShown }]}>
   {#each BOARD_STATUSES as status (status)}
-    <BoardColumn {status} {filterKey} {dragging} {loaded} {ondragtasks} {ondroptasks} />
+    <BoardColumn {status} {filterKey} {dragging} {ondragtasks} {ondroptasks} />
   {/each}
 </div>
 
@@ -96,5 +109,9 @@
     height: calc(100dvh - var(--topbar-height, 3.5rem) - 2rem);
     min-height: 16rem;
     overflow-x: auto;
+  }
+
+  .board.with-bar {
+    height: calc(100dvh - var(--topbar-height, 3.5rem) - 5.5rem);
   }
 </style>

@@ -2,20 +2,25 @@
   import type { Task } from '../api/types'
   import GroupMark from '../components/GroupMark.svelte'
   import { matchGroups } from '../lib/group-map/find'
+  import { drawnParents } from '../lib/group-map/groups-layout'
   import { groupOptions } from '../lib/groups'
+  import { selectedCards } from '../state/board-cards.svelte'
   import { data } from '../state/data.svelte'
   import { addToGroups, changes } from '../state/group-changes.svelte'
-  import { map } from '../state/map.svelte'
+  import { groupParents, map } from '../state/map.svelte'
   import { closePopover } from '../state/popover.svelte'
   import { selected } from '../state/selection.svelte'
+  import { view } from '../state/view.svelte'
 
-  // The keyboard and touch way to drop the selected tasks on a group. Only tasks on the map change,
-  // as only they have been seen here.
+  // Adds the selected tasks to a group: from the Board, and on the Map the keyboard and touch way to
+  // drop them on one. Only tasks with a card in that view change, as only they have been seen there.
 
   let text = $state('')
 
-  const tasks = $derived<Task[]>([...selected].flatMap((id) => map.tasks.get(id) ?? []))
-  const notOnMap = $derived(selected.size - tasks.length)
+  const onBoard = $derived(view.current === 'board')
+  const where = $derived(onBoard ? 'the Board' : 'the map')
+  const tasks = $derived<Task[]>(onBoard ? selectedCards() : [...selected].flatMap((id) => map.tasks.get(id) ?? []))
+  const notShown = $derived(selected.size - tasks.length)
   const groupsById = $derived(new Map(data.groups.map((g) => [g.id, g])))
   const matches = $derived(matchGroups(groupOptions(data.groups), text))
   const blocked = $derived(changes.busy || tasks.length === 0)
@@ -26,8 +31,10 @@
     if (blocked) return
     const chosen = tasks
     closePopover()
-    // What became of it is said on the map, with Undo.
-    void addToGroups(chosen, [groupId])
+    // The map's tree is that of its layout, which the Board may never have made.
+    const parents = onBoard ? drawnParents([...data.groups, ...data.archivedGroups]) : groupParents()
+    // What became of it is said in the view, with Undo.
+    void addToGroups(chosen, [groupId], undefined, parents)
   }
 
   function onsubmit(event: SubmitEvent) {
@@ -40,15 +47,13 @@
 <form {onsubmit}>
   {#if tasks.length === 0}
     <p>
-      {selected.size === 0
-        ? 'Select tasks on the map first.'
-        : 'None of the selected tasks is on the map.'}
+      {selected.size === 0 ? `Select tasks on ${where} first.` : `None of the selected tasks is on ${where}.`}
     </p>
   {:else}
     <p>
       Adds to {count(tasks.length)} and keeps their other groups.
-      {#if notOnMap > 0}
-        {count(notOnMap)} not on the map {notOnMap === 1 ? 'stays as it is' : 'stay as they are'}.
+      {#if notShown > 0}
+        {count(notShown)} not on {where} {notShown === 1 ? 'stays as it is' : 'stay as they are'}.
       {/if}
     </p>
   {/if}

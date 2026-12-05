@@ -5,13 +5,14 @@ import { data } from './data.svelte'
 import { popover } from './popover.svelte'
 import { session } from './session.svelte'
 import { statusNotice } from './status-changes.svelte'
+import { subtasks } from './subtasks.svelte'
 import { addTaskNote, deleteOpenTask, duplicateOpenTask, extras, loadExtras, saveLinks } from './task-extras.svelte'
 import { editor } from './task-popover.svelte'
 import { formOf } from '../lib/task-edit'
 
 const task = (id: number, more: Partial<Task> = {}) =>
   ({ id, title: `t${id}`, description: null, status: 'ToDo', dueDate: null, priority: null, tags: [], groupIds: [],
-     milestoneId: null, waitingOn: null, followUpDate: null, links: [], version: `V${id}`, ...more }) as Task
+     parentId: null, milestoneId: null, waitingOn: null, followUpDate: null, links: [], version: `V${id}`, ...more }) as Task
 
 const json = (body: unknown, status = 200) =>
   new Response(body === null ? null : JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -126,9 +127,35 @@ describe('duplicateOpenTask', () => {
   it('copies it and opens the copy', async () => {
     const { client, calls } = server()
     openOn(task(7))
-    await duplicateOpenTask(client)
-    expect(calls[0]).toMatchObject({ method: 'POST', path: '/api/Tasks/7/copy' })
+    await duplicateOpenTask(true, client)
+    expect(calls[0]).toMatchObject({ method: 'POST', path: '/api/Tasks/7/copy', body: {} })
     expect(editor.task?.id).toBe(50)
     expect(statusNotice.message).toBe('Duplicated “t7”.')
+  })
+
+  it('can leave the subtasks behind, and says so', async () => {
+    const { client, calls } = server()
+    openOn(task(7, { subtaskCount: 2 }))
+    await duplicateOpenTask(false, client)
+    expect(calls[0].body).toEqual({ includeSubtasks: false })
+    expect(statusNotice.message).toBe('Duplicated “t7” without its subtasks.')
+  })
+
+  it('puts the copy of a subtask under the same parent', async () => {
+    const { client, calls } = server()
+    openOn(task(7, { parentId: 3 }))
+    await duplicateOpenTask(true, client)
+    expect(calls[0].body).toEqual({ parentId: 3 })
+  })
+
+  it('makes it a task of its own when the parent is done, which takes no open subtasks', async () => {
+    const { client, calls } = server()
+    openOn(task(7, { parentId: 3, status: 'Done' }))
+    subtasks.of = 7
+    subtasks.parent = task(3, { status: 'Done' })
+    await duplicateOpenTask(true, client)
+    expect(calls[0].body).toEqual({})
+    subtasks.of = null
+    subtasks.parent = null
   })
 })

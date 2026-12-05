@@ -353,13 +353,19 @@ input[type="checkbox"]:disabled {
 
 /* What the last status change did, with its Undo. */
 .notice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
   position: fixed;
   bottom: 1rem;
-  left: 50%;
+  /* Centred without a transform: the menu of the Board's selection bar is placed fixed, against the page. */
+  left: 0;
+  right: 0;
+  margin-inline: auto;
   z-index: 30;
   width: max-content;
   max-width: calc(100% - 1.5rem);
-  transform: translateX(-50%);
 }
 
 /* A property list: a name, then its value or control, one per row. */

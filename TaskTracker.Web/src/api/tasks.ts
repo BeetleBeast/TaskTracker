@@ -106,10 +106,17 @@ export async function setTaskBlockedBy(task: Pick<Task, 'id' | 'version'>, block
   return unwrap(await client.PUT('/api/Tasks/{id}/blocked-by', { ...writing(task), body: { blockedBy } }))
 }
 
-/** A copy of the task and its subtasks, as new tasks. Returns the copy of the task itself. */
-export async function copyTask(id: number, client = api): Promise<Task> {
-  const result = unwrap(await client.POST('/api/Tasks/{id}/copy', { params: { path: { id } }, body: {} }))
+export type CopyOptions = components['schemas']['CopyTaskRequest']
+
+/** A copy of the task and, unless `options` says otherwise, its subtasks, as new tasks. Returns the copy of the task itself. */
+export async function copyTask(id: number, options: CopyOptions = {}, client = api): Promise<Task> {
+  const result = unwrap(await client.POST('/api/Tasks/{id}/copy', { params: { path: { id } }, body: options }))
   return result.root as Task
+}
+
+/** Puts the task before or after a sibling in the manual order. Without a version: only its place changes. */
+export async function placeTask(id: number, place: { before: number } | { after: number }, client = api): Promise<Task> {
+  return unwrap(await client.POST('/api/Tasks/{id}/move', { params: { path: { id } }, body: place }))
 }
 
 export async function deleteTask(task: Pick<Task, 'id' | 'version'>, client = api): Promise<void> {

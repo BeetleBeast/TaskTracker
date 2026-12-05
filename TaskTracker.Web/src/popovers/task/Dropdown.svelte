@@ -36,6 +36,9 @@
     place = { top: box.bottom + 4, left: Math.max(8, Math.min(box.left, window.innerWidth - 328)) }
     open = true
     await tick()
+    // Without room below it, as from a bar at the foot of the window, it opens upwards.
+    const height = panel?.offsetHeight ?? 0
+    if (place.top + height > window.innerHeight - 8 && box.top - 4 - height >= 8) place.top = box.top - 4 - height
     panel?.querySelector<HTMLElement>('button, input, select, textarea')?.focus()
   }
 

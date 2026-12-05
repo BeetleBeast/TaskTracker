@@ -23,7 +23,9 @@ export const SHORTCUTS: ShortcutGroup[] = [
       { combo: [['Click'], ['Enter']], what: 'Open the task' },
       { combo: [['Space']], what: 'Select or unselect it' },
       { combo: [['Ctrl', 'Click'], ['Shift', 'Click']], what: 'Select more than one' },
-      { combo: [['Drag']], what: 'On the Board: move it to another column, or onto Done' },
+      { combo: [['Drag']], what: 'On the Board: move it, with the other selected cards, to another column or onto Done' },
+      { combo: [['Ctrl', 'Click'], ['Space']], what: 'On the Board: selected cards get a bar to move, group or delete them at once' },
+      { combo: [['Drag'], ['Alt', '↑'], ['Alt', '↓']], what: 'On the Board, sorted Manual: reorder a task among its siblings' },
     ],
   },
   {

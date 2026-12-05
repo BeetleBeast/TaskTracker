@@ -3,8 +3,9 @@ import { createApi } from '../api/client'
 import type { Task } from '../api/types'
 import { data } from './data.svelte'
 import { popover } from './popover.svelte'
+import { clearSelection, selected, selectMany } from './selection.svelte'
 import { session } from './session.svelte'
-import { askWait, moveTasks, statusNotice, undoMove, waiting } from './status-changes.svelte'
+import { askWait, deleteTasks, moveTasks, reorderTask, statusNotice, undoMove, waiting } from './status-changes.svelte'
 
 const task = (id: number, status: string, more: Partial<Task> = {}) =>
   ({ id, title: `t${id}`, status, version: `V${id}`, waitingOn: null, followUpDate: null, dueDate: null, ...more }) as Task
@@ -28,8 +29,8 @@ function server(answer?: (call: Call, id: number) => Response | undefined) {
     await new Promise((resolve) => setTimeout(resolve, 1))
     flight.now--
     const id = Number(path.split('/')[3])
-    const status = path.endsWith('/complete') ? 'Done' : path.endsWith('/reopen') ? 'ToDo' : (call.body as Task).status
-    return answer?.(call, id) ?? json(task(id, status, { version: `s${++saves}` }))
+    const status = path.endsWith('/complete') ? 'Done' : path.endsWith('/reopen') ? 'ToDo' : (call.body as Task | undefined)?.status
+    return answer?.(call, id) ?? json(task(id, status!, { version: `s${++saves}` }))
   }
   return { client: createApi(stub as unknown as typeof fetch, 'http://localhost'), calls, flight }
 }
@@ -42,6 +43,7 @@ beforeEach(async () => {
   statusNotice.busy = false
   session.needsLogin = false
   popover.open = null
+  clearSelection()
   vi.spyOn(console, 'error').mockImplementation(() => {})
   // Forget the undo of the test before.
   await moveTasks([], 'ToDo')
@@ -182,5 +184,111 @@ describe('a refused change says why', () => {
     expect(statusNotice.message).toBe(
       '1 could not be put back: It was reopened as To do, but not moved back to In progress. It is blocked.',
     )
+  })
+})
+
+describe('selection after a move', () => {
+  it('drops the tasks that are finished, which no card shows any more', async () => {
+    const { client } = server()
+    selectMany([1, 2])
+    await moveTasks([task(1, 'ToDo')], 'Done', undefined, client)
+    await moveTasks([task(2, 'ToDo')], 'InProgress', undefined, client)
+    expect([...selected]).toEqual([2])
+  })
+})
+
+describe('deleteTasks', () => {
+  const gone = () => new Response(null, { status: 204 })
+  const held = (detail: string) => json({ detail }, 409)
+  const plain = (id: number, more: Partial<Task> = {}) => task(id, 'ToDo', { parentId: null, linkedTaskId: null, ...more })
+
+  it('deletes one at a time with the version, subtasks first, deselects them and reloads', async () => {
+    const { client, calls, flight } = server(gone)
+    const revision = data.revision
+    selectMany([1, 2, 3])
+
+    await deleteTasks([plain(1), plain(2, { parentId: 1 })], client)
+
+    expect(short(calls)).toEqual(['DELETE 2 "V2"', 'DELETE 1 "V1"'])
+    expect(flight.most).toBe(1)
+    expect([...selected]).toEqual([3])
+    expect(statusNotice).toMatchObject({ message: 'Deleted 2 tasks.', undoable: false, busy: false })
+    expect(data.revision).toBeGreaterThan(revision)
+  })
+
+  it('names the task when there is only one', async () => {
+    const { client } = server(gone)
+    await deleteTasks([plain(1)], client)
+    expect(statusNotice.message).toBe('Deleted “t1”.')
+  })
+
+  it('keeps what the server refuses, says why and leaves it selected', async () => {
+    const { client } = server((_, id) => (id === 1 ? held('Delete or move its subtasks first.') : gone()))
+    selectMany([1, 2])
+
+    await deleteTasks([plain(1), plain(2)], client)
+
+    expect([...selected]).toEqual([1])
+    expect(statusNotice.message).toBe('Deleted “t2”. 1 was kept: Delete or move its subtasks first.')
+  })
+
+  it('gives each reason once when tasks are kept for different ones', async () => {
+    const { client } = server((_, id) => held(id === 3 ? 'Others link to it.' : 'It has subtasks.'))
+    await deleteTasks([plain(1), plain(2), plain(3)], client)
+    expect(statusNotice.message).toBe('3 were kept: It has subtasks. Others link to it.')
+  })
+
+  it('offers no undo for the move before it', async () => {
+    const { client } = server((call) => (call.method === 'DELETE' ? gone() : undefined))
+    await moveTasks([task(1, 'ToDo')], 'InProgress', undefined, client)
+    await deleteTasks([plain(2)], client)
+    expect(statusNotice.undoable).toBe(false)
+    await undoMove(client)
+    expect(statusNotice.message).toBe('Deleted “t2”.')
+  })
+
+  it('stops at a 401 and asks to sign in', async () => {
+    const { client, calls } = server(() => json({}, 401))
+    await deleteTasks([plain(1), plain(2)], client)
+    expect(calls).toHaveLength(1)
+    expect(session.needsLogin).toBe(true)
+    expect(statusNotice.busy).toBe(false)
+  })
+
+  it('does nothing while another change is saving', async () => {
+    const { client, calls } = server(gone)
+    statusNotice.busy = true
+    await deleteTasks([plain(1)], client)
+    expect(calls).toEqual([])
+  })
+})
+
+describe('reorderTask', () => {
+  const placed = () => json(task(1, 'ToDo', { version: 'moved' }))
+
+  it('asks for the place without a version, says so and has the views reload', async () => {
+    const { client, calls } = server(placed)
+    const revision = data.revision
+
+    await reorderTask(task(1, 'ToDo'), { before: 2 }, client)
+
+    expect(calls).toEqual([{ method: 'POST', path: '/api/Tasks/1/move', ifMatch: null, body: { before: 2 } }])
+    expect(statusNotice).toMatchObject({ message: 'Reordered “t1”.', undoable: false, busy: false })
+    expect(data.revision).toBeGreaterThan(revision)
+  })
+
+  it('says why when it is refused, and reloads', async () => {
+    const { client } = server(() => json({ detail: 'Task 2 is not a sibling.' }, 400))
+    const revision = data.revision
+    await reorderTask(task(1, 'ToDo'), { after: 2 }, client)
+    expect(statusNotice.message).toContain('Could not reorder “t1”.')
+    expect(data.revision).toBeGreaterThan(revision)
+  })
+
+  it('does nothing while another change is saving', async () => {
+    const { client, calls } = server(placed)
+    statusNotice.busy = true
+    await reorderTask(task(1, 'ToDo'), { before: 2 }, client)
+    expect(calls).toEqual([])
   })
 })

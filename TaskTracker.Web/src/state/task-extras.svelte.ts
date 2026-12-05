@@ -19,6 +19,7 @@ import { updateTasks } from './map.svelte'
 import { popover } from './popover.svelte'
 import { handleApiError } from './session.svelte'
 import { statusNotice } from './status-changes.svelte'
+import { subtasks } from './subtasks.svelte'
 import { discardTask, editor, openTask } from './task-popover.svelte'
 
 /*
@@ -132,17 +133,26 @@ export async function deleteOpenTask(client = api): Promise<void> {
   }
 }
 
-/** Copies the open task with its subtasks, as saved, and opens the copy. */
-export async function duplicateOpenTask(client = api): Promise<void> {
+/** Copies the open task, as saved, with or without its subtasks, and opens the copy. */
+export async function duplicateOpenTask(withSubtasks: boolean, client = api): Promise<void> {
   const task = editor.task ? ($state.snapshot(editor.task) as Task) : null
   if (!task || editor.saving) return
   editor.saving = true
   editor.problems = []
+  // Beside the original. A done parent takes no open subtask, so that copy becomes a task of its own.
+  const parentDone = subtasks.of === task.id && subtasks.parent?.status === 'Done'
   try {
-    const copy = await copyTask(task.id, client)
+    const copy = await copyTask(
+      task.id,
+      {
+        ...(!withSubtasks && { includeSubtasks: false }),
+        ...(task.parentId !== null && !parentDone && { parentId: task.parentId }),
+      },
+      client,
+    )
     editor.saving = false
     statusNotice.undoable = false
-    statusNotice.message = `Duplicated “${task.title}”.`
+    statusNotice.message = `Duplicated “${task.title}”${withSubtasks ? '' : ' without its subtasks'}.`
     bump()
     if (editor.task?.id === task.id) await openTask(copy.id, popover.opener, client)
   } catch (e) {

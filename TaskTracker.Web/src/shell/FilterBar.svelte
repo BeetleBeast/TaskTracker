@@ -121,8 +121,13 @@
   {#if view.current === 'board'}
     <div class="sort" role="group" aria-label="Sort the Board">
       <span class="sort-label" aria-hidden="true">Sort:</span>
-      {#each [['due', 'Due date'], ['priority', 'Priority']] as const as [by, label] (by)}
-        <button type="button" aria-pressed={boardSort.by === by} onclick={() => setBoardSort(by)}>{label}</button>
+      {#each [['due', 'Due date'], ['priority', 'Priority'], ['manual', 'Manual']] as const as [by, label] (by)}
+        <button
+          type="button"
+          aria-pressed={boardSort.by === by}
+          title={by === 'manual' ? 'Your own order: drag cards, or Alt + ↑ / ↓' : undefined}
+          onclick={() => setBoardSort(by)}>{label}</button
+        >
       {/each}
     </div>
   {/if}

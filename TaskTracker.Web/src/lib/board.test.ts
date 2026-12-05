@@ -257,6 +257,10 @@ describe('sortQuery', () => {
     expect(sortQuery('priority')).toEqual({ sort: 'Priority', order: 'Desc' })
   })
 
+  it('asks for the manual order, for the Manual sort', () => {
+    expect(sortQuery('manual')).toEqual({ sort: 'Rank' })
+  })
+
   it('leaves the API default, by due date, otherwise', () => {
     expect(sortQuery('due')).toEqual({})
   })

@@ -1,17 +1,20 @@
 import { api, UnauthorizedError } from '../api/client'
-import { completeTask, patchTask, reopenTask } from '../api/tasks'
+import { completeTask, deleteTask, patchTask, placeTask, reopenTask } from '../api/tasks'
 import type { Status, Task, TaskPatch } from '../api/types'
 import { reasonOf } from '../api/unwrap'
+import { deleteOrder } from '../lib/board-selection'
+import type { Place } from '../lib/manual-order'
 import { STATUS_LABELS } from '../lib/status'
 import { canMove } from '../lib/status-moves'
 import { bump } from './data.svelte'
 import { updateTasks } from './map.svelte'
 import { openPopover } from './popover.svelte'
+import { selected } from './selection.svelte'
 import { handleApiError } from './session.svelte'
 
 /*
- * Moving tasks between statuses, one action at a time, and what to say about the last one. Only that
- * last one can be undone.
+ * Moving tasks between statuses, reordering them and deleting several, one action at a time, and what to
+ * say about the last one. Only the last move between statuses can be undone.
  */
 
 export const statusNotice = $state({ message: '', undoable: false, busy: false })
@@ -46,11 +49,15 @@ function send(task: Task, to: Status, more: TaskPatch, client: typeof api): Prom
 /** An undo that reopened a task and was then refused the rest; the message says so. */
 class HalfUndone extends Error {}
 
-type Outcome = { changes: Change[]; refused: number; reason: string; signedOut: unknown }
+type Outcome<R> = { changes: R[]; refused: number; reason: string; signedOut: unknown }
 
-/** Runs `step` over the items, a few at a time. A refused one does not stop the rest; a 401 does. */
-async function each<T extends { id: number }>(items: T[], step: (item: T) => Promise<Change>): Promise<Outcome> {
-  const outcome: Outcome = { changes: [], refused: 0, reason: '', signedOut: null }
+/** Runs `step` over the items, `atOnce` at a time. A refused one does not stop the rest; a 401 does. */
+async function each<T extends { id: number }, R = Change>(
+  items: T[],
+  step: (item: T) => Promise<R>,
+  atOnce = AT_ONCE,
+): Promise<Outcome<R>> {
+  const outcome: Outcome<R> = { changes: [], refused: 0, reason: '', signedOut: null }
   let next = 0
   const worker = async () => {
     while (!outcome.signedOut && next < items.length) {
@@ -67,7 +74,7 @@ async function each<T extends { id: number }>(items: T[], step: (item: T) => Pro
       }
     }
   }
-  await Promise.all(Array.from({ length: Math.min(AT_ONCE, items.length) }, worker))
+  await Promise.all(Array.from({ length: Math.min(atOnce, items.length) }, worker))
   return outcome
 }
 
@@ -92,6 +99,8 @@ function summary(changes: Change[], to: Status): string {
 /** Takes in what saved, and has every view load again. */
 function saved(changes: Change[]): void {
   if (changes.length === 0) return
+  // A finished task has no card left to unselect it by.
+  for (const { after } of changes) if (finished(after.status)) selected.delete(after.id)
   updateTasks(changes.map((c) => c.after))
   bump()
 }
@@ -136,6 +145,73 @@ export async function moveTasks(tasks: Task[], to: Status, wait?: Wait, client =
   } finally {
     statusNotice.busy = false
   }
+}
+
+/** Deletes the tasks, subtasks and linking tasks first. What the server refuses stays. No undo. */
+export async function deleteTasks(tasks: Task[], client = api): Promise<void> {
+  if (statusNotice.busy || tasks.length === 0) return
+  last = []
+  const batch = deleteOrder(tasks).slice(0, CAP)
+  const left = tasks.length - batch.length
+
+  statusNotice.busy = true
+  statusNotice.undoable = false
+  statusNotice.message = `Deleting ${batch.length}…`
+  try {
+    // Each different one is named: tasks are kept for more than one reason.
+    const reasons = new Set<string>()
+    // One at a time: the order matters.
+    const outcome = await each(
+      batch,
+      async (task) => {
+        try {
+          await deleteTask(task, client)
+        } catch (e) {
+          reasons.add(reasonOf(e))
+          throw e
+        }
+        return task
+      },
+      1,
+    )
+    const gone = outcome.changes
+    for (const task of gone) selected.delete(task.id)
+    statusNotice.message = [
+      gone.length === 1 ? `Deleted “${gone[0].title}”.` : gone.length > 1 ? `Deleted ${gone.length} tasks.` : '',
+      outcome.refused > 0
+        ? `${outcome.refused} ${outcome.refused === 1 ? 'was' : 'were'} kept: ${[...reasons].filter(Boolean).join(' ') || outcome.reason}`
+        : '',
+      left > 0 ? `${left} were left for another go.` : '',
+    ]
+      .filter(Boolean)
+      .join(' ')
+    // A refused one may have changed elsewhere.
+    if (gone.length + outcome.refused > 0) bump()
+    if (outcome.signedOut) handleApiError(outcome.signedOut)
+  } finally {
+    statusNotice.busy = false
+  }
+}
+
+/** Puts the task elsewhere in the manual order. */
+export async function reorderTask(task: Task, place: Place, client = api): Promise<void> {
+  if (statusNotice.busy) return
+  // The move before it can't be taken back any more: the task has a new version.
+  last = []
+  statusNotice.busy = true
+  statusNotice.undoable = false
+  statusNotice.message = ''
+  try {
+    await placeTask(task.id, place, client)
+    statusNotice.message = `Reordered “${task.title}”.`
+  } catch (e) {
+    if (handleApiError(e)) return
+    console.error('Could not reorder the task.', e)
+    statusNotice.message = [`Could not reorder “${task.title}”.`, reasonOf(e)].filter(Boolean).join(' ')
+  } finally {
+    statusNotice.busy = false
+  }
+  bump()
 }
 
 /** The task's earlier status, and for a wait what it was waiting on. */

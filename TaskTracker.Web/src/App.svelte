@@ -9,12 +9,14 @@
   import TopBar from './shell/TopBar.svelte'
   import { bump, data, loadReference } from './state/data.svelte'
   import { openPopover, popover } from './state/popover.svelte'
+  import { changes, undoChange } from './state/group-changes.svelte'
   import { health } from './state/health.svelte'
   import { clearOnEscape } from './state/selection.svelte'
   import { checkSignedIn, session, signedIn } from './state/session.svelte'
   import { statusNotice, undoMove } from './state/status-changes.svelte'
   import { view, writeAddress } from './state/view.svelte'
   import Board from './views/board/Board.svelte'
+  import SelectionBar from './views/board/SelectionBar.svelte'
   import Dashboard from './views/dashboard/Dashboard.svelte'
   import GroupMap from './views/group-map/GroupMap.svelte'
 
@@ -80,10 +82,19 @@
   <PopoverHost />
   <ShortcutTip />
   <div class="notice">
+    <!-- The Map says this itself, where it also takes Ctrl+Z. -->
+    {#if view.current === 'board'}
+      <Toast
+        message={changes.message}
+        lasting={changes.busy}
+        onundo={changes.undoable ? () => void undoChange() : undefined}
+      />
+    {/if}
     <Toast
       message={statusNotice.message}
       lasting={statusNotice.busy}
       onundo={statusNotice.undoable ? () => void undoMove() : undefined}
     />
+    {#if view.current === 'board'}<SelectionBar />{/if}
   </div>
 {/if}
