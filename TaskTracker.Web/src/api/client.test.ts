@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import { ChangedElsewhereError, UnauthorizedError, createApi, ifMatch } from './client'
+import { health, requestWorked } from '../state/health.svelte'
+import { ChangedElsewhereError, UnauthorizedError, appWatch, createApi, ifMatch } from './client'
 
 const reply = (status: number, body: unknown = {}) =>
   (async () =>
@@ -85,5 +86,17 @@ describe('an answer from what was kept', () => {
     expect(watch.cached).toHaveBeenCalledWith('2026-12-05T10:00:00.000Z')
     expect(watch.worked).not.toHaveBeenCalled()
     expect(watch.failed).not.toHaveBeenCalled()
+  })
+})
+
+describe('the app’s own client', () => {
+  it('asks what is wrong when it is given a kept answer, as the server’s own may come too late', async () => {
+    const report = { checks: [{ name: 'database', status: 'Unhealthy' }] }
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(report), { status: 503 })))
+    appWatch.cached!('2026-12-05T10:00:00.000Z')
+    await vi.waitFor(() => expect(health.problem).toBe('database'))
+    expect(health.cachedAt).toBe('2026-12-05T10:00:00.000Z')
+    vi.unstubAllGlobals()
+    requestWorked()
   })
 })

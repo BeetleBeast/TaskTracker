@@ -61,8 +61,14 @@ export function createApi(fetch?: typeof globalThis.fetch, baseUrl?: string, wat
   return client
 }
 
-export const api = createApi(undefined, undefined, {
+export const appWatch: Watch = {
   failed: () => void requestFailed(),
   worked: requestWorked,
-  cached: requestCached,
-})
+  cached(readAt) {
+    requestCached(readAt)
+    // The server's own answer may be a slow database error, which the worker does not wait for.
+    void requestFailed()
+  },
+}
+
+export const api = createApi(undefined, undefined, appWatch)

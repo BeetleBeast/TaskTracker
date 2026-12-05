@@ -88,6 +88,17 @@ async function showAll(shown: readonly Alert[], deps: Deps): Promise<void> {
   }
 }
 
+/** Every page: what is not read now is not looked at again. */
+async function dueBetween(window: { from: string; to: string }, deps: Deps): Promise<Task[]> {
+  const query = { remindFrom: window.from, remindTo: window.to, limit: 100 }
+  const found: Task[] = []
+  for (;;) {
+    const { items, total } = await deps.list(found.length === 0 ? query : { ...query, offset: found.length })
+    found.push(...items)
+    if (items.length === 0 || found.length >= total) return found
+  }
+}
+
 let looking = false
 
 export async function checkReminders(deps: Deps = real): Promise<void> {
@@ -97,8 +108,7 @@ export async function checkReminders(deps: Deps = real): Promise<void> {
     const now = deps.now()
     const window = alertWindow(readLast(deps.storage) ?? lastHeld, now)
     if (window.from < window.to) {
-      const { items } = await deps.list({ remindFrom: window.from, remindTo: window.to, limit: 100 })
-      await showAll(gather(alertsFor(items, window, now)), deps)
+      await showAll(gather(alertsFor(await dueBetween(window, deps), window, now)), deps)
     }
     writeLast(deps.storage, window.to)
   } catch (e) {

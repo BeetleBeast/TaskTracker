@@ -1056,15 +1056,15 @@
     "semantic_hash": ""
   },
   "TaskTracker.Web/src/api/client.test.ts": {
-    "mtime": 1796481917.7738304,
-    "seen": 1796483941.405843,
-    "ast_hash": "66c2c72a7a8a4282824354254e75a1a8",
+    "mtime": 1796496035.597936,
+    "seen": 1796496104.169039,
+    "ast_hash": "01d29db51f36b5595d1dd982963a61be",
     "semantic_hash": ""
   },
   "TaskTracker.Web/src/api/client.ts": {
-    "mtime": 1796481938.4686244,
-    "seen": 1796483941.405843,
-    "ast_hash": "1ae5a44b16cf7f2ee524cab9b62406d3",
+    "mtime": 1796496057.2859354,
+    "seen": 1796496104.169039,
+    "ast_hash": "2da9c39ae377eca5f39c463056ce0051",
     "semantic_hash": ""
   },
   "TaskTracker.Web/src/api/schema.d.ts": {
@@ -1356,15 +1356,15 @@
     "semantic_hash": ""
   },
   "TaskTracker.Web/src/state/data.svelte.ts": {
-    "mtime": 1796259170.300454,
-    "seen": 1796397773.4487445,
-    "ast_hash": "862e5773a7f4113b727fdd8588e27d80",
+    "mtime": 1796496057.2844162,
+    "seen": 1796496104.1997104,
+    "ast_hash": "249367a77b565c2288e823680bc4fefb",
     "semantic_hash": ""
   },
   "TaskTracker.Web/src/state/data.test.ts": {
-    "mtime": 1796259062.7855165,
-    "seen": 1796397773.4487445,
-    "ast_hash": "e19ed020907d884d20ed69fed85ace85",
+    "mtime": 1796496041.1456628,
+    "seen": 1796496104.1997104,
+    "ast_hash": "e78decca206a9b5695ceb11c995f4ae7",
     "semantic_hash": ""
   },
   "TaskTracker.Web/src/state/filter.svelte.ts": {
@@ -2130,15 +2130,15 @@
     "semantic_hash": ""
   },
   "TaskTracker.Web/src/state/task-extras.svelte.ts": {
-    "mtime": 1796428441.283317,
-    "seen": 1796428788.3112001,
-    "ast_hash": "968d95ff3763ffc3772da03f67e36623",
+    "mtime": 1796496057.3638573,
+    "seen": 1796496104.2049975,
+    "ast_hash": "b9865d5da27876dbbb94c8550051ae42",
     "semantic_hash": ""
   },
   "TaskTracker.Web/src/state/task-extras.test.ts": {
-    "mtime": 1796428408.202883,
-    "seen": 1796428788.3112001,
-    "ast_hash": "0a0a7395ae58e0715bd03ca588c23d93",
+    "mtime": 1796496035.599941,
+    "seen": 1796496104.2049975,
+    "ast_hash": "ec1cba34fcb9047aa3c4589c74aa1f36",
     "semantic_hash": ""
   },
   "docs/superpowers/plans/2026-12-03-web-task-window.md": {
@@ -2358,15 +2358,15 @@
     "semantic_hash": ""
   },
   "TaskTracker.Web/src/state/health.svelte.ts": {
-    "mtime": 1796481938.477761,
-    "seen": 1796483941.4280343,
-    "ast_hash": "21c5b93cc7fe82ff9a1c023187318aa1",
+    "mtime": 1796496057.274938,
+    "seen": 1796496104.2012706,
+    "ast_hash": "63acb7992fe6c3f31bc96efef5079450",
     "semantic_hash": ""
   },
   "TaskTracker.Web/src/state/health.test.ts": {
-    "mtime": 1796481917.7853146,
-    "seen": 1796483941.4280343,
-    "ast_hash": "ce4a2e5570b7e074cdc0d9fb0d5eb4a9",
+    "mtime": 1796496035.585241,
+    "seen": 1796496104.2012706,
+    "ast_hash": "9c39d330f62f2fb271d5f735fc682c5a",
     "semantic_hash": ""
   },
   "TaskTracker.Web/src/state/view.test.ts": {
@@ -2532,15 +2532,15 @@
     "semantic_hash": ""
   },
   "TaskTracker.Web/src/state/alerts.svelte.ts": {
-    "mtime": 1796481894.8450804,
-    "seen": 1796483941.4264941,
-    "ast_hash": "639fc935b1fcf6741e94fbda74bcc7b9",
+    "mtime": 1796496057.3332396,
+    "seen": 1796496104.1987426,
+    "ast_hash": "557875064a3ac6d98f506a4af3712723",
     "semantic_hash": ""
   },
   "TaskTracker.Web/src/state/alerts.test.ts": {
-    "mtime": 1796481876.6351297,
-    "seen": 1796483941.4264941,
-    "ast_hash": "39cd7fd9adfcd849304f2da6bda8a060",
+    "mtime": 1796496035.5989432,
+    "seen": 1796496104.1987426,
+    "ast_hash": "9bb4322bc28d9efcf49bfc03c895042e",
     "semantic_hash": ""
   },
   "TaskTracker.Web/src/state/install.svelte.ts": {
@@ -2580,15 +2580,15 @@
     "semantic_hash": ""
   },
   "TaskTracker.Web/src/sw/offline.test.ts": {
-    "mtime": 1796481976.7821717,
-    "seen": 1796483941.4310722,
-    "ast_hash": "6286f61751c5c674246e7e1d23d74d3b",
+    "mtime": 1796496035.5989432,
+    "seen": 1796496104.208505,
+    "ast_hash": "29e59470eb970375a610ee0c31ca5a94",
     "semantic_hash": ""
   },
   "TaskTracker.Web/src/sw/offline.ts": {
-    "mtime": 1796481976.7821717,
-    "seen": 1796483941.4310722,
-    "ast_hash": "45744f1bca51fac1d99e24592d4b4d72",
+    "mtime": 1796496057.3170886,
+    "seen": 1796496104.208505,
+    "ast_hash": "87178b685fbe1a4bc09a4491fb919a5c",
     "semantic_hash": ""
   },
   "TaskTracker.Web/src/sw/sw.ts": {

@@ -3,6 +3,7 @@ import {
   addNote,
   copyTask,
   deleteTask,
+  getTask,
   listCompletions,
   listNotes,
   setTaskLinks,
@@ -139,14 +140,15 @@ export async function duplicateOpenTask(withSubtasks: boolean, client = api): Pr
   if (!task || editor.saving) return
   editor.saving = true
   editor.problems = []
-  // Beside the original. A done parent takes no open subtask, so that copy becomes a task of its own.
-  const parentDone = subtasks.of === task.id && subtasks.parent?.status === 'Done'
   try {
+    // Beside the original. A done parent takes no open subtask, so that copy becomes a task of its own.
+    const loaded = subtasks.of === task.id ? subtasks.parent : null
+    const parent = task.parentId === null ? null : (loaded ?? (await getTask(task.parentId, client)))
     const copy = await copyTask(
       task.id,
       {
         ...(!withSubtasks && { includeSubtasks: false }),
-        ...(task.parentId !== null && !parentDone && { parentId: task.parentId }),
+        ...(task.parentId !== null && parent?.status !== 'Done' && { parentId: task.parentId }),
       },
       client,
     )

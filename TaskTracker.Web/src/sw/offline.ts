@@ -67,11 +67,13 @@ export function createData(env: DataEnv) {
     await env.forget()
   }
 
-  async function keep(url: string, response: Response): Promise<void> {
+  async function keep(url: string, response: Response, asked: number): Promise<void> {
     const headers = new Headers(response.headers)
     headers.set(CACHED_HEADER, env.now().toISOString())
     const copy = new Response(await response.blob(), { status: response.status, statusText: response.statusText, headers })
     const cache = await env.open()
+    // Reading the answer takes a while, and the user may have signed out in it.
+    if (asked !== epoch) return
     await cache.put(url, copy)
     const keys = await cache.keys()
     await Promise.all(keys.slice(0, Math.max(0, keys.length - env.max)).map((key) => cache.delete(key.url)))
@@ -91,7 +93,7 @@ export function createData(env: DataEnv) {
         // A full disk, or blocked storage, must not lose the answer itself.
         const copy = response.status === 200 ? response.clone() : null
         try {
-          if (copy) await keep(request.url, copy)
+          if (copy) await keep(request.url, copy, asked)
           else if (response.status === 404) await (await env.open()).delete(request.url)
         } catch (e) {
           console.warn('Could not keep the answer.', e)

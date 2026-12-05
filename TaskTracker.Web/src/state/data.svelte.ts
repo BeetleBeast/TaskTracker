@@ -2,6 +2,7 @@ import { api } from '../api/client'
 import { listGroups } from '../api/groups'
 import { listMilestones } from '../api/milestones'
 import type { Group, Milestone } from '../api/types'
+import { whenBack } from './health.svelte'
 import { handleApiError } from './session.svelte'
 
 export const data = $state({
@@ -38,3 +39,8 @@ export async function loadReference(client = api): Promise<void> {
 export function bump(): void {
   data.revision++
 }
+
+whenBack(() => {
+  bump()
+  loadReference().catch((e) => console.warn('Still could not load groups and milestones.', e))
+})

@@ -149,6 +149,27 @@ describe('data requests', () => {
     expect(kept.size).toBe(0)
   })
 
+  it('do not keep an answer that was still downloading at sign-out', async () => {
+    const { data, fetch, kept, forget } = setup()
+    let finish!: () => void
+    const body = new ReadableStream({
+      start: (stream) => {
+        finish = () => {
+          stream.enqueue(new TextEncoder().encode('the last user’s'))
+          stream.close()
+        }
+      },
+    })
+    fetch.mockResolvedValue(new Response(body, { status: 200 }))
+    const pending = data.respond(request, true)
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    await data.forget()
+    expect(forget).toHaveBeenCalled()
+    finish()
+    await pending
+    expect(kept.size).toBe(0)
+  })
+
   it('give the kept copy when the server is slow, and keep its late answer', async () => {
     const { data, fetch, kept } = setup({ timeoutMs: 5 })
     await data.respond(request, true)

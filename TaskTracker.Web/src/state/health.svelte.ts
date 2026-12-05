@@ -28,12 +28,21 @@ export function requestFailed(check: () => Promise<Problem | null> = diagnose): 
   return running
 }
 
+let back = () => {}
+
+/** What to do when the server answers again after kept data was shown: what is on screen is still the old. */
+export function whenBack(handler: () => void): void {
+  back = handler
+}
+
 export function requestWorked(): void {
+  const wasKept = health.cachedAt !== null
   successes++
   running = null
   health.checking = false
   health.problem = null
   health.cachedAt = null
+  if (wasKept) back()
 }
 
 /** The server could not be reached, and what it said before is shown instead. */

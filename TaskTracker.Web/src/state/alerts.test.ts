@@ -33,6 +33,18 @@ describe('checkReminders', () => {
     expect(stored.get(LAST)).toBe('2026-12-05T15:00:30')
   })
 
+  it('reads every page before it counts the time as looked over', async () => {
+    const many = Array.from({ length: 130 }, (_, i) => ({ ...task, id: i + 1 }) as Task)
+    list.mockImplementation(async (query) => {
+      const from = (query as { offset?: number }).offset ?? 0
+      return { items: many.slice(from, from + 100), total: many.length }
+    })
+    await checkReminders(deps())
+    expect(list).toHaveBeenCalledTimes(2)
+    expect(show).toHaveBeenCalledWith(expect.objectContaining({ title: '130 reminders' }))
+    expect(stored.get(LAST)).toBe('2026-12-05T15:00:30')
+  })
+
   it('does nothing while alerts are off or not allowed', async () => {
     alerts.on = false
     await checkReminders(deps())

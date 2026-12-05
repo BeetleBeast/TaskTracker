@@ -145,7 +145,15 @@ describe('duplicateOpenTask', () => {
     const { client, calls } = server()
     openOn(task(7, { parentId: 3 }))
     await duplicateOpenTask(true, client)
-    expect(calls[0].body).toEqual({ parentId: 3 })
+    expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ parentId: 3 })
+  })
+
+  it('reads the parent when it is not at hand, and does not put the copy under a done one', async () => {
+    const { client, calls } = server((call) => (call.path === '/api/Tasks/3' ? json(task(3, { status: 'Done' })) : undefined))
+    openOn(task(7, { parentId: 3, status: 'Done' }))
+    await duplicateOpenTask(true, client)
+    expect(calls[0]).toMatchObject({ method: 'GET', path: '/api/Tasks/3' })
+    expect(calls.find((c) => c.method === 'POST')?.body).toEqual({})
   })
 
   it('makes it a task of its own when the parent is done, which takes no open subtasks', async () => {

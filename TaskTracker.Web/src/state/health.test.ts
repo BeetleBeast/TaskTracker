@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Problem } from '../lib/health'
-import { health, requestCached, requestFailed, requestWorked } from './health.svelte'
+import { health, requestCached, requestFailed, requestWorked, whenBack } from './health.svelte'
 
 beforeEach(() => requestWorked())
 
@@ -82,5 +82,18 @@ describe('showing what was kept', () => {
     await requestFailed(async () => 'server')
     expect(health.cachedAt).toBe('2026-12-05T10:00:00.000Z')
     expect(health.problem).toBe('server')
+  })
+})
+
+describe('when the server is back', () => {
+  it('says so once, and only after something kept was shown', () => {
+    const back = vi.fn()
+    whenBack(back)
+    requestWorked()
+    expect(back).not.toHaveBeenCalled()
+    requestCached('2026-12-05T10:00:00.000Z')
+    requestWorked()
+    requestWorked()
+    expect(back).toHaveBeenCalledOnce()
   })
 })

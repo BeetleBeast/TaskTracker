@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApi } from '../api/client'
 import { bump, data, loadReference } from './data.svelte'
+import { requestCached, requestWorked } from './health.svelte'
 import { session } from './session.svelte'
 
 function stubApi(respond: (url: string) => Response) {
@@ -63,5 +64,15 @@ describe('bump', () => {
     bump()
     bump()
     expect(data.revision).toBe(2)
+  })
+})
+
+describe('when the server is back after kept data was shown', () => {
+  it('has the views read again', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const before = data.revision
+    requestCached('2026-12-05T10:00:00.000Z')
+    requestWorked()
+    expect(data.revision).toBe(before + 1)
   })
 })
