@@ -71,6 +71,52 @@ Or run `npm run build` once and restart the API, which then serves the app itsel
 | "Can't reach the TaskTracker server" | The API is running (step 4). |
 | Tasks fail to load although `/health` says `Healthy` | The database is probably a version behind: the API's window says `Invalid column name`. Run the upgrade scripts (step 2). `/health` only checks that the database can be reached. |
 
+### Running it in Docker, over HTTPS with Tailscale
+
+[`docker-compose.yml`](docker-compose.yml) runs SQL Server, the API with the built web app, and a Tailscale device named `tasks`. The app is then at `https://tasks.<your-tailnet>.ts.net`, reachable only by devices on your tailnet. No port is opened, and sign-in stays off.
+
+You need Docker Desktop, Tailscale signed in on this PC, and an x86-64 machine (the SQL Server image has no ARM build).
+
+**1. Allow certificates.** In the Tailscale admin console, DNS page: turn on MagicDNS, then HTTPS certificates. The name `tasks.<your-tailnet>.ts.net` is then listed in public certificate logs.
+
+**2. Write the settings, sign in and start.**
+
+```powershell
+.\scripts\new-env.ps1                 # writes .env: database password, host name, time zone
+docker compose up -d --build app      # the database and the app, not Tailscale yet
+docker compose run --rm --no-deps --entrypoint sh tailscale -c 'tailscaled --tun=userspace-networking --statedir=/var/lib/tailscale >/tmp/tailscaled.log 2>&1 & sleep 3; tailscale up --hostname=tasks --accept-dns=false'
+docker compose up -d                  # once the command above says Success
+```
+
+The third command shows a sign-in link and waits until you have used it. (The `tailscale` service itself only waits 60 seconds before it restarts with a new link.) Instead of the link you can create a one-time auth key in the console, add `TS_AUTHKEY=...` to `.env` and run only `docker compose up -d --build`. Starting the SQL Server container accepts Microsoft's licence for the Express edition.
+
+**3. Check it.** `docker compose exec tailscale tailscale status` must show `tasks`. Then open `https://tasks.<your-tailnet>.ts.net/health`. The first time takes up to a minute while the certificate is issued.
+
+If it shows `tasks-1`, another device has the name. Remove that one in the console, run `docker compose down`, then `docker volume rm tasktracker_tailscale-state`, and sign in again from step 2 (with a new auth key if you used one).
+
+**4. In the console, choose "Disable key expiry" for `tasks`.** Otherwise it signs out after 180 days and the app disappears. A device that signs in anew needs this again.
+
+**5. Bring your tasks over** (optional), from SQL Server on this PC. Stop a running `dotnet run` first.
+
+```powershell
+.\scripts\move-data-to-docker.ps1                          # from .\SQLEXPRESS, database TaskTracker
+.\scripts\move-data-to-docker.ps1 -SourceServer .          # another server
+```
+
+It only reads the source, and refuses if the Docker database already has anything in it (`-Force` replaces it).
+
+**6.** In Docker Desktop's settings, turn on "Start Docker Desktop when you sign in". The app is there only while this PC is on and Docker runs.
+
+**After pulling a new version:** `docker compose up -d --build`. New upgrade scripts run by themselves at the start, so back up first.
+
+**Take care:**
+
+- `docker compose down -v` deletes every task. Without `-v` the data stays.
+- The containers start again whenever Docker starts. To keep the app off, use `docker compose down`.
+- After moving your tasks, `dotnet run` still uses the old database on this PC. The two drift apart: use the Docker one.
+- There are no backups yet.
+- Keep `.env`. The database keeps the password it was first started with.
+
 ### Where things are
 
 [`TaskTracker.Api/Data/schema.sql`](TaskTracker.Api/Data/schema.sql) is the whole database setup in one plain SQL file. You can also open it (and the upgrade scripts next to it) in SSMS or Azure Data Studio and run them there.
