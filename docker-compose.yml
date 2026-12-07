@@ -1,0 +1,71 @@
+# TaskTracker over HTTPS on your own tailnet. See README "Running it in Docker".
+# No service publishes a port: the app trusts forwarded headers, so only Tailscale may reach it.
+name: tasktracker
+
+x-sql-image: &sql-image mcr.microsoft.com/mssql/server:2025-latest
+
+services:
+  db:
+    image: *sql-image
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Express
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:?run scripts/new-env.ps1 first}
+    volumes:
+      - db-data:/var/opt/mssql
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -C -b -Q 'SELECT 1'"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+    # "always", not "unless-stopped": quitting Docker Desktop counts as stopping by hand.
+    restart: always
+
+  # Runs once at each start: creates the tables, or adds what a newer version needs.
+  db-init:
+    image: *sql-image
+    entrypoint: ["/bin/bash", "/deploy/db-init.sh"]
+    environment:
+      SQLCMDPASSWORD: ${MSSQL_SA_PASSWORD}
+    volumes:
+      - ./deploy:/deploy:ro
+      - ./TaskTracker.Api/Data:/sql:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  app:
+    build: .
+    environment:
+      ConnectionStrings__TaskTracker: "Server=db;Database=TaskTracker;User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=True;MultipleActiveResultSets=True"
+      AllowedHosts: "${APP_HOST};localhost"
+      ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
+      Time__ZoneId: "${TIME_ZONE}"
+      TZ: "${TIME_ZONE}"
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+    # "always", not "unless-stopped": quitting Docker Desktop counts as stopping by hand.
+    restart: always
+
+  tailscale:
+    image: tailscale/tailscale:stable
+    hostname: tasks
+    environment:
+      TS_HOSTNAME: tasks
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_SERVE_CONFIG: /config/tailscale-serve.json
+      TS_AUTHKEY: ${TS_AUTHKEY:-}
+      # Sign in only when not signed in yet, so a restart never retries a used-up one-time key.
+      TS_AUTH_ONCE: "true"
+    volumes:
+      - tailscale-state:/var/lib/tailscale
+      - ./deploy:/config:ro
+    # "always", not "unless-stopped": quitting Docker Desktop counts as stopping by hand.
+    restart: always
+
+volumes:
+  db-data:
+  tailscale-state:
