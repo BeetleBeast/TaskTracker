@@ -354,6 +354,8 @@ public class CompletionsApiTests : IClassFixture<ApiFixture>
     {
         var parent = await Create(new { title = "Last one", dueDate = "2026-11-23T00:00:00", recurrence = "FREQ=WEEKLY;BYDAY=MO;COUNT=1" });
         await Create(new { title = "step", parentId = parent.Id });
+        // Read again: it has a subtask to count now.
+        parent = await Get(parent.Id);
 
         await AssertConflict(await Post(parent.Id, "skip"), "Task has open subtasks");
 

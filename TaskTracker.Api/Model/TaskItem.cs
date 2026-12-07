@@ -69,6 +69,14 @@ namespace TaskTracker.Api.Model
 
         public const int MaxAssigneeLength = 100;
 
+        // Where the task happens: a place name or address, and optionally its coordinates (both or neither),
+        // stored as decimal(9,6).
+        public string? Location { get; set; }
+        public decimal? Latitude { get; set; }
+        public decimal? Longitude { get; set; }
+
+        public const int MaxLocationLength = 200;
+
         public DateTime? DueDate { get; set; }
         public DateTime? ScheduledDate { get; set; }
 

@@ -1,72 +1,102 @@
 <script lang="ts">
-  import { api, UnauthorizedError } from './api/client'
-  import Login from './Login.svelte'
+  import { onMount } from 'svelte'
+  import Login from './account/Login.svelte'
+  import Toast from './components/Toast.svelte'
+  import { isTextEntry } from './lib/group-map/drag'
+  import ConnectionProblem from './shell/ConnectionProblem.svelte'
+  import PopoverHost from './shell/PopoverHost.svelte'
+  import ShortcutTip from './shell/ShortcutTip.svelte'
+  import TopBar from './shell/TopBar.svelte'
+  import { startAlerts } from './state/alerts.svelte'
+  import { bump, data, loadReference } from './state/data.svelte'
+  import { openPopover, popover } from './state/popover.svelte'
+  import { changes, undoChange } from './state/group-changes.svelte'
+  import { health } from './state/health.svelte'
+  import { clearOnEscape } from './state/selection.svelte'
+  import { checkSignedIn, session, signedIn } from './state/session.svelte'
+  import { statusNotice, undoMove } from './state/status-changes.svelte'
+  import { view, writeAddress } from './state/view.svelte'
+  import Board from './views/board/Board.svelte'
+  import SelectionBar from './views/board/SelectionBar.svelte'
+  import Dashboard from './views/dashboard/Dashboard.svelte'
+  import GroupMap from './views/group-map/GroupMap.svelte'
 
-  type View = 'loading' | 'tasks' | 'login' | 'error'
-
-  let view = $state<View>('loading')
-  let count = $state(0)
-  // Sign out is offered once we know accounts are on: the API answered 401 in this session,
-  // or a returning user's cookie is still good (manage/info answers 200).
-  let accountsOn = $state(false)
-  let signOutError = $state('')
-
-  async function checkSignedIn() {
-    try {
-      const response = await fetch('/api/account/manage/info', { credentials: 'same-origin' })
-      if (response.ok) accountsOn = true
-    } catch {
-      // Not knowing only hides the button; the tasks still show.
-    }
+  function load() {
+    // A failure is shown below, from data.loadError.
+    loadReference().catch((e) => console.error('Could not load groups and milestones.', e))
   }
 
-  async function load() {
-    view = 'loading'
-    try {
-      const { data } = await api.GET('/api/Tasks', { params: { query: { limit: 1 } } })
-      count = data?.total ?? 0
-      view = 'tasks'
-      if (!accountsOn) await checkSignedIn()
-    } catch (e) {
-      if (e instanceof UnauthorizedError) {
-        accountsOn = true
-        view = 'login'
-      } else view = 'error'
-    }
+  function onsignedin(email: string) {
+    signedIn(email)
+    load()
+    bump()
   }
 
-  async function signOut() {
-    signOutError = ''
-    try {
-      const response = await fetch('/api/account/logout', { method: 'POST', credentials: 'same-origin' })
-      if (!response.ok) {
-        signOutError = 'Could not sign out. Try again.'
-        return
-      }
-    } catch {
-      signOutError = 'Could not sign out. Try again.'
+  function onkeydown(event: KeyboardEvent) {
+    const typing = event.target instanceof Element && isTextEntry(event.target)
+    clearOnEscape(event, { typing, popover: popover.open !== null })
+    // N adds a task, G a group and M a milestone, from anywhere but a text box or an open window. On
+    // the Map, G already adds the selected tasks to a group.
+    // ? lists the shortcuts. It takes Shift on most keyboards, so it is checked on its own.
+    if (event.key === '?' && !event.ctrlKey && !event.metaKey && !event.altKey && !typing && popover.open === null && !event.defaultPrevented) {
+      event.preventDefault()
+      openPopover('shortcuts', document.querySelector<HTMLElement>('[data-popover="shortcuts"]'))
       return
     }
-    view = 'login'
+    const plain = !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && !event.repeat
+    if (!plain || typing || popover.open !== null || event.defaultPrevented) return
+    const kind = ({ n: 'task', g: 'group', m: 'milestone' } as const)[event.key.toLowerCase() as 'n' | 'g' | 'm']
+    if (!kind || (kind === 'group' && view.current === 'groups')) return
+    event.preventDefault()
+    const opener = document.querySelector<HTMLElement>(kind === 'task' ? '[data-popover="task"]' : '.new-more')
+    openPopover(kind, opener)
   }
 
-  load()
+  // Keeps the filter in the address.
+  $effect(() => writeAddress())
+
+  onMount(() => {
+    checkSignedIn()
+    load()
+    return startAlerts()
+  })
 </script>
 
-<main>
-  {#if view === 'loading'}
-    <p>Loading...</p>
-  {:else if view === 'login'}
-    <Login onsignedin={load} />
-  {:else if view === 'error'}
-    <p class="error" role="alert">Could not load tasks.</p>
-  {:else}
-    <h1>TaskTracker: {count} tasks</h1>
-  {/if}
-  {#if accountsOn && view !== 'login'}
-    <button onclick={signOut}>Sign out</button>
-    {#if signOutError}
-      <p class="error" role="alert">{signOutError}</p>
+<svelte:window {onkeydown} />
+
+{#if session.needsLogin}
+  <ConnectionProblem retry={false} />
+  <Login {onsignedin} />
+{:else}
+  <TopBar />
+  <main>
+    <ConnectionProblem />
+    <!-- The message above says more than this one would. -->
+    {#if data.loadError && !health.problem}<p class="error" role="alert">{data.loadError}</p>{/if}
+    {#if view.current === 'board'}
+      <Board />
+    {:else if view.current === 'groups'}
+      <GroupMap />
+    {:else}
+      <Dashboard />
     {/if}
-  {/if}
-</main>
+  </main>
+  <PopoverHost />
+  <ShortcutTip />
+  <div class="notice">
+    <!-- The Map says this itself, where it also takes Ctrl+Z. -->
+    {#if view.current === 'board'}
+      <Toast
+        message={changes.message}
+        lasting={changes.busy}
+        onundo={changes.undoable ? () => void undoChange() : undefined}
+      />
+    {/if}
+    <Toast
+      message={statusNotice.message}
+      lasting={statusNotice.busy}
+      onundo={statusNotice.undoable ? () => void undoMove() : undefined}
+    />
+    {#if view.current === 'board'}<SelectionBar />{/if}
+  </div>
+{/if}

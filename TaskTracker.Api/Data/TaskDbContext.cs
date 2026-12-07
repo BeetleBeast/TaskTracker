@@ -17,6 +17,7 @@ namespace TaskTracker.Api.Data
         public DbSet<TaskCompletion> Completions => Set<TaskCompletion>();
         public DbSet<Milestone> Milestones => Set<Milestone>();
         public DbSet<TaskDependency> Dependencies => Set<TaskDependency>();
+        public DbSet<CalendarFeed> CalendarFeeds => Set<CalendarFeed>();
 
         // Reminders are written with the anchor as its name ("Due"), so the database can read it (see TaskRepository).
         private static readonly JsonSerializerOptions ReminderJson = new() { Converters = { new JsonStringEnumConverter() } };
@@ -39,6 +40,15 @@ namespace TaskTracker.Api.Data
         {
             base.OnModelCreating(modelBuilder);
 
+            // The secret address of the calendar feed: at most one row.
+            modelBuilder.Entity<CalendarFeed>(feed =>
+            {
+                feed.ToTable("CalendarFeeds", t => t.HasCheckConstraint("CK_CalendarFeeds_Single", "[Id] = 1"));
+                feed.HasKey(f => f.Id);
+                feed.Property(f => f.Id).ValueGeneratedNever();
+                feed.Property(f => f.TokenHash).HasMaxLength(32).IsFixedLength().IsRequired();
+            });
+
             modelBuilder.Entity<TaskItem>(task =>
             {
                 task.ToTable("Tasks", t =>
@@ -48,6 +58,10 @@ namespace TaskTracker.Api.Data
                     t.HasCheckConstraint("CK_Tasks_ProgressTarget", "[ProgressTarget] IS NULL OR [ProgressTarget] > 0");
                     // A unit measures a progress or a target, so it needs one of them.
                     t.HasCheckConstraint("CK_Tasks_ProgressUnit", "[ProgressUnit] IS NULL OR [Progress] IS NOT NULL OR [ProgressTarget] IS NOT NULL");
+                    t.HasCheckConstraint("CK_Tasks_Latitude", "[Latitude] IS NULL OR [Latitude] BETWEEN -90 AND 90");
+                    t.HasCheckConstraint("CK_Tasks_Longitude", "[Longitude] IS NULL OR [Longitude] BETWEEN -180 AND 180");
+                    t.HasCheckConstraint("CK_Tasks_Coordinates",
+                        "([Latitude] IS NULL AND [Longitude] IS NULL) OR ([Latitude] IS NOT NULL AND [Longitude] IS NOT NULL)");
                 });
 
                 task.HasKey(t => t.Id);
@@ -75,6 +89,9 @@ namespace TaskTracker.Api.Data
                 task.Property(t => t.ProgressTarget).HasPrecision(18, 4);
                 task.Property(t => t.ProgressUnit).HasMaxLength(TaskItem.MaxProgressUnitLength);
                 task.Property(t => t.Assignee).HasMaxLength(TaskItem.MaxAssigneeLength);
+                task.Property(t => t.Location).HasMaxLength(TaskItem.MaxLocationLength);
+                task.Property(t => t.Latitude).HasPrecision(9, 6);
+                task.Property(t => t.Longitude).HasPrecision(9, 6);
 
                 // RRULE strings are short.
                 task.Property(t => t.Recurrence).HasMaxLength(500);

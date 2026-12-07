@@ -52,6 +52,15 @@ namespace TaskTracker.Api.Dtos
         [Description("Who the task is for, or who did it, e.g. Sam: free text, up to 100 characters after trimming; blank clears it. There are no accounts, so it grants nothing. Changeable on a Done task with PUT /api/tasks/{id}/assignee. Optional.")]
         public string? Assignee { get; set; }
 
+        [Description("Where the task happens: a place name or address, up to 200 characters after trimming; blank clears it. Optional.")]
+        public string? Location { get; set; }
+
+        [Description("The place's latitude in decimal degrees, -90 to 90, kept to 6 decimal places. Send it together with longitude or not at all. Optional; no location text is needed.")]
+        public decimal? Latitude { get; set; }
+
+        [Description("The place's longitude in decimal degrees, -180 to 180, kept to 6 decimal places. Send it together with latitude or not at all. Optional.")]
+        public decimal? Longitude { get; set; }
+
         [Description("Ids of existing groups this task belongs to, e.g. a project and a general direction at once. Up to 20; duplicates are merged. Optional. A task in a subgroup also counts as being in the groups above it, and a subtask counts as being in every group its parent is in (and the groups above those), so list only the most specific one.")]
         public List<int>? GroupIds { get; set; }
 
@@ -123,6 +132,9 @@ namespace TaskTracker.Api.Dtos
                 yield return new ValidationResult(
                     $"The Assignee field can be at most {TaskItem.MaxAssigneeLength} characters (after trimming spaces).", [nameof(Assignee)]);
 
+            foreach (var result in ValidateLocation())
+                yield return result;
+
             if (GroupIds is { } groupIds && TooManyGroups(groupIds.Distinct().Count()) is { } groupsProblem)
                 yield return new ValidationResult(groupsProblem, [nameof(GroupIds)]);
 
@@ -168,6 +180,23 @@ namespace TaskTracker.Api.Dtos
                     yield return new ValidationResult(
                         "ProgressUnit needs a progress or a progressTarget to measure. Send one of them with it, or leave the unit out.", [nameof(ProgressUnit)]);
             }
+        }
+
+        private IEnumerable<ValidationResult> ValidateLocation()
+        {
+            if (Location is { } location && location.Trim().Length > TaskItem.MaxLocationLength)
+                yield return new ValidationResult(
+                    $"The Location field can be at most {TaskItem.MaxLocationLength} characters (after trimming spaces).", [nameof(Location)]);
+
+            if (Latitude is < -90 or > 90)
+                yield return new ValidationResult("Latitude must be between -90 and 90.", [nameof(Latitude)]);
+            if (Longitude is < -180 or > 180)
+                yield return new ValidationResult("Longitude must be between -180 and 180.", [nameof(Longitude)]);
+
+            if (Latitude is null != Longitude is null)
+                yield return new ValidationResult(
+                    "Latitude and Longitude come together: send both or neither.",
+                    [Latitude is null ? nameof(Latitude) : nameof(Longitude)]);
         }
 
         /// <summary>The problem with a task in this many distinct groups, or null when it is allowed (an import names them instead of using ids).</summary>

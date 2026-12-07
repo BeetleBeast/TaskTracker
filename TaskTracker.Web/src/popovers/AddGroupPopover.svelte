@@ -1,0 +1,54 @@
+<script lang="ts">
+  import { groupOptions } from '../lib/groups'
+  import { data } from '../state/data.svelte'
+  import { drafts, submission } from '../state/popover.svelte'
+  import { submitGroup } from '../state/submit.svelte'
+  import ColorPicker from './ColorPicker.svelte'
+  import FormProblems from './FormProblems.svelte'
+  import Dropdown from './task/Dropdown.svelte'
+
+  const parentName = $derived(groupOptions(data.groups).find((g) => g.id === drafts.group.parentId)?.label ?? '')
+
+  function onsubmit(event: SubmitEvent) {
+    event.preventDefault()
+    submitGroup()
+  }
+</script>
+
+<form {onsubmit}>
+  <input class="big-input" type="text" autocomplete="off" aria-label="Group name" aria-required="true" placeholder="Group name" bind:value={drafts.group.name} />
+  <ColorPicker bind:value={drafts.group.color} />
+  <div class="chip-row">
+    <Dropdown class="chip" filled={drafts.group.parentId !== null} title="Put it inside another group">
+      {#snippet label()}↳ {parentName ? `Inside: ${parentName}` : 'Top level'}{/snippet}
+      {#snippet children(close)}
+        <button type="button" class="option" role="menuitemradio" aria-checked={drafts.group.parentId === null} onclick={() => ((drafts.group.parentId = null), close())}>Top level</button>
+        {#each groupOptions(data.groups) as { id, label } (id)}
+          <button type="button" class="option" role="menuitemradio" aria-checked={drafts.group.parentId === id} onclick={() => ((drafts.group.parentId = id), close())}>{label}</button>
+        {/each}
+      {/snippet}
+    </Dropdown>
+    <span class="preview">
+      {#if drafts.group.color}
+        <span class="dot" style:background={drafts.group.color}></span> How it looks on cards
+      {:else}
+        A colour is picked for it
+      {/if}
+    </span>
+  </div>
+  <FormProblems problems={submission.group.problems} />
+  <div class="form-footer">
+    <span><kbd>Enter</kbd> add</span>
+    <button type="submit" class="primary" disabled={submission.group.busy}>Add group</button>
+  </div>
+</form>
+
+<style>
+  .preview {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    color: var(--muted);
+    font-size: 0.8125rem;
+  }
+</style>

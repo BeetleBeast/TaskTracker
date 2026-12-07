@@ -30,6 +30,9 @@ namespace TaskTracker.Api.Dtos
                 ProgressTarget = task.ProgressTarget,
                 ProgressUnit = task.ProgressUnit,
                 Assignee = task.Assignee,
+                Location = task.Location,
+                Latitude = task.Latitude,
+                Longitude = task.Longitude,
                 GroupIds = [.. task.Memberships.Select(m => m.GroupId).Order()],
                 ParentId = task.ParentId,
                 LinkedTaskId = task.LinkedTaskId,
@@ -64,6 +67,9 @@ namespace TaskTracker.Api.Dtos
             if (patch.IsSet(nameof(TaskPatchRequest.ProgressTarget))) target.ProgressTarget = patch.ProgressTarget;
             if (patch.IsSet(nameof(TaskPatchRequest.ProgressUnit))) target.ProgressUnit = patch.ProgressUnit;
             if (patch.IsSet(nameof(TaskPatchRequest.Assignee))) target.Assignee = patch.Assignee;
+            if (patch.IsSet(nameof(TaskPatchRequest.Location))) target.Location = patch.Location;
+            if (patch.IsSet(nameof(TaskPatchRequest.Latitude))) target.Latitude = patch.Latitude;
+            if (patch.IsSet(nameof(TaskPatchRequest.Longitude))) target.Longitude = patch.Longitude;
             if (patch.IsSet(nameof(TaskPatchRequest.GroupIds))) target.GroupIds = patch.GroupIds;
             if (patch.IsSet(nameof(TaskPatchRequest.ParentId))) target.ParentId = patch.ParentId;
             if (patch.IsSet(nameof(TaskPatchRequest.LinkedTaskId))) target.LinkedTaskId = patch.LinkedTaskId;

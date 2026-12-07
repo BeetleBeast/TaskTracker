@@ -97,6 +97,9 @@ CREATE TABLE [dbo].[Tasks] (
     [ProgressTarget]      DECIMAL(18, 4) NULL,       -- the measure to reach, above 0
     [ProgressUnit]        NVARCHAR(20)   NULL,       -- what Progress is counted in, e.g. words, pages, EUR
     [Assignee]            NVARCHAR(100)  NULL,       -- who the task is for, or who did it (free text)
+    [Location]            NVARCHAR(200)  NULL,       -- where it happens: a place name or address
+    [Latitude]            DECIMAL(9, 6)  NULL,       -- the place's coordinates, both or neither
+    [Longitude]           DECIMAL(9, 6)  NULL,
     [ParentId]            INT            NULL,
     [LinkedTaskId]        INT            NULL,
     [Rank]                BIGINT         NOT NULL,   -- manual order among siblings (same ParentId, top level is one list); neighbours 1024 apart
@@ -118,6 +121,9 @@ CREATE TABLE [dbo].[Tasks] (
     CONSTRAINT [CK_Tasks_ProgressTarget] CHECK ([ProgressTarget] IS NULL OR [ProgressTarget] > 0),
     -- A unit measures a progress or a target, so it needs one of them.
     CONSTRAINT [CK_Tasks_ProgressUnit] CHECK ([ProgressUnit] IS NULL OR [Progress] IS NOT NULL OR [ProgressTarget] IS NOT NULL),
+    CONSTRAINT [CK_Tasks_Latitude] CHECK ([Latitude] IS NULL OR [Latitude] BETWEEN -90 AND 90),
+    CONSTRAINT [CK_Tasks_Longitude] CHECK ([Longitude] IS NULL OR [Longitude] BETWEEN -180 AND 180),
+    CONSTRAINT [CK_Tasks_Coordinates] CHECK (([Latitude] IS NULL AND [Longitude] IS NULL) OR ([Latitude] IS NOT NULL AND [Longitude] IS NOT NULL)),
 
     -- No cascade on either: SQL Server forbids cascade cycles on a self reference, and
     -- deleting a task never silently touches other tasks.
@@ -299,4 +305,15 @@ GO
 CREATE INDEX [IX_Groups_OwnerId]     ON [dbo].[Groups] ([OwnerId]);
 CREATE INDEX [IX_Milestones_OwnerId] ON [dbo].[Milestones] ([OwnerId]);
 CREATE INDEX [IX_Tasks_OwnerId]      ON [dbo].[Tasks] ([OwnerId]);
+GO
+
+-- The calendar feed's secret address, at most one. Only the SHA-256 of the secret is kept.
+CREATE TABLE [dbo].[CalendarFeeds] (
+    [Id]        INT        NOT NULL,
+    [TokenHash] BINARY(32) NOT NULL,
+    [CreatedAt] DATETIME2  NOT NULL,
+
+    CONSTRAINT [PK_CalendarFeeds] PRIMARY KEY ([Id]),
+    CONSTRAINT [CK_CalendarFeeds_Single] CHECK ([Id] = 1)
+);
 GO

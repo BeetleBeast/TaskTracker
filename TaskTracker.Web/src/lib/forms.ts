@@ -1,0 +1,63 @@
+import type { NewGroup, NewMilestone, NewTask } from '../api/types'
+import { createRequestOf, emptyForm, validateEdit, type TaskForm } from './task-edit'
+
+/** Adding a task uses the same form as editing one. */
+export type TaskDraft = TaskForm
+
+export type GroupDraft = { name: string; color: string; parentId: number | null }
+
+export type MilestoneDraft = { name: string; targetDate: string; groupId: number | null }
+
+const TITLE_MAX = 200
+const NAME_MAX = 100
+
+export function emptyTaskDraft(): TaskDraft {
+  return emptyForm()
+}
+
+export function emptyGroupDraft(): GroupDraft {
+  return { name: '', color: '', parentId: null }
+}
+
+export function emptyMilestoneDraft(): MilestoneDraft {
+  return { name: '', targetDate: '', groupId: null }
+}
+
+function validateName(raw: string, what: string): string[] {
+  const name = raw.trim()
+  if (name === '') return [`Give the ${what} a name.`]
+  const problems: string[] = []
+  if (name.length > NAME_MAX) problems.push(`The ${what} name can be at most ${NAME_MAX} characters.`)
+  if (name.includes('/')) problems.push(`The ${what} name cannot contain a slash.`)
+  return problems
+}
+
+export function validateTask(d: TaskDraft): string[] {
+  return validateEdit(d)
+}
+
+export function validateGroup(d: GroupDraft): string[] {
+  return validateName(d.name, 'group')
+}
+
+export function validateMilestone(d: MilestoneDraft): string[] {
+  return validateName(d.name, 'milestone')
+}
+
+export function taskRequest(d: TaskDraft): NewTask {
+  return createRequestOf(d)
+}
+
+export function groupRequest(d: GroupDraft): NewGroup {
+  const request: NewGroup = { name: d.name.trim() }
+  if (d.color.trim() !== '') request.color = d.color.trim()
+  if (d.parentId !== null) request.parentId = d.parentId
+  return request
+}
+
+export function milestoneRequest(d: MilestoneDraft): NewMilestone {
+  const request: NewMilestone = { name: d.name.trim() }
+  if (d.targetDate !== '') request.targetDate = `${d.targetDate}T00:00:00`
+  if (d.groupId !== null) request.groupId = d.groupId
+  return request
+}

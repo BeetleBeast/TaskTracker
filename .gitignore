@@ -483,13 +483,12 @@ $RECYCLE.BIN/
 # Vim temporary swap files
 *.swp
 
-# graphify: ignore machine-local and regenerable output. graph.json,
-# GRAPH_REPORT.md and manifest.json stay trackable so the graph can be shared.
-# To keep the whole folder out of git instead, replace these lines with: graphify-out/
-graphify-out/cache/
-graphify-out/cost.json
-graphify-out/graph.html
-graphify-out/.graphify_*
+# graphify: only graph.json is shared. The rest is local and rebuilt by `graphify update .`.
+graphify-out/*
+!graphify-out/graph.json
+
+# superpowers working files
+.superpowers/
 
 # Web UI: generated build output and dependencies
 TaskTracker.Api/wwwroot/

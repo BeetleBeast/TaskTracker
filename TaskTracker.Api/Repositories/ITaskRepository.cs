@@ -55,14 +55,19 @@ namespace TaskTracker.Api.Repositories
     public sealed record CompletionPage(List<TaskCompletion> Items, int Total);
 
     /// <summary>
-    /// What a task is blocked by and what it blocks, as the API reports it: <see cref="BlockedBy"/> and
-    /// <see cref="Blocking"/> are ids, lowest first, and <see cref="OpenBlockers"/> are those of the
-    /// blockers that are still open (neither Done nor Cancelled).
+    /// What a task's response needs from other rows: what it is blocked by and what it blocks
+    /// (<see cref="BlockedBy"/> and <see cref="Blocking"/> are ids, lowest first, and <see cref="OpenBlockers"/>
+    /// are those of the blockers that are still open, neither Done nor Cancelled), and how many direct subtasks
+    /// it has that are not Cancelled, and how many of those are Done.
     /// </summary>
     public sealed record TaskDependencyView(
         IReadOnlyList<int> BlockedBy, IReadOnlyList<int> OpenBlockers, IReadOnlyList<int> Blocking)
     {
         public static readonly TaskDependencyView None = new([], [], []);
+
+        public int SubtaskCount { get; init; }
+
+        public int SubtasksDone { get; init; }
 
         /// <summary>Whether at least one blocker is still open.</summary>
         public bool Blocked => OpenBlockers.Count > 0;
