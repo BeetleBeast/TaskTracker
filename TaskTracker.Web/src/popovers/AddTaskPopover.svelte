@@ -21,10 +21,10 @@
   const blank = emptyForm()
   // Only read when it opens: typing must not open or close the extra fields.
   let more = $state(
-    (['scheduledDate', 'customRule', 'tags', 'assignee', 'progress', 'progressTarget', 'progressUnit'] as const).some(
+    (['scheduledDate', 'tags', 'assignee', 'progress', 'progressTarget', 'progressUnit'] as const).some(
       (key) => drafts.task[key] !== blank[key],
     ) ||
-      drafts.task.repeat !== 'Never' ||
+      drafts.task.repeat.mode !== 'never' ||
       drafts.task.reminders.length > 0 ||
       drafts.task.blockedBy.length > 0,
   )

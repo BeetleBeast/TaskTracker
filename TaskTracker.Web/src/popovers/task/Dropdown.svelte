@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick, type Snippet } from 'svelte'
+  import { keptOnScreen } from '../../lib/panel'
 
   // A button that opens a small panel under it: a chip's picker or a menu. Escape and a click
   // elsewhere close it without closing the window it sits in.
@@ -8,6 +9,7 @@
     label,
     children,
     class: className = '',
+    name,
     title,
     disabled = false,
     filled = false,
@@ -16,6 +18,8 @@
     /** Gets a function that closes the panel and gives the focus back. */
     children: Snippet<[() => void]>
     class?: string
+    /** What the button is called when its text alone does not say. */
+    name?: string
     title?: string
     disabled?: boolean
     /** Shown as set (a chip with a value). */
@@ -28,6 +32,15 @@
   let panel = $state<HTMLElement>()
   let place = $state({ top: 0, left: 0 })
   const panelId = $props.id()
+
+  // What is in it can grow while it is open, as the repeat controls do.
+  $effect(() => {
+    const shown = panel
+    if (!shown) return
+    const observer = new ResizeObserver(() => (place.top = keptOnScreen(place.top, shown.offsetHeight, window.innerHeight)))
+    observer.observe(shown)
+    return () => observer.disconnect()
+  })
 
   async function toggle() {
     if (open) return close()
@@ -76,6 +89,7 @@
     class={['trigger', className, { filled }]}
     aria-expanded={open}
     aria-controls={panelId}
+    aria-label={name}
     {title}
     {disabled}
     bind:this={trigger}

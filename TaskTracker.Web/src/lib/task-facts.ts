@@ -3,7 +3,7 @@ import { groupOptions, milestoneOptions } from './groups'
 import { coordinatesText, mapLink } from './location'
 import { priorityLabel } from './priority'
 import { reminderLabel } from './reminders'
-import { repeatLabel } from './repeat'
+import { describeRepeat } from './repeat'
 import { STATUS_LABELS } from './status'
 
 // A task's details as the view lists them: only what has a value, under the edit window's names.
@@ -38,7 +38,7 @@ export function taskFacts(task: Task, context: FactContext): Fact[] {
   }
   add('Due', day(task.dueDate))
   add('Scheduled', day(task.scheduledDate))
-  if (task.recurrence) add('Repeat', repeatLabel(task.recurrence))
+  add('Repeat', describeRepeat(task.recurrence, task.dueDate ?? task.scheduledDate, task.repeatFrom))
   add('Reminders', (task.reminders ?? []).map(reminderLabel).join(', '))
   if (task.priority != null) add('Priority', priorityLabel(Number(task.priority)))
   add(
