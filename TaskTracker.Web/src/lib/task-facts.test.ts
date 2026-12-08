@@ -36,7 +36,7 @@ describe('taskFacts', () => {
       'Tags', 'Assignee', 'Progress', 'Place', 'Blocked by',
     ])
     expect(said['Due']).toContain('12')
-    expect(said['Repeat']).toBe('Every week')
+    expect(said['Repeat']).toBe('Weekly on Saturday')
     expect(said['Priority']).toBe('High 9')
     expect(said['Groups']).toBe('work / coding')
     expect(said['Milestone']).toBe('V1 (work)')

@@ -1,7 +1,7 @@
 import type { NewTask, Status, Task, TaskPatch } from '../api/types'
 import { coordinatesText, LOCATION_MAX, parseCoordinates } from './location'
 import { reminderDtos, reminderKey, reminderRows, validateReminders, type ReminderRow } from './reminders'
-import { repeatChoice, ruleOf, type RepeatChoice } from './repeat'
+import { anchorIn, draftOf, ruleOfDraft, validateRepeat, type RepeatDraft, type RepeatFrom } from './repeat'
 
 // The task form: made from a task, and turned back into only the fields that changed. Adding a task
 // uses it too: a new task is the changes made to a blank one.
@@ -22,9 +22,9 @@ export type TaskForm = {
   waitingOn: string
   /** `''` or `YYYY-MM-DD`. */
   followUpDate: string
-  repeat: RepeatChoice
-  /** The rule typed for a Custom repeat. */
-  customRule: string
+  repeat: RepeatDraft
+  /** Whether the next date counts from the schedule or from completing it. */
+  repeatFrom: RepeatFrom
   reminders: ReminderRow[]
   progress: string
   progressTarget: string
@@ -55,8 +55,8 @@ export const formOf = (task: Task): TaskForm => ({
   milestoneId: task.milestoneId ?? null,
   waitingOn: task.waitingOn ?? '',
   followUpDate: task.followUpDate?.slice(0, 10) ?? '',
-  repeat: repeatChoice(task.recurrence),
-  customRule: repeatChoice(task.recurrence) === 'Custom' ? (task.recurrence ?? '') : '',
+  repeat: draftOf(task.recurrence, task.dueDate ?? '', task.scheduledDate ?? ''),
+  repeatFrom: task.repeatFrom ?? 'Schedule',
   reminders: reminderRows(task.reminders),
   progress: numberText(task.progress),
   progressTarget: numberText(task.progressTarget),
@@ -106,9 +106,7 @@ export function validateEdit(form: TaskForm): string[] {
     const n = Number(priority)
     if (!/^\d+$/.test(priority) || n < 1 || n > 10) problems.push('Priority must be a whole number from 1 to 10.')
   }
-  if (form.repeat === 'Custom' && !form.customRule.trim()) problems.push('Type a repeat rule, such as FREQ=WEEKLY;BYDAY=MO.')
-  else if (form.repeat !== 'Never' && !form.dueDate && !form.scheduledDate)
-    problems.push('A repeating task needs a due or scheduled date.')
+  problems.push(...validateRepeat(form.repeat, anchorIn(form.dueDate, form.scheduledDate, form.repeat.dates)))
   // Both are YYYY-MM-DD, so they compare as text.
   if (form.scheduledDate && form.dueDate && form.scheduledDate > form.dueDate)
     problems.push('The scheduled date cannot be after the due date.')
@@ -159,8 +157,10 @@ export function patchOf(task: Task, form: TaskForm): TaskPatch {
     if (form.followUpDate !== was.followUpDate)
       patch.followUpDate = form.followUpDate ? `${form.followUpDate}T09:00:00` : null
   }
-  const rule = ruleOf(form.repeat, form.customRule)
-  if (rule !== ((task.recurrence ?? '').trim() || null)) patch.recurrence = rule
+  // Compared as the form would write them, so an untouched rule stays as it is stored.
+  const rule = ruleOfDraft(form.repeat)
+  if (rule !== ruleOfDraft(was.repeat)) patch.recurrence = rule
+  if (rule && form.repeatFrom !== was.repeatFrom) patch.repeatFrom = form.repeatFrom
   const reminders = reminderDtos(form.reminders)
   if (reminderKey(reminders) !== reminderKey(task.reminders ?? [])) patch.reminders = reminders
   if (form.progress.trim() !== was.progress) patch.progress = numberOrNull(form.progress)
@@ -197,7 +197,9 @@ export function rebase(base: Task, form: TaskForm, latest: Task): TaskForm {
   const was = formOf(base)
   const result: Record<string, unknown> = formOf(latest)
   for (const key of Object.keys(form) as (keyof TaskForm)[]) {
-    if (differs(form[key], was[key])) result[key] = form[key]
+    // A repeat counts as changed only if it would be saved differently: weekdays put back in another order do not.
+    const changed = key === 'repeat' ? ruleOfDraft(form.repeat) !== ruleOfDraft(was.repeat) : differs(form[key], was[key])
+    if (changed) result[key] = form[key]
   }
   return result as TaskForm
 }

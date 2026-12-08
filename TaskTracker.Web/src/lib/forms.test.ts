@@ -25,7 +25,7 @@ describe('empty drafts', () => {
       milestoneId: null,
       description: '',
       tags: '',
-      repeat: 'Never',
+      repeat: expect.objectContaining({ mode: 'never' }),
       reminders: [],
       blockedBy: [],
     })

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Task } from '../api/types'
+import { plainDraft } from './repeat'
 import { createRequestOf, emptyForm, formOf, patchOf, rebase, validateEdit } from './task-edit'
 
 const task = (more: Partial<Task> = {}) =>
@@ -18,6 +19,8 @@ const task = (more: Partial<Task> = {}) =>
     version: 'V1',
     ...more,
   }) as Task
+
+const daily = plainDraft(emptyForm().repeat, 'days')
 
 const edit = (change: Partial<ReturnType<typeof formOf>>, base = task()) => patchOf(base, { ...formOf(base), ...change })
 
@@ -103,7 +106,7 @@ describe('the fields beyond the basics', () => {
   })
 
   it('sends each as the API takes it', () => {
-    expect(edit({ scheduledDate: '2026-12-02', repeat: 'Daily' })).toEqual({
+    expect(edit({ scheduledDate: '2026-12-02', repeat: daily })).toEqual({
       scheduledDate: '2026-12-02T00:00:00',
       recurrence: 'FREQ=DAILY',
     })
@@ -120,7 +123,7 @@ describe('the fields beyond the basics', () => {
   })
 
   it('clears them with null or an empty list', () => {
-    expect(patchOf(full, { ...formOf(full), repeat: 'Never', reminders: [], progress: '', progressTarget: '', progressUnit: '', assignee: '', blockedBy: [], scheduledDate: '' })).toEqual({
+    expect(patchOf(full, { ...formOf(full), repeat: { ...formOf(full).repeat, mode: 'never' }, reminders: [], progress: '', progressTarget: '', progressUnit: '', assignee: '', blockedBy: [], scheduledDate: '' })).toEqual({
       recurrence: null,
       reminders: [],
       progress: null,
@@ -142,8 +145,8 @@ describe('the fields beyond the basics', () => {
 describe('validateEdit, the fields beyond the basics', () => {
   const ok = { ...formOf(task()) }
   it('wants a date for a repeat, a rule for a custom repeat and a schedule before the due date', () => {
-    expect(validateEdit({ ...ok, dueDate: '', repeat: 'Weekly' })).toEqual(['A repeating task needs a due or scheduled date.'])
-    expect(validateEdit({ ...ok, repeat: 'Custom', customRule: ' ' })).toEqual(['Type a repeat rule, such as FREQ=WEEKLY;BYDAY=MO.'])
+    expect(validateEdit({ ...ok, dueDate: '', repeat: daily })).toEqual(['A repeating task needs a due or scheduled date.'])
+    expect(validateEdit({ ...ok, repeat: { ...daily, mode: 'text', text: ' ' } })).toEqual(['Type a repeat rule, such as FREQ=WEEKLY;BYDAY=MO.'])
     expect(validateEdit({ ...ok, scheduledDate: '2026-12-09' })).toEqual(['The scheduled date cannot be after the due date.'])
   })
 
@@ -158,7 +161,7 @@ describe('validateEdit, the fields beyond the basics', () => {
 describe('createRequestOf', () => {
   it('sends the title and status, and only what was filled in', () => {
     expect(createRequestOf({ ...emptyForm(), title: ' Call ' })).toEqual({ title: 'Call', status: 'ToDo' })
-    expect(createRequestOf({ ...emptyForm(), title: 'Call', repeat: 'Daily', dueDate: '2026-12-04', blockedBy: [3] })).toEqual({
+    expect(createRequestOf({ ...emptyForm(), title: 'Call', repeat: daily, dueDate: '2026-12-04', blockedBy: [3] })).toEqual({
       title: 'Call',
       status: 'ToDo',
       dueDate: '2026-12-04T23:59:00',
@@ -203,5 +206,37 @@ describe('the place', () => {
       longitude: 2,
     })
     expect(createRequestOf({ ...emptyForm(), title: 'x' })).not.toHaveProperty('latitude')
+  })
+})
+
+describe('the repeat', () => {
+  const stored = task({ dueDate: '2026-12-14T09:00:00', recurrence: 'rrule:byday=th,mo;freq=weekly', repeatFrom: 'Completion' })
+
+  it('is not sent untouched, however it was written', () => {
+    expect(patchOf(stored, formOf(stored))).toEqual({})
+  })
+
+  it('sends "counts from" only when it changes and the task repeats', () => {
+    expect(patchOf(stored, { ...formOf(stored), repeatFrom: 'Schedule' })).toEqual({ repeatFrom: 'Schedule' })
+    const once = task()
+    expect(patchOf(once, { ...formOf(once), repeatFrom: 'Completion' })).toEqual({})
+  })
+
+  it('takes the counted-down rule when only the title was edited', () => {
+    const base = task({ dueDate: '2026-12-14T23:59:00', recurrence: 'FREQ=DAILY;COUNT=3' })
+    const latest = task({ dueDate: '2026-12-15T23:59:00', recurrence: 'FREQ=DAILY;COUNT=2' })
+    const form = rebase(base, { ...formOf(base), title: 'New' }, latest)
+    expect(patchOf(latest, form)).toEqual({ title: 'New' })
+  })
+})
+
+describe('rebase and the repeat', () => {
+  it('counts a repeat put back as it was as untouched', () => {
+    const base = task({ dueDate: '2026-12-14T23:59:00', recurrence: 'FREQ=WEEKLY;BYDAY=MO,TH;COUNT=3' })
+    const latest = task({ dueDate: '2026-12-17T23:59:00', recurrence: 'FREQ=WEEKLY;BYDAY=MO,TH;COUNT=2' })
+    const form = formOf(base)
+    // Monday off and on again.
+    const toggled = { ...form, repeat: { ...form.repeat, weekdays: ['TH' as const, 'MO' as const] } }
+    expect(patchOf(latest, rebase(base, toggled, latest))).toEqual({})
   })
 })

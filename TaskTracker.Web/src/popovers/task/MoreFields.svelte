@@ -1,11 +1,12 @@
 <script lang="ts">
   import { LOCATION_MAX, mapLink } from '../../lib/location'
   import { reminderDtos, reminderLabel, validateReminders } from '../../lib/reminders'
-  import { REPEAT_CHOICES } from '../../lib/repeat'
+  import { anchorIn, repeatSummary } from '../../lib/repeat'
   import type { TaskForm } from '../../lib/task-edit'
   import BlockedByField from './BlockedByField.svelte'
   import Dropdown from './Dropdown.svelte'
   import RemindersField from './RemindersField.svelte'
+  import RepeatField from './RepeatField.svelte'
 
   // The fields beyond the basics, as rows of a property list. On a Done task only who did it and
   // what it waited on can change.
@@ -25,14 +26,7 @@
     return rows.length === 1 ? reminderLabel(reminderDtos(rows)[0]) : `${rows.length} reminders`
   })
 
-  const REPEAT_LABELS: Record<(typeof REPEAT_CHOICES)[number], string> = {
-    Never: 'Never',
-    Daily: 'Every day',
-    Weekly: 'Every week',
-    Monthly: 'Every month',
-    Yearly: 'Every year',
-    Custom: 'Custom rule…',
-  }
+  const repeats = $derived(repeatSummary(form.repeat, anchorIn(form.dueDate, form.scheduledDate, form.repeat.dates), form.repeatFrom))
 </script>
 
 <label class="prop">
@@ -40,17 +34,11 @@
   <input type="date" disabled={locked} bind:value={form.scheduledDate} />
 </label>
 <div class="prop">
-  <label for="repeat-{selfId ?? 'new'}">Repeat</label>
-  <div class="stack">
-    <select id="repeat-{selfId ?? 'new'}" disabled={locked} bind:value={form.repeat}>
-      {#each REPEAT_CHOICES as choice (choice)}
-        <option value={choice}>{REPEAT_LABELS[choice]}</option>
-      {/each}
-    </select>
-    {#if form.repeat === 'Custom'}
-      <input type="text" autocomplete="off" spellcheck="false" placeholder="FREQ=WEEKLY;BYDAY=MO" aria-label="Repeat rule" disabled={locked} bind:value={form.customRule} />
-    {/if}
-  </div>
+  <span>Repeat</span>
+  <Dropdown class="value" name="Repeat: {repeats}" title={repeats} disabled={locked}>
+    {#snippet label()}{repeats}{/snippet}
+    {#snippet children()}<RepeatField bind:form />{/snippet}
+  </Dropdown>
 </div>
 <div class="prop">
   <span>Reminders</span>
@@ -107,12 +95,6 @@
   }
 
   :global(.prop .dropdown) {
-    min-width: 0;
-  }
-
-  .stack {
-    display: grid;
-    gap: 0.25rem;
     min-width: 0;
   }
 
