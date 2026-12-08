@@ -51,9 +51,13 @@ describe('SHORTCUTS', () => {
   it('lists the Map mouse gestures', () => {
     expect(has('Map', [['Drag']])).toBe(true)
     expect(has('Map', [['Double-click']])).toBe(true)
-    expect(has('Map', [['Right-click']])).toBe(true)
     expect(has('Map', [['Alt']])).toBe(true)
     expect(has('Map', [['Wheel'], ['+'], ['−']])).toBe(true)
+  })
+
+  it('lists the task menu and the edit key for cards on every view', () => {
+    expect(has('Task cards', [['Right-click'], ['Shift', 'F10']])).toBe(true)
+    expect(has('Task cards', [['E']])).toBe(true)
   })
 
   it('lists the ways to add a task, and the task window and search keys', () => {

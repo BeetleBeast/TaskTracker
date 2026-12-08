@@ -10,6 +10,7 @@
   import Popover from '../popovers/Popover.svelte'
   import ShortcutsPopover from '../popovers/ShortcutsPopover.svelte'
   import TaskPopover from '../popovers/TaskPopover.svelte'
+  import TaskView from '../popovers/TaskView.svelte'
   import WaitingPopover from '../popovers/WaitingPopover.svelte'
   import { closeGroup, closeMilestone } from '../state/manage.svelte'
   import { closePopover, popover, type PopoverKind } from '../state/popover.svelte'
@@ -20,7 +21,8 @@
     group: 'Add group',
     milestone: 'Add milestone',
     addToGroup: 'Add to group',
-    edit: 'Task',
+    view: 'Task',
+    edit: 'Edit task',
     editGroup: 'Group',
     editMilestone: 'Milestone',
     waiting: 'Waiting on',
@@ -30,7 +32,7 @@
   }
 
   /** Closing an open task, group or milestone keeps what was typed about it. */
-  const closers: Partial<Record<PopoverKind, () => void>> = { edit: closeTask, editGroup: closeGroup, editMilestone: closeMilestone }
+  const closers: Partial<Record<PopoverKind, () => void>> = { view: closeTask, edit: closeTask, editGroup: closeGroup, editMilestone: closeMilestone }
   const medium: readonly PopoverKind[] = ['task', 'group', 'milestone', 'editGroup', 'editMilestone', 'calendar', 'app']
 </script>
 
@@ -40,7 +42,7 @@
     <Popover
       title={titles[popover.open]}
       onclose={closers[popover.open] ?? closePopover}
-      size={popover.open === 'edit' || popover.open === 'shortcuts' ? 'wide' : medium.includes(popover.open) ? 'medium' : 'narrow'}
+      size={popover.open === 'view' || popover.open === 'edit' || popover.open === 'shortcuts' ? 'wide' : medium.includes(popover.open) ? 'medium' : 'narrow'}
     >
       {#snippet children()}
         {#if popover.open === 'task'}
@@ -51,6 +53,8 @@
           <AddMilestonePopover />
         {:else if popover.open === 'addToGroup'}
           <AddToGroupPopover />
+        {:else if popover.open === 'view'}
+          <TaskView />
         {:else if popover.open === 'edit'}
           <TaskPopover />
         {:else if popover.open === 'editGroup'}

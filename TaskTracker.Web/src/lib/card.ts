@@ -6,18 +6,19 @@ export const isRepeatClick = (event: Pick<MouseEvent, 'detail'>): boolean => eve
 
 /**
  * What a key does on a focused task card. Enter opens it, or selects it where there is nothing to open;
- * Space selects it. 'repeat' is a held key: still the card's, so that the page does not scroll, but it
- * does nothing more. Null for a key the card leaves alone.
+ * Space selects it; E edits it. 'repeat' is a held key: still the card's, so that the page does not
+ * scroll, but it does nothing more. Null for a key the card leaves alone.
  */
 export function cardKeyAction(
   key: string,
   repeat: boolean,
-  can: { open: boolean; select: boolean },
-): 'open' | 'select' | 'repeat' | null {
+  can: { open: boolean; select: boolean; edit?: boolean },
+): 'open' | 'select' | 'edit' | 'repeat' | null {
   const open = key === 'Enter' && can.open
   const select = !open && (key === 'Enter' || key === ' ') && can.select
-  if (!open && !select) return null
-  return repeat ? 'repeat' : open ? 'open' : 'select'
+  const edit = (key === 'e' || key === 'E') && can.edit === true
+  if (!open && !select && !edit) return null
+  return repeat ? 'repeat' : open ? 'open' : select ? 'select' : 'edit'
 }
 
 /**

@@ -21,7 +21,7 @@ import { popover } from './popover.svelte'
 import { handleApiError } from './session.svelte'
 import { statusNotice } from './status-changes.svelte'
 import { subtasks } from './subtasks.svelte'
-import { discardTask, editor, openTask } from './task-popover.svelte'
+import { discardTask, editor, editTask } from './task-popover.svelte'
 
 /*
  * What the open task holds besides its fields: notes and its history, read when it opens, and the
@@ -134,6 +134,42 @@ export async function deleteOpenTask(client = api): Promise<void> {
   }
 }
 
+/** A copy beside the original. A done parent takes no open subtask, so that copy becomes a task of its own. */
+async function copyBeside(task: Task, withSubtasks: boolean, client: typeof api): Promise<Task> {
+  const loaded = subtasks.of === task.id ? subtasks.parent : null
+  const parent = task.parentId === null ? null : (loaded ?? (await getTask(task.parentId, client)))
+  return copyTask(
+    task.id,
+    {
+      ...(!withSubtasks && { includeSubtasks: false }),
+      ...(task.parentId !== null && parent?.status !== 'Done' && { parentId: task.parentId }),
+    },
+    client,
+  )
+}
+
+const duplicated = (task: Task, withSubtasks: boolean) =>
+  `Duplicated “${task.title}”${withSubtasks ? '' : ' without its subtasks'}.`
+
+/** Copies a task from its card's menu. Nothing is opened; the notice says it. */
+export async function duplicateTask(task: Task, withSubtasks: boolean, client = api): Promise<void> {
+  if (statusNotice.busy) return
+  statusNotice.busy = true
+  statusNotice.undoable = false
+  statusNotice.message = ''
+  try {
+    await copyBeside(task, withSubtasks, client)
+    statusNotice.message = duplicated(task, withSubtasks)
+    bump()
+  } catch (e) {
+    if (handleApiError(e)) return
+    console.error('Could not duplicate the task.', e)
+    statusNotice.message = refused(`duplicate “${task.title}”`, e)
+  } finally {
+    statusNotice.busy = false
+  }
+}
+
 /** Copies the open task, as saved, with or without its subtasks, and opens the copy. */
 export async function duplicateOpenTask(withSubtasks: boolean, client = api): Promise<void> {
   const task = editor.task ? ($state.snapshot(editor.task) as Task) : null
@@ -141,22 +177,12 @@ export async function duplicateOpenTask(withSubtasks: boolean, client = api): Pr
   editor.saving = true
   editor.problems = []
   try {
-    // Beside the original. A done parent takes no open subtask, so that copy becomes a task of its own.
-    const loaded = subtasks.of === task.id ? subtasks.parent : null
-    const parent = task.parentId === null ? null : (loaded ?? (await getTask(task.parentId, client)))
-    const copy = await copyTask(
-      task.id,
-      {
-        ...(!withSubtasks && { includeSubtasks: false }),
-        ...(task.parentId !== null && parent?.status !== 'Done' && { parentId: task.parentId }),
-      },
-      client,
-    )
+    const copy = await copyBeside(task, withSubtasks, client)
     editor.saving = false
     statusNotice.undoable = false
-    statusNotice.message = `Duplicated “${task.title}”${withSubtasks ? '' : ' without its subtasks'}.`
+    statusNotice.message = duplicated(task, withSubtasks)
     bump()
-    if (editor.task?.id === task.id) await openTask(copy.id, popover.opener, client)
+    if (editor.task?.id === task.id) await editTask(copy.id, popover.opener, client)
   } catch (e) {
     if (handleApiError(e)) return
     console.error('Could not duplicate the task.', e)

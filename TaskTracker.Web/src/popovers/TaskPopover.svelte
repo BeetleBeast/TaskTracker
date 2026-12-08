@@ -7,7 +7,7 @@
   import { askWait, moveTasks, skipOccurrence, statusNotice } from '../state/status-changes.svelte'
   import { loadSubtasks, subtasks } from '../state/subtasks.svelte'
   import { deleteOpenTask, duplicateOpenTask, extras, loadExtras } from '../state/task-extras.svelte'
-  import { closeTask, discardTask, editor, openTask, saveTask } from '../state/task-popover.svelte'
+  import { closeTask, discardTask, editor, editTask, saveTask } from '../state/task-popover.svelte'
   import FormProblems from './FormProblems.svelte'
   import Subtasks from './Subtasks.svelte'
   import Dropdown from './task/Dropdown.svelte'
@@ -52,7 +52,7 @@
 
   /** Opens a subtask or the parent in this same window; what is typed here is kept. */
   async function show(id: number) {
-    await openTask(id, popover.opener)
+    await editTask(id, popover.opener)
     await tick()
     // The button that was pressed is gone, and the focus with it.
     document.querySelector<HTMLElement>('.popover')?.focus()

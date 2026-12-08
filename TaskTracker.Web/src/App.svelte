@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import Login from './account/Login.svelte'
+  import TaskMenu from './components/TaskMenu.svelte'
   import Toast from './components/Toast.svelte'
   import { isTextEntry } from './lib/group-map/drag'
   import ConnectionProblem from './shell/ConnectionProblem.svelte'
@@ -82,10 +83,11 @@
     {/if}
   </main>
   <PopoverHost />
+  <TaskMenu />
   <ShortcutTip />
   <div class="notice">
     <!-- The Map says this itself, where it also takes Ctrl+Z. -->
-    {#if view.current === 'board'}
+    {#if view.current !== 'groups'}
       <Toast
         message={changes.message}
         lasting={changes.busy}

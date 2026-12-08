@@ -90,10 +90,12 @@ describe('TaskCard with content to show', () => {
     expect(html({ size: 'compact', groups: [] })).not.toContain('class="end')
   })
 
-  it('has a complete button outside the clickable area', () => {
-    const body = html({ onopen: noop, oncomplete: noop })
-    expect(body).toContain('aria-label="Complete Write it"')
-    expect(body.indexOf('aria-label="Complete')).toBeGreaterThan(body.indexOf('role="button"'))
+  it('has no complete button: completing takes a deliberate action', () => {
+    for (const size of ['chip', 'compact', 'full'] as const) {
+      // Asked for the old way too, so that the button coming back would show.
+      const asked = { oncomplete: noop } as object
+      expect(html({ ...asked, onopen: noop, onselect: noop, size })).not.toContain('Complete')
+    }
   })
 })
 

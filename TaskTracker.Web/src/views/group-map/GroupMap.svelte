@@ -48,13 +48,12 @@
   import { closePopover, openPopover, popover } from '../../state/popover.svelte'
   import { search } from '../../state/search.svelte'
   import { selected, selectOnClick } from '../../state/selection.svelte'
-  import { moveTasks } from '../../state/status-changes.svelte'
-  import { openTask } from '../../state/task-popover.svelte'
+  import { closeTaskMenu, menu, openTaskMenu } from '../../state/task-menu.svelte'
+  import { editTask, openTask } from '../../state/task-popover.svelte'
   import { session } from '../../state/session.svelte'
   import { ui } from '../../state/ui.svelte'
   import { undo } from '../../state/undo.svelte'
-  import { Camera, pointIn } from './camera.svelte'
-  import CardMenu from './CardMenu.svelte'
+  import { Camera } from './camera.svelte'
   import DropChip from './DropChip.svelte'
   import { glide } from './glide'
   import GroupKey from './GroupKey.svelte'
@@ -242,7 +241,7 @@
     if (popover.open !== null) untrack(() => seek.stop())
   })
 
-  // Keys, buttons and the card menu.
+  // Keys, buttons and the task menu.
 
   function addSelectionToGroup(opener: HTMLElement | null) {
     if (selected.size === 0) seek.note = 'Select tasks first, then press G to add them to a group.'
@@ -270,7 +269,7 @@
     const target = event.target as Node
     const shortcut = mapShortcut(event, {
       typing: isTextEntry(target) || (target instanceof Element && target.closest('.search') !== null),
-      overlay: popover.open !== null || menu !== null,
+      overlay: popover.open !== null || menu.open !== null,
       onMap: target === document.body || (surface?.contains(target) ?? false),
     })
     if (!shortcut || !camera.ready) return
@@ -295,46 +294,29 @@
   }
 
   function remove(taskId: number, groupId: number) {
-    // The button or menu used goes away, and would take the focus with it.
+    // The button used goes away, and would take the focus with it.
     focusCard(taskId)
-    menu = null
     const task = map.tasks.get(taskId)
     if (changes.busy) seek.note = 'The last change is still saving. Try again.'
     else if (task) void removeFromGroup(task, groupId)
   }
 
-  let menu = $state.raw<{ taskId: number; x: number; y: number } | null>(null)
-
   // The menu belongs where its card was.
   $effect(() => {
     void camera.viewport
-    untrack(() => (menu = null))
+    untrack(() => closeTaskMenu(false))
   })
 
-  // A menu whose task has gone, or has no group of its own left, offers nothing, and would still keep
-  // the shortcuts off.
-  $effect(() => {
-    if (!menu) return
-    const task = map.tasks.get(menu.taskId)
-    if (!task || groupsOf(task, data.groups).length === 0) menu = null
-  })
-
-  function oncontextmenu(event: MouseEvent & { currentTarget: HTMLElement }) {
+  function oncontextmenu(event: MouseEvent) {
     // A finger resting on a card picks it up instead; selected, a full card has its own remove buttons.
     const press = (event as MouseEvent & { pointerType?: string }).pointerType
     if (press === 'touch' || press === 'pen') return event.preventDefault()
     const slot = (event.target as Element).closest<HTMLElement>('.slot')
+    // Off a card the browser's own menu shows.
     if (!slot || pointer.carried) return
     const task = map.tasks.get(Number(slot.dataset.taskId))
-    // Without a group there is nothing to offer, so the browser's own menu shows.
-    if (!task || groupsOf(task, data.groups).length === 0) return
-    event.preventDefault()
-    menu = { taskId: task.id, ...pointIn(event.currentTarget, event) }
-  }
-
-  function closeMenu(refocus: boolean) {
-    if (refocus && menu) focusCard(menu.taskId)
-    menu = null
+    const card = slot.querySelector<HTMLElement>('[role="button"]')
+    if (task && card) openTaskMenu(event, card, task, [...map.tasks.values()])
   }
 
   function onsurfacepointerdown(event: PointerEvent & { currentTarget: HTMLElement }) {
@@ -360,7 +342,6 @@
   const cards = $derived(
     camera.ready ? readingOrder(visibleCards(placed, visibleWorldRect(camera.viewport, camera.size)), map.rects) : [],
   )
-  const menuTask = $derived(menu ? map.tasks.get(menu.taskId) : undefined)
 
   const carried = $derived(pointer.carried ?? [])
   const lifted = $derived(new Set(carried.map((t) => t.id)))
@@ -486,7 +467,7 @@
                       selected={selected.has(card.id)}
                       onselect={(event) => selectOnClick(card.id, event)}
                       onopen={(element) => void openTask(card.id, element, undefined, task)}
-                      oncomplete={() => void moveTasks([task], 'Done')}
+                      onedit={(element) => void editTask(card.id, element, undefined, task)}
                       showContent={showsContent(lod, card.rows)}
                       onremovegroup={(groupId) => remove(card.id, groupId)}
                       touchSelects
@@ -581,19 +562,6 @@
     </button>
   </div>
 
-  {#if menu && menuTask}
-    <!-- Keyed, so that another card gets a menu that takes the focus again. -->
-    {#key menu}
-      <CardMenu
-        title={menuTask.title}
-        groups={groupsOf(menuTask, data.groups)}
-        at={menu}
-        busy={changes.busy}
-        onremove={(groupId) => remove(menuTask.id, groupId)}
-        onclose={closeMenu}
-      />
-    {/key}
-  {/if}
 
   <!-- Scrolling the key moves its entries under a drag. -->
   <div class="key" onscrollcapture={() => pointer.retarget()}>

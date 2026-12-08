@@ -6,7 +6,7 @@ import { popover } from './popover.svelte'
 import { session } from './session.svelte'
 import { statusNotice } from './status-changes.svelte'
 import { subtasks } from './subtasks.svelte'
-import { addTaskNote, deleteOpenTask, duplicateOpenTask, extras, loadExtras, saveLinks } from './task-extras.svelte'
+import { addTaskNote, deleteOpenTask, duplicateTask, duplicateOpenTask, extras, loadExtras, saveLinks } from './task-extras.svelte'
 import { editor } from './task-popover.svelte'
 import { formOf } from '../lib/task-edit'
 
@@ -45,6 +45,20 @@ const openOn = (t: Task) => {
   editor.form = formOf(t)
   popover.open = 'edit'
 }
+
+describe('duplicateTask', () => {
+  it('copies beside the original and opens nothing', async () => {
+    const { client, calls } = server()
+    popover.open = null
+
+    await duplicateTask(task(4, { parentId: null }), false, client)
+
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(['POST /api/Tasks/4/copy'])
+    expect(calls[0].body).toEqual({ includeSubtasks: false })
+    expect(popover.open).toBeNull()
+    expect(statusNotice.message).toBe('Duplicated “t4” without its subtasks.')
+  })
+})
 
 beforeEach(() => {
   session.needsLogin = false

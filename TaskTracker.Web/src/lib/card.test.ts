@@ -68,3 +68,17 @@ describe('cardClickAction', () => {
     expect(cardClickAction(click({ ctrlKey: true }), { open: true, select: false })).toBeNull()
   })
 })
+
+describe('cardKeyAction, E', () => {
+  it('edits where the card can be edited', () => {
+    const can = { open: true, select: true, edit: true }
+    expect(cardKeyAction('e', false, can)).toBe('edit')
+    expect(cardKeyAction('E', false, can)).toBe('edit')
+    // A held key does nothing more.
+    expect(cardKeyAction('e', true, can)).toBe('repeat')
+  })
+
+  it('is left alone where there is nothing to edit', () => {
+    expect(cardKeyAction('e', false, { open: true, select: true })).toBeNull()
+  })
+})
