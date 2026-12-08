@@ -168,6 +168,20 @@ export function summarizeRemove(r: DropResult, groupName: string, title: string)
   return `Could not remove ${groupName} from ${title}: ${why}.`
 }
 
+/** What taking one group off several tasks did. */
+export function summarizeRemoveMany(r: DropResult, groupName: string): string {
+  const saved = r.saved.length
+  const elsewhere = r.changedElsewhere.length
+  return [
+    saved > 0 ? `Removed ${groupName} from ${saved} ${saved === 1 ? 'task' : 'tasks'}.` : `${groupName} was not removed.`,
+    elsewhere > 0 ? `${elsewhere} changed elsewhere and ${elsewhere === 1 ? 'was' : 'were'} skipped.` : '',
+    r.failed.length > 0 ? `${r.failed.length} could not be saved.` : '',
+    r.capped > 0 ? `${r.capped} were left for another go.` : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
+}
+
 /** What a drop did, in plain sentences. `groupNames` are the names of the groups added. */
 export function summarize(r: DropResult, groupNames: string[]): string {
   const names = listOf(groupNames)

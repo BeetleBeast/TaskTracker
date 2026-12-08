@@ -4,6 +4,7 @@ import type { Status, Task, TaskPatch } from '../api/types'
 import { reasonOf } from '../api/unwrap'
 import { deleteOrder } from '../lib/board-selection'
 import type { Place } from '../lib/manual-order'
+import { priorityLabel } from '../lib/priority'
 import { STATUS_LABELS } from '../lib/status'
 import { canMove } from '../lib/status-moves'
 import { bump } from './data.svelte'
@@ -13,8 +14,8 @@ import { selected } from './selection.svelte'
 import { handleApiError } from './session.svelte'
 
 /*
- * Moving tasks between statuses, reordering them and deleting several, one action at a time, and what to
- * say about the last one. Only the last move between statuses can be undone.
+ * Moving tasks between statuses, changing their priority or due date, reordering and deleting them, one
+ * action at a time, and what to say about the last one. Only the last move or change can be undone.
  */
 
 export const statusNotice = $state({ message: '', undoable: false, busy: false })
@@ -27,7 +28,8 @@ export type Wait = { waitingOn: string; followUpDate: string }
 const CAP = 200
 const AT_ONCE = 4
 
-type Change = { before: Task; after: Task }
+/** `revert` is what undoes a change of a field; without it the change was a move between statuses. */
+type Change = { before: Task; after: Task; revert?: TaskPatch }
 let last: Change[] = []
 /** An action asked for while another was saving, which was not carried out. */
 let ignored = false
@@ -218,6 +220,67 @@ export async function deleteTasks(tasks: Task[], client = api): Promise<void> {
   }
 }
 
+const shortDay = (value: string) => {
+  const [year, month, date] = value.slice(0, 10).split('-').map(Number)
+  return new Date(year, month - 1, date).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+}
+
+type Field = 'priority' | 'dueDate'
+
+function fieldSummary(changes: Change[], field: Field, value: number | string | null): string {
+  if (changes.length === 0) return ''
+  const one = changes.length === 1 ? `“${changes[0].before.title}”` : null
+  const those = one ?? `${changes.length} tasks`
+  if (field === 'priority') {
+    return value === null ? `Cleared the priority of ${those}.` : `Set ${those} to ${priorityLabel(Number(value))}.`
+  }
+  if (value === null) return `Removed the due date of ${those}.`
+  return `${those} ${one ? 'is' : 'are'} now due ${shortDay(String(value))}.`
+}
+
+/** Gives the open tasks that differ this priority or due date. A finished one is left as it is. */
+export async function editTasks(tasks: Task[], field: Field, value: number | string | null, client = api): Promise<void> {
+  if (statusNotice.busy) return
+  const open = tasks.filter((task) => !finished(task.status))
+  const left = tasks.length - open.length
+  // A due date is a day here: the time it has is not a reason to change it.
+  const same = (task: Task) =>
+    field === 'dueDate'
+      ? (task.dueDate?.slice(0, 10) ?? null) === (value === null ? null : String(value).slice(0, 10))
+      : (task.priority ?? null) === value
+  const differ = open.filter((task) => !same(task))
+  const batch = differ.slice(0, CAP)
+  if (batch.length === 0) return
+
+  last = []
+  statusNotice.busy = true
+  statusNotice.undoable = false
+  statusNotice.message = `Saving ${batch.length}…`
+  try {
+    const outcome = await each(batch, async (before) => ({
+      before,
+      after: await patchTask(before, { [field]: value } as TaskPatch, client),
+      revert: { [field]: before[field] ?? null } as TaskPatch,
+    }))
+    last = outcome.changes
+    statusNotice.message = [
+      fieldSummary(outcome.changes, field, value),
+      left > 0 ? `${left} finished ${left === 1 ? 'task was left as it is' : 'tasks were left as they are'}.` : '',
+      outcome.refused > 0 ? `${outcome.refused} ${outcome.refused === 1 ? 'was' : 'were'} not changed: ${outcome.reason}` : '',
+      differ.length > batch.length ? `${differ.length - batch.length} were left for another go.` : '',
+    ]
+      .filter(Boolean)
+      .join(' ')
+    statusNotice.undoable = last.length > 0
+    saved(outcome.changes)
+    // A refused one may have changed elsewhere.
+    if (outcome.changes.length === 0 && outcome.refused > 0) bump()
+    if (outcome.signedOut) handleApiError(outcome.signedOut)
+  } finally {
+    statusNotice.busy = false
+  }
+}
+
 /** Puts the task elsewhere in the manual order. */
 export async function reorderTask(task: Task, place: Place, client = api): Promise<void> {
   if (statusNotice.busy) return
@@ -245,7 +308,8 @@ const earlier = (task: Task): TaskPatch => ({
   ...(task.status === 'Waiting' && { waitingOn: task.waitingOn, followUpDate: task.followUpDate }),
 })
 
-async function takeBack({ before, after }: Change, client: typeof api): Promise<Task> {
+async function takeBack({ before, after, revert }: Change, client: typeof api): Promise<Task> {
+  if (revert) return patchTask(after, revert, client)
   if (!finished(after.status)) {
     // Undoing a reopen of a dropped task drops it again.
     return patchTask(after, earlier(before), client)

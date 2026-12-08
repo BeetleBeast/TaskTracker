@@ -5,7 +5,7 @@ import { data } from './data.svelte'
 import { popover } from './popover.svelte'
 import { clearSelection, selected, selectMany } from './selection.svelte'
 import { session } from './session.svelte'
-import { askWait, deleteTasks, moveTasks, reorderTask, skipOccurrence, statusNotice, undoMove, waiting } from './status-changes.svelte'
+import { askWait, deleteTasks, editTasks, moveTasks, reorderTask, skipOccurrence, statusNotice, undoMove, waiting } from './status-changes.svelte'
 
 const task = (id: number, status: string, more: Partial<Task> = {}) =>
   ({ id, title: `t${id}`, status, version: `V${id}`, waitingOn: null, followUpDate: null, dueDate: null, ...more }) as Task
@@ -49,6 +49,49 @@ beforeEach(async () => {
   await moveTasks([], 'ToDo')
 })
 afterEach(() => vi.restoreAllMocks())
+
+describe('editTasks', () => {
+  const patched = () => server((call, id) => json(task(id, 'ToDo', { ...(call.body as object), version: `n${id}` })))
+
+  it('changes the open tasks that differ, and says what was left', async () => {
+    const { client, calls } = patched()
+    const revision = data.revision
+
+    await editTasks([task(1, 'ToDo', { priority: 3 }), task(2, 'ToDo', { priority: 9 }), task(3, 'Done')], 'priority', 9, client)
+
+    expect(short(calls)).toEqual(['PATCH 1 "V1"'])
+    expect(calls[0].body).toEqual({ priority: 9 })
+    expect(statusNotice).toMatchObject({ busy: false, undoable: true })
+    expect(statusNotice.message).toBe('Set “t1” to High 9. 1 finished task was left as it is.')
+    expect(data.revision).toBe(revision + 1)
+  })
+
+  it('gives each task its own earlier value back on undo', async () => {
+    const { client, calls } = patched()
+    await editTasks([task(1, 'ToDo', { priority: 3 }), task(2, 'ToDo', { priority: null })], 'priority', 9, client)
+    calls.length = 0
+
+    await undoMove(client)
+
+    expect(calls.map((c) => [c.path, c.body]).sort()).toEqual([
+      ['/api/Tasks/1', { priority: 3 }],
+      ['/api/Tasks/2', { priority: null }],
+    ])
+  })
+
+  it('compares due dates by day, so the time alone is not a change', async () => {
+    const { client, calls } = patched()
+    await editTasks([task(1, 'ToDo', { dueDate: '2026-12-09T09:00:00' })], 'dueDate', '2026-12-09T23:59:00', client)
+    expect(calls).toHaveLength(0)
+  })
+
+  it('says why a refused one was not changed', async () => {
+    const { client } = server(() => json({ title: 'No', detail: 'Due is before scheduled.' }, 400))
+    await editTasks([task(1, 'ToDo')], 'dueDate', '2026-12-09T23:59:00', client)
+    expect(statusNotice.message).toContain('Due is before scheduled.')
+    expect(statusNotice.undoable).toBe(false)
+  })
+})
 
 describe('skipOccurrence', () => {
   const repeating = () => task(1, 'ToDo', { recurrence: 'FREQ=WEEKLY' })

@@ -20,7 +20,9 @@ export const SHORTCUTS: ShortcutGroup[] = [
   {
     title: 'Task cards',
     keys: [
-      { combo: [['Click'], ['Enter']], what: 'Open the task' },
+      { combo: [['Click'], ['Enter']], what: 'Look at the task' },
+      { combo: [['E']], what: 'Edit it, from its card or while looking at it' },
+      { combo: [['Right-click'], ['Shift', 'F10']], what: 'Its menu: status, priority, due date, groups, delete; on a selected card, for all selected' },
       { combo: [['Space']], what: 'Select or unselect it' },
       { combo: [['Ctrl', 'Click'], ['Shift', 'Click']], what: 'Select more than one' },
       { combo: [['Drag']], what: 'On the Board: move it, with the other selected cards, to another column or onto Done' },
@@ -37,7 +39,6 @@ export const SHORTCUTS: ShortcutGroup[] = [
       { combo: [['Double-click']], what: 'Select every task in a group' },
       { combo: [['Drag']], what: 'From a card: drop it on a group (or its Legend entry) to add it, with the other selected cards' },
       { combo: [['Alt']], what: 'While dropping where groups overlap: only the innermost one' },
-      { combo: [['Right-click']], what: 'On a card: remove it from one of its groups' },
       { combo: [['Wheel'], ['+'], ['−']], what: 'Zoom in or out' },
       { combo: [['←'], ['↑'], ['→'], ['↓']], what: 'Move around' },
       { combo: [['0']], what: 'Show everything' },

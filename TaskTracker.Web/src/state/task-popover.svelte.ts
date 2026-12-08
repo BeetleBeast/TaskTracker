@@ -41,14 +41,44 @@ function clear(): void {
 }
 
 /**
- * Opens a task. With `known`, the copy a card already holds, it shows at once and is refreshed when
- * the server's copy comes, keeping what was typed meanwhile.
+ * Opens a task to look at. With `known`, the copy a card already holds, it shows at once and is
+ * refreshed when the server's copy comes.
  */
-export async function openTask(id: number, opener: HTMLElement | null, client = api, known?: Task): Promise<void> {
+export function openTask(id: number, opener: HTMLElement | null, client = api, known?: Task): Promise<void> {
+  return load('view', id, opener, client, known)
+}
+
+/** Opens a task to change it. What was typed meanwhile is kept when the server's copy comes. */
+export function editTask(id: number, opener: HTMLElement | null, client = api, known?: Task): Promise<void> {
+  return load('edit', id, opener, client, known)
+}
+
+/** Turns the view of a task into its edit window. */
+export function startEditing(): void {
+  if (popover.open === 'view' && editor.task) openPopover('edit', popover.opener)
+}
+
+/** Reads the open task again, as something was saved. What was typed stays on top. */
+export async function refreshTask(client = api): Promise<void> {
+  const shown = editor.task
+  if (!shown || editor.saving) return
+  const mine = opening
+  try {
+    const task = await getTask(shown.id, client)
+    if (mine !== opening || !editor.task || !editor.form) return
+    editor.form = rebase($state.snapshot(editor.task) as Task, $state.snapshot(editor.form) as TaskForm, task)
+    editor.task = task
+  } catch (e) {
+    // What is shown stays: it may be gone, or the server away.
+    if (!handleApiError(e)) console.warn('Could not refresh the task.', e)
+  }
+}
+
+async function load(kind: 'view' | 'edit', id: number, opener: HTMLElement | null, client: typeof api, known?: Task): Promise<void> {
   keepDraft()
   clear()
   const mine = ++opening
-  openPopover('edit', opener)
+  openPopover(kind, opener)
   const show = (task: Task) => {
     const draft = drafts.get(id)
     editor.task = task

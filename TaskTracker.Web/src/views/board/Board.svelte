@@ -66,7 +66,7 @@
 </div>
 
 {#if doneShown && dragging && dropTarget(dragging, 'Done').allowed > 0}
-  <!-- Dragging is for the pointer only; the Complete button does the same from the keyboard. -->
+  <!-- Dragging is for the pointer only; Complete in a card's menu does the same from the keyboard. -->
   <div
     class={['done', { over: overDone }]}
     role="group"

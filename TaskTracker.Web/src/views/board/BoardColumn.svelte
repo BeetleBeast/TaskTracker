@@ -15,8 +15,9 @@
   import { data } from '../../state/data.svelte'
   import { filter } from '../../state/filter.svelte'
   import { selected, selectOnClick } from '../../state/selection.svelte'
-  import { moveTasks, reorderTask } from '../../state/status-changes.svelte'
-  import { openTask } from '../../state/task-popover.svelte'
+  import { reorderTask } from '../../state/status-changes.svelte'
+  import { openTaskMenu } from '../../state/task-menu.svelte'
+  import { editTask, openTask } from '../../state/task-popover.svelte'
   import { handleApiError } from '../../state/session.svelte'
 
   let {
@@ -233,7 +234,8 @@
               selected={selected.has(task.id)}
               onselect={(event) => selectOnClick(task.id, event)}
               onopen={(card) => void openTask(task.id, card, undefined, task)}
-              oncomplete={() => void moveTasks([task], 'Done')}
+              onedit={(card) => void editTask(task.id, card, undefined, task)}
+              onmenu={(event, card) => openTaskMenu(event, card, task, [...boardCards.values()].flat())}
               touchSelects
             />
           {/if}

@@ -6,10 +6,12 @@ import {
   BULK_CAP,
   changedGroups,
   DropInterruptedError,
+  emptyResult,
   removeGroupIds,
   saveGroups,
   summarize,
   summarizeRemove,
+  summarizeRemoveMany,
   summarizeUndo,
   type DropResult,
 } from '../lib/group-map/drop'
@@ -115,6 +117,28 @@ export async function removeFromGroup(task: Task, groupId: number, client = api)
     () => saveGroups([{ id, version, groupIds: removeGroupIds(task.groupIds, groupId) }], client),
     () => `Removed ${name} from ${title}`,
     (result) => summarizeRemove(result, name, title),
+    client,
+  )
+}
+
+/** Takes every task that is directly in the group out of it, keeping their others. */
+export async function removeFromGroups(tasks: Task[], groupId: number, client = api): Promise<void> {
+  const members = tasks.filter((task) => task.groupIds.includes(groupId))
+  if (changes.busy || members.length === 0) return
+  if (members.length === 1) return removeFromGroup(members[0], groupId, client)
+  const name = nameOf(groupId)
+  const batch = members.slice(0, BULK_CAP)
+  await save(
+    batch,
+    batch.length,
+    () =>
+      saveGroups(
+        batch.map(({ id, version, groupIds }) => ({ id, version, groupIds: removeGroupIds(groupIds, groupId) })),
+        client,
+        { ...emptyResult(), capped: members.length - batch.length },
+      ),
+    (count) => `Removed ${name} from ${count} ${count === 1 ? 'task' : 'tasks'}`,
+    (result) => summarizeRemoveMany(result, name),
     client,
   )
 }

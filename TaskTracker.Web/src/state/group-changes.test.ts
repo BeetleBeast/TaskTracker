@@ -3,7 +3,7 @@ import { createApi } from '../api/client'
 import type { Group, Task } from '../api/types'
 import { overlaps } from '../lib/group-map/geometry'
 import { data } from './data.svelte'
-import { addToGroups, changes, removeFromGroup, undoChange } from './group-changes.svelte'
+import { addToGroups, changes, removeFromGroup, removeFromGroups, undoChange } from './group-changes.svelte'
 import { ensureStats, initMap, map, reset, retidy } from './map.svelte'
 import { session } from './session.svelte'
 import { undo } from './undo.svelte'
@@ -44,6 +44,27 @@ beforeEach(() => {
   map.tasks.clear()
   data.groups = [group(1, 'coding'), group(2, 'home')]
   data.archivedGroups = []
+})
+
+describe('removeFromGroups', () => {
+  it('takes the group from the tasks directly in it, and can be undone', async () => {
+    const { client, puts } = server()
+
+    await removeFromGroups([task(1, [1, 2]), task(2, [2]), task(3, [1])], 2, client)
+
+    expect(puts.map((p) => [p.id, p.groupIds]).sort()).toEqual([[1, [1]], [2, []]])
+    expect(changes).toMatchObject({ busy: false, message: 'Removed home from 2 tasks.', undoable: true })
+
+    puts.length = 0
+    await undoChange(client)
+    expect(puts.map((p) => [p.id, p.groupIds]).sort()).toEqual([[1, [1, 2]], [2, [2]]])
+  })
+
+  it('says how many changed elsewhere', async () => {
+    const { client } = server((id) => (id === 2 ? 412 : 200))
+    await removeFromGroups([task(1, [2]), task(2, [2])], 2, client)
+    expect(changes.message).toBe('Removed home from 1 task. 1 changed elsewhere and was skipped.')
+  })
 })
 
 describe('addToGroups', () => {

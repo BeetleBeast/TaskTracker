@@ -21,7 +21,8 @@
     onselect,
     onopen,
     onremovegroup,
-    oncomplete,
+    onedit,
+    onmenu,
     showContent = true,
     touchSelects = false,
   }: {
@@ -36,8 +37,10 @@
     onopen?: (card: HTMLElement) => void
     /** Where the marks show (size 'full'), puts a button beside each to take the task out of that group. */
     onremovegroup?: (groupId: number) => void
-    /** Puts a button on the card that completes the task. */
-    oncomplete?: () => void
+    /** E on the focused card. Gets the card, to give the focus back to. */
+    onedit?: (card: HTMLElement) => void
+    /** A right-click, the menu key or Shift+F10 on the card. Gets the card, to give the focus back to. */
+    onmenu?: (event: MouseEvent, card: HTMLElement) => void
     /** Whether a task's description, tags, links and wait are shown, where the size has room. */
     showContent?: boolean
     /** Where holding a card selects it, so that while cards are selected a tap adds or removes one. */
@@ -46,9 +49,6 @@
 
   const interactive = $derived(onselect !== undefined || onopen !== undefined)
   const removable = $derived(onremovegroup !== undefined && size === 'full' && groups.length > 0)
-  const completable = $derived(
-    oncomplete !== undefined && size !== 'chip' && task.status !== 'Done' && task.status !== 'Cancelled',
-  )
   const extra = $derived(showContent && size !== 'chip' ? cardContent(task) : null)
 
   /** Whether the last press was a finger or a pen: not every browser says so on the click itself. */
@@ -66,13 +66,15 @@
   // Not a button element: it could not hold what the card may need to.
   function onkeydown(event: KeyboardEvent) {
     if (event.target !== event.currentTarget) return
-    const can = { open: onopen !== undefined, select: onselect !== undefined }
+    const plain = !event.ctrlKey && !event.metaKey && !event.altKey
+    const can = { open: onopen !== undefined, select: onselect !== undefined, edit: onedit !== undefined && plain }
     const action = cardKeyAction(event.key, event.repeat, can)
     if (!action) return
     // Space would scroll the page.
     event.preventDefault()
     if (action === 'open') onopen!(event.currentTarget as HTMLElement)
     else if (action === 'select') onselect!(event)
+    else if (action === 'edit') onedit!(event.currentTarget as HTMLElement)
   }
 
   const overdue = $derived(isOverdue(task, new Date()))
@@ -149,43 +151,33 @@
     onclick={interactive ? onclick : undefined}
     onpointerdown={(event) => (touched = event.pointerType !== 'mouse')}
     onkeydown={interactive ? onkeydown : undefined}
+    oncontextmenu={onmenu ? (event) => onmenu(event, event.currentTarget) : undefined}
   >
     {@render content()}
   </div>
 {/snippet}
 
-{#if removable || completable}
+{#if removable}
   <!-- The buttons lie over the card but outside it: a button cannot hold other buttons. -->
   <div class="frame">
     {@render card()}
-    {#if completable}
-      <button
-        type="button"
-        class="complete"
-        aria-label="Complete {task.title}"
-        title="Complete"
-        onclick={(event) => !isRepeatClick(event) && oncomplete!()}>✓</button
-      >
-    {/if}
-    {#if removable}
-      <span class={['removals', { dimmed }]}>
-        {#each groups.slice(0, 3) as group (group.id)}
-          <span class="removal">
-            <GroupMark groups={[group]} />
-            <button
-              type="button"
-              class="remove"
-              aria-label="Remove from {group.name}"
-              title="Remove from {group.name}"
-              onclick={(event) => !isRepeatClick(event) && onremovegroup!(group.id)}>×</button
-            >
-          </span>
-        {/each}
-        {#if groups.length > 3}
-          <span>+{groups.length - 3}</span>
-        {/if}
-      </span>
-    {/if}
+    <span class={['removals', { dimmed }]}>
+      {#each groups.slice(0, 3) as group (group.id)}
+        <span class="removal">
+          <GroupMark groups={[group]} />
+          <button
+            type="button"
+            class="remove"
+            aria-label="Remove from {group.name}"
+            title="Remove from {group.name}"
+            onclick={(event) => !isRepeatClick(event) && onremovegroup!(group.id)}>×</button
+          >
+        </span>
+      {/each}
+      {#if groups.length > 3}
+        <span>+{groups.length - 3}</span>
+      {/if}
+    </span>
   </div>
 {:else}
   {@render card()}
@@ -277,30 +269,6 @@
     color: var(--muted);
     font-size: 0.75rem;
     line-height: 0.9375rem;
-  }
-
-  .complete {
-    position: absolute;
-    top: 0.15rem;
-    right: 0.15rem;
-    min-width: 1.25rem;
-    height: 1.25rem;
-    padding: 0;
-    line-height: 1;
-    background: var(--surface);
-  }
-
-  /* Shown only where the card is pointed at, focused or selected, as the remove buttons are. */
-  .frame:not(:hover, :focus-within, :has(> .selected)) .complete {
-    opacity: 0;
-    pointer-events: none;
-  }
-
-  /* A finger has no hover to bring it up, and a tap in that corner would complete by mistake. */
-  @media (hover: none) {
-    .complete {
-      display: none;
-    }
   }
 
   .end {
