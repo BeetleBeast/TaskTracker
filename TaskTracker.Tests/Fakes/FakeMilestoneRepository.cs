@@ -1,5 +1,6 @@
 using TaskTracker.Api.Model;
 using TaskTracker.Api.Repositories;
+using TaskTracker.Api.Service;
 
 namespace TaskTracker.Tests.Fakes;
 
@@ -56,6 +57,15 @@ public sealed class FakeMilestoneRepository : IMilestoneRepository
     public Task<Milestone?> GetForUpdateAsync(int id, CancellationToken ct = default) =>
         Task.FromResult(stored.GetValueOrDefault(id));
 
+    public Task<TaskItem?> GetTaskAsync(int id, CancellationToken ct = default) =>
+        Task.FromResult(Tasks.FirstOrDefault(t => t.Id == id));
+
+    public Task<List<MilestoneTaskRow>> GetTaskRowsAsync(IReadOnlyCollection<int> milestoneIds, CancellationToken ct = default) =>
+        Task.FromResult(Tasks
+            .Where(t => t.MilestoneId is { } m && milestoneIds.Contains(m))
+            .Select(t => new MilestoneTaskRow(t.MilestoneId!.Value, t.Id, t.Status, t.History.CompletedAt, t.MilestoneSetAt, t.Title))
+            .ToList());
+
     public Task<bool> ExistsAsync(int id, CancellationToken ct = default) =>
         Task.FromResult(stored.ContainsKey(id));
 
@@ -66,8 +76,6 @@ public sealed class FakeMilestoneRepository : IMilestoneRepository
         Task.FromResult(stored.Values.Any(m =>
             m.GroupId == groupId && m.Id != exceptId && string.Equals(m.Name, name, StringComparison.OrdinalIgnoreCase)));
 
-    public Task<bool> HasActiveAsync(int? groupId, int? exceptId, CancellationToken ct = default) =>
-        Task.FromResult(stored.Values.Any(m => m.GroupId == groupId && m.Id != exceptId && m.Status == MilestoneStatus.Active));
 
     public Task<bool> HasTasksAsync(int id, CancellationToken ct = default) =>
         Task.FromResult(Tasks.Any(t => t.MilestoneId == id));

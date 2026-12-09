@@ -1,4 +1,5 @@
 using TaskTracker.Api.Model;
+using TaskTracker.Api.Service;
 
 namespace TaskTracker.Api.Repositories
 {
@@ -31,8 +32,12 @@ namespace TaskTracker.Api.Repositories
         /// </summary>
         Task<bool> NameTakenAsync(int? groupId, string name, int? exceptId, CancellationToken ct = default);
 
-        /// <summary>Whether a milestone in <paramref name="groupId"/> (null = no group), other than <paramref name="exceptId"/>, is Active.</summary>
-        Task<bool> HasActiveAsync(int? groupId, int? exceptId, CancellationToken ct = default);
+
+        /// <summary>The task with this id, or null. Not tracked.</summary>
+        Task<TaskItem?> GetTaskAsync(int id, CancellationToken ct = default);
+
+        /// <summary>Every task pointing at one of the milestones, as far as <see cref="MilestoneStats"/> needs it.</summary>
+        Task<List<MilestoneTaskRow>> GetTaskRowsAsync(IReadOnlyCollection<int> milestoneIds, CancellationToken ct = default);
 
         /// <summary>Whether any task points at the milestone.</summary>
         Task<bool> HasTasksAsync(int id, CancellationToken ct = default);

@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using TaskTracker.Api.Data;
 using TaskTracker.Api.Infrastructure;
 using TaskTracker.Api.Model;
+using TaskTracker.Api.Service;
 
 namespace TaskTracker.Api.Repositories
 {
@@ -46,9 +47,18 @@ namespace TaskTracker.Api.Repositories
                 m => m.GroupId == groupId && m.Id != exceptId && m.Name.ToLower() == lowered, ct);
         }
 
-        public Task<bool> HasActiveAsync(int? groupId, int? exceptId, CancellationToken ct = default) =>
-            db.Milestones.AnyAsync(
-                m => m.GroupId == groupId && m.Id != exceptId && m.Status == MilestoneStatus.Active, ct);
+
+        public Task<TaskItem?> GetTaskAsync(int id, CancellationToken ct = default) =>
+            db.Tasks.AsNoTracking().FirstOrDefaultAsync(t => t.Id == id, ct);
+
+        public Task<List<MilestoneTaskRow>> GetTaskRowsAsync(IReadOnlyCollection<int> milestoneIds, CancellationToken ct = default)
+        {
+            var ids = milestoneIds.ToArray();
+            return db.Tasks.AsNoTracking()
+                .Where(t => t.MilestoneId != null && ids.Contains(t.MilestoneId.Value))
+                .Select(t => new MilestoneTaskRow(t.MilestoneId!.Value, t.Id, t.Status, t.History.CompletedAt, t.MilestoneSetAt, t.Title))
+                .ToListAsync(ct);
+        }
 
         public Task<bool> HasTasksAsync(int id, CancellationToken ct = default) =>
             db.Tasks.AnyAsync(t => t.MilestoneId == id, ct);

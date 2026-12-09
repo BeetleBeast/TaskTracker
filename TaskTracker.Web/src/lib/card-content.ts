@@ -1,4 +1,4 @@
-import type { Task } from '../api/types'
+import type { Milestone, Task } from '../api/types'
 
 /** The most lines a card grows by to show what is in a task. */
 export const EXTRA_LINES = 3
@@ -38,4 +38,14 @@ export function cardContent(task: Source): CardContent | null {
     .join(' · ')
   if (!description && !info) return null
   return { description, descriptionLines: info ? 2 : 3, info }
+}
+
+/** "⚑ v1.0 · waits on 3" on the card of a task that finishes an open milestone, or "⚑ v1.0" when it is ready. */
+export function finishBadge(
+  task: Pick<Task, 'id'>,
+  milestones: readonly Pick<Milestone, 'name' | 'finishTaskId' | 'openBesideFinish' | 'status'>[],
+): string | null {
+  const m = milestones.find((m) => m.finishTaskId === task.id && m.status !== 'Reached')
+  if (!m) return null
+  return m.openBesideFinish > 0 ? `⚑ ${m.name} · waits on ${m.openBesideFinish}` : `⚑ ${m.name}`
 }

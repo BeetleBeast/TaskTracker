@@ -7,6 +7,7 @@
   import CalendarPopover from '../popovers/CalendarPopover.svelte'
   import EditGroupPopover from '../popovers/EditGroupPopover.svelte'
   import EditMilestonePopover from '../popovers/EditMilestonePopover.svelte'
+  import FinishGatePopover from '../popovers/FinishGatePopover.svelte'
   import Popover from '../popovers/Popover.svelte'
   import ShortcutsPopover from '../popovers/ShortcutsPopover.svelte'
   import TaskPopover from '../popovers/TaskPopover.svelte'
@@ -29,11 +30,12 @@
     shortcuts: 'Keyboard and mouse shortcuts',
     calendar: 'Calendar feed',
     app: 'Alerts and app',
+    finishGate: 'Can’t finish yet',
   }
 
   /** Closing an open task, group or milestone keeps what was typed about it. */
   const closers: Partial<Record<PopoverKind, () => void>> = { view: closeTask, edit: closeTask, editGroup: closeGroup, editMilestone: closeMilestone }
-  const medium: readonly PopoverKind[] = ['task', 'group', 'milestone', 'editGroup', 'editMilestone', 'calendar', 'app']
+  const medium: readonly PopoverKind[] = ['task', 'group', 'milestone', 'editGroup', 'editMilestone', 'calendar', 'app', 'finishGate']
 </script>
 
 {#if popover.open}
@@ -69,6 +71,8 @@
           <CalendarPopover />
         {:else if popover.open === 'app'}
           <AppPopover />
+        {:else if popover.open === 'finishGate'}
+          <FinishGatePopover />
         {/if}
       {/snippet}
     </Popover>

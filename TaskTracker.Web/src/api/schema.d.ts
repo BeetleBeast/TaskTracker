@@ -119,7 +119,7 @@ export interface paths {
             parameters: {
                 query?: {
                     /** @description Which dates to include: Both (default), Due or Scheduled. */
-                    dates?: components["schemas"]["CalendarDates"];
+                    dates?: "Both" | "Due" | "Scheduled";
                 };
                 header?: never;
                 path: {
@@ -560,7 +560,7 @@ export interface paths {
         put?: never;
         /**
          * Create a milestone
-         * @description Creates a milestone and returns it, with its new id, in the response body, its URL in the Location header and its version in the ETag header. Only name is required. status can be Planned (the default) or Active; Reached is only set by the reach endpoint. Set groupId to file it under a project (an existing group; 400 otherwise). The name must be unique among the milestones of the same group, ignoring upper/lower case (409 otherwise), and a group can have only one Active milestone (409 otherwise; milestones without a group count as one group).
+         * @description Creates a milestone and returns it, with its new id, in the response body, its URL in the Location header and its version in the ETag header. Only name is required. status can be Planned (the default) or Active (both mean open); Reached is only set by the reach endpoint, or by completing the finish task. Set groupId to file it under a project (an existing group; 400 otherwise). The name must be unique among the milestones of the same group, ignoring upper/lower case (409 otherwise). progressOverride (0 to 100) sets progress by hand. finishTaskId can't be set yet: a new milestone has no tasks.
          */
         post: {
             parameters: {
@@ -666,7 +666,7 @@ export interface paths {
         };
         /**
          * Update a milestone
-         * @description Replaces every editable field with what you send, so include all the fields you want to keep: anything left out is cleared (status goes back to Planned). Id can't be changed. status can be Planned or Active; Reached is only set by POST /api/milestones/{id}/reach (the exception: a milestone that is already Reached can be sent as Reached to keep it so while you edit it). Sending Planned or Active for a Reached milestone takes it back and clears reachedAt. The name must stay unique among the milestones of the same group (409 otherwise) and a group can have only one Active milestone (409 otherwise). Send If-Match with the ETag you read to update only if nobody has changed the milestone since (412 otherwise); without it, an update that races another write to the same milestone gets 409 and nothing is saved. The new ETag comes back in the response header.
+         * @description Replaces every editable field with what you send, so include all the fields you want to keep: anything left out is cleared (status goes back to Planned). Id can't be changed. status can be Planned or Active; Reached is only set by POST /api/milestones/{id}/reach (the exception: a milestone that is already Reached can be sent as Reached to keep it so while you edit it). Sending Planned or Active for a Reached milestone takes it back and clears reachedAt. The name must stay unique among the milestones of the same group (409 otherwise). progressOverride (0 to 100, or null) sets progress by hand; finishTaskId names the task whose completion reaches the milestone (it must point at this milestone, not be Cancelled and not repeat; 400 otherwise). Send If-Match with the ETag you read to update only if nobody has changed the milestone since (412 otherwise); without it, an update that races another write to the same milestone gets 409 and nothing is saved. The new ETag comes back in the response header.
          */
         put: {
             parameters: {
@@ -822,7 +822,7 @@ export interface paths {
         put?: never;
         /**
          * Reach a milestone
-         * @description Marks the milestone Reached and sets reachedAt to the server's time, saving everything together or nothing. The tasks that point at it and are still open (neither Done nor Cancelled) move to the milestone in the optional body, { "moveOpenTasksTo": 6 }, or when it is left out to the next milestone: the same group, not Reached, the earliest targetDate (none last), then the lowest id. Each moved task gets a Log note, "Moved from milestone 'v0.29.1' when it was reached.", and its version (ETag) moves on while its updatedAt stays as it was. Done and Cancelled tasks stay on the milestone as the history of what it delivered. With no open tasks it is simply reached. Returns 409 when there are open tasks and no next milestone (pass moveOpenTasksTo, or create a milestone first), and 400 when moveOpenTasksTo is the milestone itself, does not exist or is already Reached. A milestone that is already Reached is returned as it is (200), with nothing changed. Send If-Match with the ETag you read to reach it only if nobody has changed the milestone since (412 otherwise). Returns the milestone.
+         * @description Marks the milestone Reached and sets reachedAt to the server's time, saving everything together or nothing. The tasks that point at it and are still open (neither Done nor Cancelled) move to the milestone in the optional body, { "moveOpenTasksTo": 6 }, or when it is left out to the next milestone: the same group, not Reached, the earliest targetDate (none last), then the lowest id. Each moved task gets a Log note, "Moved from milestone 'v0.29.1' when it was reached.", and its version (ETag) moves on while its updatedAt stays as it was. Done and Cancelled tasks stay on the milestone as the history of what it delivered. With no open tasks it is simply reached. A milestone with an open finish task is reached by completing that task instead (409 here). Returns 409 when there are open tasks and no next milestone (pass moveOpenTasksTo, or create a milestone first), and 400 when moveOpenTasksTo is the milestone itself, does not exist or is already Reached. A milestone that is already Reached is returned as it is (200), with nothing changed. Send If-Match with the ETag you read to reach it only if nobody has changed the milestone since (412 otherwise). Returns the milestone.
          */
         post: {
             parameters: {
@@ -1212,11 +1212,11 @@ export interface paths {
                     /** @description Only tasks whose title or description contains this text, e.g. plants. Use searchIn to look in the title only. */
                     search?: string;
                     /** @description Where search looks: TitleAndDescription (default) or Title. Has no effect without search. */
-                    searchIn?: components["schemas"]["SearchScope"];
+                    searchIn?: "TitleAndDescription" | "Title";
                     /** @description What to sort by: DueDate (default), ScheduledDate, Priority, CreatedAt, UpdatedAt, Title or Rank (not case sensitive). Tasks without a due date, scheduled date or priority always come last. Rank is the manual order among siblings (see POST /api/tasks/{id}/move): use it with parentId=<id> for a task's subtasks or topLevel=true for the top-level tasks; without either it sorts by rank across all the lists. Ties are ordered by id. */
-                    sort?: components["schemas"]["TaskSort"];
+                    sort?: "DueDate" | "ScheduledDate" | "Priority" | "CreatedAt" | "UpdatedAt" | "Title" | "Rank";
                     /** @description Asc (default) or Desc. With sort left out, order applies to the due date. */
-                    order?: components["schemas"]["SortOrder"];
+                    order?: "Asc" | "Desc";
                     /** @description How many tasks to return at most (1 to 500). Default 100. */
                     limit?: number;
                     /** @description How many tasks to skip before returning results. Use with limit to page through a long list. Default 0. */
@@ -2431,7 +2431,7 @@ export interface paths {
         put?: never;
         /**
          * Complete a task
-         * @description Works from any open status (Backlog, ToDo, InProgress, Waiting or InReview); a Waiting task's waitingOn and followUpDate are cleared. A normal task becomes Done. A repeating task moves to its next occurrence (its due and scheduled dates advance) and goes back to ToDo, its progress starts again at 0 when it has a progressTarget, and its subtasks are reset to ToDo, except Cancelled and Backlog ones. If a repeating task has no occurrences left (COUNT used up or UNTIL passed) it becomes Done instead. Every completion adds an entry to the task's completion log (GET /api/tasks/{id}/completions) with the occurrence's dates and the optional note from the body, { "note": "..." } (up to 4000 characters); the body can also be left out entirely. Returns the updated task. Returns 409 if the task is already Done or Cancelled, if it is blocked (a task in its blockedBy list is open: title "Task is blocked", the detail lists them), or if it still has open subtasks: every subtask must be Done or Cancelled first. Two completions of the same task can never both count: if another request changes the task (or a subtask being reset) at the same moment, this one saves nothing and gets 409, or 412 if it sent If-Match. Send If-Match with the ETag you read to complete only the occurrence you saw (412 if the task has changed since).
+         * @description Works from any open status (Backlog, ToDo, InProgress, Waiting or InReview); a Waiting task's waitingOn and followUpDate are cleared. A normal task becomes Done. A repeating task moves to its next occurrence (its due and scheduled dates advance) and goes back to ToDo, its progress starts again at 0 when it has a progressTarget, and its subtasks are reset to ToDo, except Cancelled and Backlog ones. If a repeating task has no occurrences left (COUNT used up or UNTIL passed) it becomes Done instead. Every completion adds an entry to the task's completion log (GET /api/tasks/{id}/completions) with the occurrence's dates and the optional note from the body, { "note": "..." } (up to 4000 characters); the body can also be left out entirely. Returns the updated task. Returns 409 if the task is already Done or Cancelled, if it is blocked (a task in its blockedBy list is open: title "Task is blocked", the detail lists them), or if it still has open subtasks: every subtask must be Done or Cancelled first. Two completions of the same task can never both count: if another request changes the task (or a subtask being reset) at the same moment, this one saves nothing and gets 409, or 412 if it sent If-Match. Send If-Match with the ETag you read to complete only the occurrence you saw (412 if the task has changed since). A task that is a milestone's finish task reaches that milestone when it becomes Done (reopening it takes that back); while the milestone has other open tasks that is a 409 titled "Milestone has open tasks" naming them, unless the body has moveOpenTasksTo, the id of an open milestone they move to first (each gets a Log note), all in the same save.
          */
         post: {
             parameters: {
@@ -3177,12 +3177,6 @@ export interface components {
             /** @description The tasks as they are after the change, in the order their ids were sent (a repeated id counts at its first place). A task that repeats comes back already moved on to its next occurrence. */
             items: components["schemas"]["TaskResponse"][];
         };
-        /**
-         * @description Which of a task's dates go in a calendar: Both, Due or Scheduled.
-         * @default Both
-         * @enum {string}
-         */
-        CalendarDates: "Both" | "Due" | "Scheduled";
         CalendarFeedResponse: {
             /** @description True when a feed address exists. */
             enabled: boolean;
@@ -3215,6 +3209,11 @@ export interface components {
         CompletionRequest: {
             /** @description Optional text for the completion log, e.g. how it went or why it was skipped. Up to 4000 characters; leading and trailing spaces are removed, and blank text is stored as no note. */
             note?: string | null;
+            /**
+             * Format: int32
+             * @description Complete only, for a task that finishes a milestone: the id of the milestone the milestone's other open tasks move to, so the task can be completed and the milestone reached in one go. Each moved task gets a Log note. Without it, completing a finish task while other tasks of its milestone are open is a 409 ("Milestone has open tasks"). Ignored when nothing needs moving.
+             */
+            moveOpenTasksTo?: number | null;
         } | null;
         CompletionResponse: {
             /** Format: int32 */
@@ -3588,13 +3587,23 @@ export interface components {
              * @description When the target is, e.g. 2026-12-01T00:00:00 (use 00:00:00 if only the day matters). Send no timezone offset: the value is a wall-clock time, not a moment, like a task's dueDate. Optional.
              */
             targetDate?: string | null;
-            /** @description Planned (the default) or Active. At most one milestone per group can be Active (409 otherwise). Reached cannot be set here: use POST /api/milestones/{id}/reach. (An update of a milestone that is already Reached may send Reached to keep it so; sending Planned or Active takes it back, which clears reachedAt.) */
+            /** @description Planned (the default) or Active; both mean the milestone is open. Reached cannot be set here: use POST /api/milestones/{id}/reach. (An update of a milestone that is already Reached may send Reached to keep it so; sending Planned or Active takes it back, which clears reachedAt.) */
             status?: components["schemas"]["MilestoneStatus"];
             /**
              * Format: int32
              * @description Id of the existing group (the project) this milestone belongs to. Leave out for a milestone without a group.
              */
             groupId?: number | null;
+            /**
+             * Format: int32
+             * @description Progress set by hand, 0 to 100. Leave out (or null) to have progress counted from the milestone's tasks.
+             */
+            progressOverride?: number | null;
+            /**
+             * Format: int32
+             * @description Id of the task whose completion reaches the milestone: one that points at this milestone, isn't Cancelled and doesn't repeat (400 otherwise). Completing it while other tasks of the milestone are open is refused (409) unless they are moved (see POST /api/tasks/{id}/complete). Leave out for none. A new milestone has no tasks yet, so it can't have one.
+             */
+            finishTaskId?: number | null;
         };
         MilestoneResponse: {
             /** Format: int32 */
@@ -3620,6 +3629,58 @@ export interface components {
              * @description Id of the group (the project) the milestone belongs to, or null.
              */
             groupId: number | null;
+            /**
+             * Format: int32
+             * @description Progress set by hand, 0 to 100, or null when it is counted from the tasks (done / (done + open)).
+             */
+            progressOverride: number | null;
+            /**
+             * Format: int32
+             * @description Id of the task whose completion reaches the milestone, or null.
+             */
+            finishTaskId: number | null;
+            /** @description The title of the finish task, or null without one. */
+            finishTaskTitle: string | null;
+            /**
+             * Format: date-time
+             * @description When the target date was last set or changed (server time), or null without a target date. Where the pace line starts.
+             */
+            targetSetAt: string | null;
+            /**
+             * Format: int32
+             * @description Tasks pointing at it that are Done.
+             */
+            done: number;
+            /**
+             * Format: int32
+             * @description Tasks pointing at it that are open (neither Done nor Cancelled).
+             */
+            open: number;
+            /**
+             * Format: int32
+             * @description Tasks pointing at it that are Cancelled.
+             */
+            cancelled: number;
+            /**
+             * Format: int32
+             * @description Open tasks other than the finish task: what the finish task waits on. 0 without a finish task.
+             */
+            openBesideFinish: number;
+            /**
+             * Format: int32
+             * @description Tasks (not Cancelled) that were given this milestone after its target date was last set.
+             */
+            addedSinceTarget: number;
+            /**
+             * Format: int32
+             * @description Tasks of this milestone completed in the last 14 days.
+             */
+            completedLast14Days: number;
+            /**
+             * Format: date-time
+             * @description The day the open tasks are done at the pace of the last 14 days, or null with nothing open or fewer than 2 completions in that time.
+             */
+            forecastDate: string | null;
             /** @description The milestone's current version, e.g. 00000000000007D1. It changes every time the milestone's own row is written (not when tasks are assigned to it) and is the same value as the ETag header, without the quotes. Send it back as If-Match: "<version>" to make a change only if nobody has changed the milestone since you read it. */
             version: string;
         };
@@ -3728,12 +3789,6 @@ export interface components {
          * @enum {string}
          */
         RepeatFrom: "Schedule" | "Completion";
-        /**
-         * @description Where the search text is looked for. TitleAndDescription: in the title or the description (the default). Title: in the title only.
-         * @default TitleAndDescription
-         * @enum {string}
-         */
-        SearchScope: "TitleAndDescription" | "Title";
         SetTaskAssigneeRequest: {
             /** @description Who the task is for, or who did it, e.g. Sam: up to 100 characters after trimming. Blank or null clears it. Required (send null to clear it). */
             assignee: string | null;
@@ -3757,12 +3812,6 @@ export interface components {
              */
             milestoneId: number | null;
         };
-        /**
-         * @description Sort direction. Asc: smallest, earliest or A first (the default). Desc: largest, latest or Z first.
-         * @default Asc
-         * @enum {string}
-         */
-        SortOrder: "Asc" | "Desc";
         /**
          * @description Where a task stands. Backlog: an idea not yet committed to. ToDo: committed, not started. InProgress: being worked on. Waiting: blocked by someone or something outside (a client, a reply, a delivery); waitingOn and followUpDate say on whom and when to chase it up (POST /api/tasks/{id}/wait). InReview: done by you, being checked by someone else (POST /api/tasks/{id}/review). Done: finished (set by completing the task); locked against edits until it is reopened with POST /api/tasks/{id}/reopen, which makes it ToDo again. Cancelled: dropped. Backlog, ToDo, InProgress, Waiting and InReview are the open statuses. A new task can start in any status (Done records finished work, see POST /api/tasks). After that, Done can only be reached through POST /api/tasks/{id}/complete (or /skip, on the last occurrence of a repeating task).
          * @enum {string}
@@ -4112,12 +4161,6 @@ export interface components {
             /** @description The task's current version, e.g. 00000000000007D1. It changes every time the task is written (group changes included) and is the same value as the ETag header, without the quotes. Send it back as If-Match: "<version>" to make a change only if nobody has changed the task since you read it. */
             version: string;
         };
-        /**
-         * @description What the task list is sorted by. DueDate (the default), ScheduledDate and Priority: tasks that don't have the field always come last, in either direction. CreatedAt, UpdatedAt and Title: every task has them. Rank: the manual order among siblings (use it with parentId or topLevel=true; without either it sorts by rank across all the lists). Ties are broken by id.
-         * @default DueDate
-         * @enum {string}
-         */
-        TaskSort: "DueDate" | "ScheduledDate" | "Priority" | "CreatedAt" | "UpdatedAt" | "Title" | "Rank";
         UpdateTaskRequest: {
             /** @description The task's new status. Required. Done can't be set here: use the complete endpoint. Any status other than Waiting clears waitingOn and followUpDate, and sending either with another status is a 400. A task that is Done is locked: it cannot be updated at all until it is reopened (POST /api/tasks/{id}/reopen). */
             status: components["schemas"]["StatusType"];

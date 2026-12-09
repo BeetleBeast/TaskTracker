@@ -9,7 +9,9 @@ import { priorityLabel } from '../lib/priority'
 import { STATUS_LABELS } from '../lib/status'
 import { canMove } from '../lib/status-moves'
 import { canDropOnNoDate, dayName, dayText, daysBetween, planPatch } from '../lib/week'
-import { bump } from './data.svelte'
+import { finishHolds } from '../lib/milestones'
+import { bump, data } from './data.svelte'
+import { askAfterRefusal, gateCompletions, isNotReady } from './finish-gate.svelte'
 import { updateTasks } from './map.svelte'
 import { openPopover } from './popover.svelte'
 import { selected } from './selection.svelte'
@@ -43,9 +45,9 @@ export function askWait(tasks: Task[], opener: HTMLElement | null): void {
 
 const finished = (status: Status) => status === 'Done' || status === 'Cancelled'
 
-/** The request that takes `task` to `to`. */
-function send(task: Task, to: Status, more: TaskPatch, client: typeof api): Promise<Task> {
-  if (to === 'Done') return completeTask(task, client)
+/** The request that takes `task` to `to`. `moveTo`: where a finish task's milestone sends its open tasks. */
+function send(task: Task, to: Status, more: TaskPatch, client: typeof api, moveTo?: number): Promise<Task> {
+  if (to === 'Done') return completeTask(task, client, moveTo)
   if (finished(task.status)) return reopenTask(task, client)
   return patchTask(task, { status: to, ...more }, client)
 }
@@ -129,13 +131,56 @@ export async function moveTasks(tasks: Task[], to: Status, wait?: Wait, client =
 
   statusNotice.busy = true
   statusNotice.undoable = false
-  statusNotice.message = batch.length > 0 ? `Saving ${batch.length}…` : ''
+  statusNotice.message = ''
   try {
-    const outcome = await each(batch, async (before) => ({ before, after: await send(before, to, more, client) }))
+    // A finish task whose milestone has other open tasks is asked about first, and is sent after the others.
+    let gate: { send: Task[]; moveTo: Map<number, number> } = { send: batch, moveTo: new Map() }
+    if (to === 'Done') {
+      try {
+        gate = await gateCompletions(batch, client)
+      } catch (e) {
+        if (handleApiError(e)) return
+        console.error('Could not check the milestones of the tasks.', e)
+      }
+    }
+    const keptOpen = batch.filter((t) => !gate.send.includes(t))
+    const finishing = new Set(finishHolds(gate.send, data.milestones).map((m) => m.finishTaskId))
+    const others = gate.send.filter((t) => !finishing.has(t.id))
+    const finishers = gate.send.filter((t) => finishing.has(t.id))
+    statusNotice.message = gate.send.length > 0 ? `Saving ${gate.send.length}…` : ''
+
+    const step = async (before: Task): Promise<Change> => {
+      try {
+        return { before, after: await send(before, to, more, client, gate.moveTo.get(before.id)) }
+      } catch (e) {
+        // The milestones read here were out of date: ask now, as the server sees it.
+        if (to !== 'Done' || !isNotReady(e)) throw e
+        const choice = await askAfterRefusal(before, client)
+        if (!choice) throw new HalfUndone(`“${before.title}” was kept open: its milestone still has open tasks.`)
+        return { before, after: await completeTask(before, client, choice.moveTo) }
+      }
+    }
+    const outcome = await each(others, step)
+    if (!outcome.signedOut && finishers.length > 0) {
+      const rest = await each(finishers, step)
+      outcome.changes.push(...rest.changes)
+      outcome.refused += rest.refused
+      outcome.reason ||= rest.reason
+      outcome.signedOut = rest.signedOut
+    }
     // A repeating task moved on to its next date cannot be taken back, nor a finished one finished again.
     last = outcome.changes.filter((c) => (to !== 'Done' || c.after.status === 'Done') && c.before.status !== 'Done')
+    const reached = outcome.changes.flatMap(({ after }) =>
+      after.status === 'Done' ? data.milestones.filter((m) => m.finishTaskId === after.id && m.status !== 'Reached') : [],
+    )
     statusNotice.message = [
       summary(outcome.changes, to),
+      reached.length === 1 ? `Milestone “${reached[0].name}” is reached.` : reached.length > 1 ? `${reached.length} milestones are reached.` : '',
+      keptOpen.length === 1
+        ? `“${keptOpen[0].title}” was kept open: its milestone still has open tasks.`
+        : keptOpen.length > 1
+          ? `${keptOpen.length} finish tasks were kept open: their milestones still have open tasks.`
+          : '',
       cannot > 0 ? `${cannot} cannot move there.` : '',
       outcome.refused > 0 ? `${outcome.refused} ${outcome.refused === 1 ? 'was' : 'were'} not changed: ${outcome.reason}` : '',
       left > 0 ? `${left} were left for another go.` : '',

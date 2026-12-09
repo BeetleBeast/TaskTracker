@@ -26,7 +26,7 @@ const group = (extra: Partial<Group> = {}) =>
   ({ id: 1, name: 'Home', description: null, color: null, archived: false, parentId: null, links: [], taskCount: 0, version: 'AA', ...extra }) as Group
 
 const milestone = (extra: Partial<Milestone> = {}) =>
-  ({ id: 5, name: 'v1', kind: null, description: null, targetDate: null, status: 'Active', reachedAt: null, groupId: null, version: 'BB', ...extra }) as Milestone
+  ({ id: 5, name: 'v1', kind: null, description: null, targetDate: null, status: 'Active', reachedAt: null, groupId: null, progressOverride: null, finishTaskId: null, version: 'BB', ...extra }) as Milestone
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -167,13 +167,14 @@ describe('milestones', () => {
   it('saves every field with If-Match', async () => {
     const { client, writes } = stubApi()
     await openMilestone(5, null, client)
-    milestoneEditor.form!.kind = 'release'
+    milestoneEditor.form!.description = 'First release'
+    milestoneEditor.form!.progressOverride = 30
     await saveMilestone(client)
     expect(writes[0]).toEqual({
       method: 'PUT',
       path: '/api/Milestones/5',
       ifMatch: '"BB"',
-      body: { name: 'v1', kind: 'release', description: null, targetDate: null, status: 'Active', groupId: null },
+      body: { name: 'v1', kind: null, description: 'First release', targetDate: null, status: 'Active', groupId: null, progressOverride: 30, finishTaskId: null },
     })
   })
 

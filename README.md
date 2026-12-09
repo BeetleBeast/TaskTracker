@@ -32,6 +32,7 @@ One that already exists, from an older version or copied from another machine: `
 sqlcmd -S .\SQLEXPRESS -E -b -i TaskTracker.Api\Data\upgrade-to-v0.1.0.sql
 sqlcmd -S .\SQLEXPRESS -E -b -i TaskTracker.Api\Data\upgrade-to-v0.2.0.sql
 sqlcmd -S .\SQLEXPRESS -E -b -i TaskTracker.Api\Data\upgrade-to-v0.3.0.sql
+sqlcmd -S .\SQLEXPRESS -E -b -i TaskTracker.Api\Data\upgrade-to-v0.4.0.sql
 ```
 
 Each only adds what is missing and leaves your data as it is, so running one the database already has is harmless. They work on any database from V0.0.4 on. If a newer `sqlcmd` refuses the server's certificate, add `-C`.

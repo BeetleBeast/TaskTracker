@@ -175,6 +175,27 @@ public sealed class FakeTaskRepository : ITaskRepository
         return Task.FromResult(views);
     }
 
+    public Task<Milestone?> GetMilestoneFinishedByForUpdateAsync(int taskId, CancellationToken ct = default) =>
+        Task.FromResult(Milestones.FirstOrDefault(m => m.FinishTaskId == taskId));
+
+    public Task<Milestone?> GetMilestoneAsync(int id, CancellationToken ct = default) =>
+        Task.FromResult(Milestones.FirstOrDefault(m => m.Id == id));
+
+    public Task<List<TaskItem>> GetOpenMilestoneTasksForUpdateAsync(int milestoneId, int exceptTaskId, CancellationToken ct = default) =>
+        Task.FromResult(stored.Values
+            .Where(t => t.MilestoneId == milestoneId && t.Id != exceptTaskId && t.Status is not (StatusType.Done or StatusType.Cancelled))
+            .OrderBy(t => t.Id)
+            .ToList());
+
+    public Task<Dictionary<int, FinishHold>> GetFinishHoldsAsync(IReadOnlyCollection<int> taskIds, CancellationToken ct = default) =>
+        Task.FromResult(Milestones
+            .Where(m => m.FinishTaskId is { } f && taskIds.Contains(f) && m.Status != MilestoneStatus.Reached)
+            .ToDictionary(
+                m => m.FinishTaskId!.Value,
+                m => new FinishHold(m.Id, m.Name, stored.Values
+                    .Where(t => t.MilestoneId == m.Id && t.Id != m.FinishTaskId && t.Status is not (StatusType.Done or StatusType.Cancelled))
+                    .Select(t => t.Id).Order().ToList())));
+
     public Task<bool> MilestoneExistsAsync(int id, CancellationToken ct = default) =>
         Task.FromResult(MilestoneIds.Contains(id));
 

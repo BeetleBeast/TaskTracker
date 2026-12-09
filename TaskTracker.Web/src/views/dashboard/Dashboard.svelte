@@ -2,9 +2,9 @@
   import FirstSteps from '../../components/FirstSteps.svelte'
   import { listGroups } from '../../api/groups'
   import { countTasks, listTasks, type TaskQuery } from '../../api/tasks'
-  import { OPEN_STATUSES, type Task } from '../../api/types'
+  import type { Task } from '../../api/types'
   import { draggedTasks } from '../../lib/board-drag'
-  import { loadUndated, localDate, openMilestones, UNDATED_FEW, weekQueries, withLastDay } from '../../lib/dashboard'
+  import { loadUndated, localDate, UNDATED_FEW, weekQueries, withLastDay } from '../../lib/dashboard'
   import { combineQueries, searchDebounce, toTaskQuery } from '../../lib/filter'
   import { arrangeWeek } from '../../lib/week'
   import { data } from '../../state/data.svelte'
@@ -47,28 +47,15 @@
 
   type Loaded = Awaited<ReturnType<typeof fetchDashboard>>
 
-  async function fetchDashboard(narrow: TaskQuery, milestoneIds: number[], day: Date, weekOffset: number) {
+  async function fetchDashboard(narrow: TaskQuery, day: Date, weekOffset: number) {
     // A query the filter rules out is answered here, without a request.
     const list = async (view: TaskQuery) => {
       const query = combineQueries(view, narrow)
       return query ? await listTasks(query) : { items: [] as Task[], total: 0 }
     }
-    const count = async (view: TaskQuery) => {
-      const query = combineQueries(view, narrow)
-      return query ? countTasks(query) : 0
-    }
-    const progressOf = async (milestoneId: number) => {
-      const [done, open] = await Promise.all([
-        count({ milestoneId, status: ['Done'] }),
-        count({ milestoneId, status: [...OPEN_STATUSES] }),
-      ])
-      return [milestoneId, { done, open }] as const
-    }
-
-    const [pages, undated, progress, groups] = await Promise.all([
+    const [pages, undated, groups] = await Promise.all([
       Promise.all(weekQueries(day, weekOffset).map(list)),
       loadUndated(narrow, countTasks, listTasks),
-      Promise.all(milestoneIds.map(progressOf)),
       // Adding a task changes the groups' counts, which data.groups does not reload for.
       listGroups({ archived: false }),
     ])
@@ -79,15 +66,11 @@
       shortOf: short.length === 0 ? null : { shown: short.reduce((n, p) => n + p.items.length, 0), of: short.reduce((n, p) => n + p.total, 0) },
       undated: undated.tasks,
       hiddenUndated: undated.hidden,
-      progress: new Map(progress),
       taskCounts: new Map(groups.map((g) => [g.id, g.taskCount])),
     }
   }
 
   const filterKey = $derived(JSON.stringify(toTaskQuery(filter)))
-  const milestones = $derived(openMilestones(data.milestones, filter.milestoneId))
-  // As text, so that reloading the same milestones does not refetch.
-  const milestoneKey = $derived(JSON.stringify(milestones.map((m) => m.id)))
 
   let result = $state.raw<Loaded | null>(null)
   /** The day the figures shown were read for, when that is not today: offline, the last day read. */
@@ -99,14 +82,14 @@
   let latest = 0
   const debounce = searchDebounce(filter.search)
 
-  async function load(request: number, narrow: TaskQuery, milestoneIds: number[], weekOffset: number) {
+  async function load(request: number, narrow: TaskQuery, weekOffset: number) {
     debounce.loaded(narrow)
     failed = false
     try {
       const real = new Date()
       // A day other than today is the offline fallback, which has only that day's current week.
       const loaded = await withLastDay(real, lastDay(), (day) =>
-        fetchDashboard(narrow, milestoneIds, day, localDate(day) === localDate(real) ? weekOffset : 0),
+        fetchDashboard(narrow, day, localDate(day) === localDate(real) ? weekOffset : 0),
       )
       if (request !== latest) return
       const [year, month, date] = loaded.day.split('-').map(Number)
@@ -128,9 +111,8 @@
     void today
     const weekOffset = shownOffset
     const narrow: TaskQuery = JSON.parse(filterKey)
-    const milestoneIds: number[] = JSON.parse(milestoneKey)
     const request = ++latest
-    const timer = setTimeout(() => load(request, narrow, milestoneIds, weekOffset), debounce.delay(narrow))
+    const timer = setTimeout(() => load(request, narrow, weekOffset), debounce.delay(narrow))
     return () => {
       clearTimeout(timer)
       latest++
@@ -182,6 +164,7 @@
 {:else}
   <!-- Offline the page is only read. -->
   {@const moves = offline ? undefined : drag}
+  {@const hiddenUndated = result.hiddenUndated}
   <div class="page" {@attach offline ? undefined : fingers}>
     <Week
       {week}
@@ -197,7 +180,7 @@
       {#snippet between()}
         <NoDate
           tasks={undated}
-          hidden={result.hiddenUndated}
+          hidden={hiddenUndated}
           now={at}
           {listed}
           bind:all={allUndated}
@@ -212,7 +195,7 @@
     {/if}
 
     <div class="cards">
-      <Milestones now={at} progress={result.progress} />
+      <Milestones now={at} />
       <Groups taskCounts={result.taskCounts} />
     </div>
   </div>

@@ -13,8 +13,7 @@ namespace TaskTracker.Tests;
 
 /// <summary>
 /// End-to-end tests for milestones: real HTTP requests into the real app and a real SQL Server.
-/// The tests share one database, so each makes its own group (names are unique per group, and a
-/// group has one Active milestone) and only one test touches milestones that have no group.
+/// The tests share one database, so each makes its own group (names are unique per group) and only one test touches milestones that have no group.
 /// </summary>
 public class MilestonesApiTests : IClassFixture<ApiFixture>
 {
@@ -420,42 +419,17 @@ public class MilestonesApiTests : IClassFixture<ApiFixture>
         Assert.True(seen.Add(reached.Version));
     }
 
-    // ---- the one Active milestone per group ---------------------------------------------
+    // ---- Active ------------------------------------------------------------------------
 
     [Fact]
-    public async Task A_group_can_have_only_one_Active_milestone_on_create_and_update()
+    public async Task A_group_can_have_several_Active_milestones()
     {
         var group = await CreateGroup();
-        var other = await CreateGroup();
-        var first = await CreateMilestone(group.Id, status: "Active");
-
-        var second = await Send(HttpMethod.Post, "/api/milestones", new { name = NewName(), groupId = group.Id, status = "Active" });
-        Assert.Equal(HttpStatusCode.Conflict, second.StatusCode);
-        Assert.Equal("Group already has an active milestone", await ProblemTitle(second));
-
-        // Planned beside it is fine, an Active one in another group is fine, and activating the Planned one is not.
-        var planned = await CreateMilestone(group.Id);
-        await CreateMilestone(other.Id, status: "Active");
-        var activate = await Send(HttpMethod.Put, $"/api/milestones/{planned.Id}", new { name = planned.Name, groupId = group.Id, status = "Active" });
-        Assert.Equal(HttpStatusCode.Conflict, activate.StatusCode);
-        Assert.Equal(MilestoneStatus.Planned, (await GetMilestone(planned.Id)).Status);
-
-        // The Active milestone can be saved as Active again; once it is Planned the other can take over.
-        Assert.Equal(HttpStatusCode.OK, (await Send(HttpMethod.Put, $"/api/milestones/{first.Id}", new { name = first.Name, groupId = group.Id, status = "Active" })).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await Send(HttpMethod.Put, $"/api/milestones/{first.Id}", new { name = first.Name, groupId = group.Id, status = "Planned" })).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await Send(HttpMethod.Put, $"/api/milestones/{planned.Id}", new { name = planned.Name, groupId = group.Id, status = "Active" })).StatusCode);
-    }
-
-    [Fact]
-    public async Task Reaching_the_Active_milestone_frees_the_slot()
-    {
-        var group = await CreateGroup();
-        var first = await CreateMilestone(group.Id, status: "Active");
-
-        await ReachOk(first.Id);
+        await CreateMilestone(group.Id, status: "Active");
 
         Assert.Equal(HttpStatusCode.Created, (await Send(HttpMethod.Post, "/api/milestones", new { name = NewName(), groupId = group.Id, status = "Active" })).StatusCode);
     }
+
 
     [Fact]
     public async Task A_Reached_milestone_can_be_edited_and_can_go_back_to_Planned_or_Active_which_clears_ReachedAt()
@@ -483,37 +457,6 @@ public class MilestonesApiTests : IClassFixture<ApiFixture>
             new { name = milestone.Name, groupId = group.Id }));
         Assert.Equal(MilestoneStatus.Planned, planned.Status);
         Assert.Null(planned.ReachedAt);
-    }
-
-    [Fact]
-    public async Task Milestones_without_a_group_count_as_one_group_for_the_Active_rule()
-    {
-        // The only test that uses milestones without a group, since they would clash across tests.
-        var first = await CreateMilestone(new { name = NewName(), status = "Active" });
-        try
-        {
-            var second = await Send(HttpMethod.Post, "/api/milestones", new { name = NewName(), status = "Active" });
-            Assert.Equal(HttpStatusCode.Conflict, second.StatusCode);
-            Assert.Equal("Group already has an active milestone", await ProblemTitle(second));
-
-            Assert.Equal(HttpStatusCode.Created, (await Send(HttpMethod.Post, "/api/milestones", new { name = NewName(), groupId = (await CreateGroup()).Id, status = "Active" })).StatusCode);
-        }
-        finally
-        {
-            await Send(HttpMethod.Delete, $"/api/milestones/{first.Id}");
-        }
-    }
-
-    [Fact]
-    public async Task The_database_holds_the_one_Active_rule_too_so_a_race_cannot_break_it()
-    {
-        var group = await CreateGroup();
-        using var scope = _api.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<TaskDbContext>();
-        db.Milestones.Add(new Milestone { Name = NewName(), GroupId = group.Id, Status = MilestoneStatus.Active });
-        db.Milestones.Add(new Milestone { Name = NewName(), GroupId = group.Id, Status = MilestoneStatus.Active });
-
-        await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
     }
 
     // ---- reaching a milestone ---------------------------------------------------------------

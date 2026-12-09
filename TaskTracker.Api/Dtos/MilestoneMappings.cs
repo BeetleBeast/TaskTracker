@@ -1,5 +1,6 @@
 using TaskTracker.Api.Http;
 using TaskTracker.Api.Model;
+using TaskTracker.Api.Service;
 
 namespace TaskTracker.Api.Dtos
 {
@@ -31,9 +32,11 @@ namespace TaskTracker.Api.Dtos
             if (request.Status != MilestoneStatus.Reached)
                 milestone.ReachedAt = null;
             milestone.GroupId = request.GroupId;
+            milestone.ProgressOverride = request.ProgressOverride;
+            milestone.FinishTaskId = request.FinishTaskId;
         }
 
-        public static MilestoneResponse ToResponse(this Milestone milestone) => new(
+        public static MilestoneResponse ToResponse(this Milestone milestone, MilestoneStats stats) => new(
             milestone.Id,
             milestone.Name,
             milestone.Kind,
@@ -42,6 +45,17 @@ namespace TaskTracker.Api.Dtos
             milestone.Status,
             milestone.ReachedAt,
             milestone.GroupId,
+            milestone.ProgressOverride,
+            milestone.FinishTaskId,
+            stats.FinishTaskTitle,
+            milestone.TargetSetAt,
+            stats.Done,
+            stats.Open,
+            stats.Cancelled,
+            stats.OpenBesideFinish,
+            stats.AddedSinceTarget,
+            stats.CompletedLast14Days,
+            stats.ForecastDate,
             ETags.Version(milestone.RowVersion));
     }
 }

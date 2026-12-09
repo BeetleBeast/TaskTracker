@@ -61,9 +61,14 @@ public partial class TaskWorkflow
                 goesBefore.Add((blocker.BlockedById, task.Id));
         }
 
-        var (order, stuck) = BatchOrder.Sort(wanted, goesBefore);
-
         var work = await BatchOpenWork.ReadAsync(tasks, found, ct);
+
+        // A finish task after the other tasks of its milestone that are in the batch.
+        foreach (var (finishId, hold) in work.Holds)
+            foreach (var sibling in hold.OpenSiblings.Where(batch.ContainsKey))
+                goesBefore.Add((sibling, finishId));
+
+        var (order, stuck) = BatchOrder.Sort(wanted, goesBefore);
         var refused = new Dictionary<int, string>();
         var movedOn = new List<int>();
 
@@ -128,8 +133,9 @@ public partial class TaskWorkflow
         private readonly HashSet<int> openOutside;
         private readonly Dictionary<int, List<int>> openSubtasks;
 
-        private BatchOpenWork(HashSet<int> inBatch, HashSet<int> openAtStart, HashSet<int> openOutside, Dictionary<int, List<int>> openSubtasks)
+        private BatchOpenWork(HashSet<int> inBatch, HashSet<int> openAtStart, HashSet<int> openOutside, Dictionary<int, List<int>> openSubtasks, Dictionary<int, FinishHold> holds)
         {
+            Holds = holds;
             this.inBatch = inBatch;
             this.openAtStart = openAtStart;
             this.openOutside = openOutside;
@@ -138,6 +144,9 @@ public partial class TaskWorkflow
 
         /// <summary>The tasks of the batch that are Done so far. A repeating one that moved on doesn't count: it is open again.</summary>
         public HashSet<int> Completed { get; } = [];
+
+        /// <summary>The tasks of the batch that finish a milestone, by task id, as they were before the batch.</summary>
+        public Dictionary<int, FinishHold> Holds { get; }
 
         public static async Task<BatchOpenWork> ReadAsync(ITaskRepository tasks, IReadOnlyCollection<TaskItem> batch, CancellationToken ct)
         {
@@ -148,7 +157,8 @@ public partial class TaskWorkflow
             var outside = batch.SelectMany(t => t.Dependencies).Select(d => d.BlockedById).Where(b => !inBatch.Contains(b)).Distinct().ToList();
             var openOutside = outside.Count == 0 ? [] : (await tasks.GetOpenTaskIdsAsync(outside, ct)).ToHashSet();
 
-            return new BatchOpenWork(inBatch, openAtStart, openOutside, await tasks.GetOpenSubtaskIdsByParentAsync(openAtStart, ct));
+            return new BatchOpenWork(inBatch, openAtStart, openOutside,
+                await tasks.GetOpenSubtaskIdsByParentAsync(openAtStart, ct), await tasks.GetFinishHoldsAsync(inBatch, ct));
         }
 
         public Task<IReadOnlyCollection<int>> OpenBlockersAsync(TaskItem task, CancellationToken ct) =>
@@ -157,6 +167,11 @@ public partial class TaskWorkflow
                 .Where(b => inBatch.Contains(b) ? openAtStart.Contains(b) && !Completed.Contains(b) : openOutside.Contains(b))
                 .Order()
                 .ToList());
+
+        public Task<FinishHold?> FinishHoldAsync(TaskItem task, CancellationToken ct) =>
+            Task.FromResult(Holds.GetValueOrDefault(task.Id) is { } hold
+                ? hold with { OpenSiblings = hold.OpenSiblings.Where(id => !Completed.Contains(id)).ToList() }
+                : null);
 
         public Task<IReadOnlyCollection<int>> OpenSubtasksAsync(TaskItem task, CancellationToken ct) =>
             Task.FromResult<IReadOnlyCollection<int>>(

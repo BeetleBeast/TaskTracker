@@ -83,6 +83,11 @@ namespace TaskTracker.Api.Repositories
     public sealed record MilestoneName(int Id, int? GroupId, string Name);
 
     /// <summary>
+    /// A task that finishes a milestone not yet Reached: the milestone, and its other open tasks (what the task waits on).
+    /// </summary>
+    public sealed record FinishHold(int MilestoneId, string MilestoneName, IReadOnlyList<int> OpenSiblings);
+
+    /// <summary>
     /// A task and its subtasks as read for copying (see <see cref="ITaskRepository.GetTreeToCopyAsync"/>): untracked,
     /// the root first and every task after the task it is under, each with its group memberships and blocked-by rows
     /// loaded. <see cref="TooMany"/> means the tree is bigger than the limit asked for, and then <see cref="Tasks"/> is empty.
@@ -185,6 +190,18 @@ namespace TaskTracker.Api.Repositories
         /// tasks are asked about. A task with neither has no entry.
         /// </summary>
         Task<Dictionary<int, TaskDependencyView>> GetDependencyViewsAsync(IReadOnlyCollection<int> taskIds, CancellationToken ct = default);
+
+        /// <summary>The milestone this task finishes, Reached or not, or null. Tracked, so changing it is saved with the task.</summary>
+        Task<Milestone?> GetMilestoneFinishedByForUpdateAsync(int taskId, CancellationToken ct = default);
+
+        /// <summary>The milestone with this id, or null. Not tracked.</summary>
+        Task<Milestone?> GetMilestoneAsync(int id, CancellationToken ct = default);
+
+        /// <summary>Tracked open tasks (neither Done nor Cancelled) of the milestone, other than <paramref name="exceptTaskId"/>, lowest id first.</summary>
+        Task<List<TaskItem>> GetOpenMilestoneTasksForUpdateAsync(int milestoneId, int exceptTaskId, CancellationToken ct = default);
+
+        /// <summary>For each of the given tasks that finishes a milestone not yet Reached, that hold, in a fixed number of queries.</summary>
+        Task<Dictionary<int, FinishHold>> GetFinishHoldsAsync(IReadOnlyCollection<int> taskIds, CancellationToken ct = default);
 
         /// <summary>Whether a milestone with this id exists.</summary>
         Task<bool> MilestoneExistsAsync(int id, CancellationToken ct = default);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Task } from '../api/types'
-import { cardContent, EXTRA_LINES, showsContent } from './card-content'
+import { cardContent, EXTRA_LINES, finishBadge, showsContent } from './card-content'
 
 const task = (more: Partial<Task>) =>
   ({ description: null, tags: [], links: [], waitingOn: null, ...more }) as Task
@@ -55,5 +55,22 @@ describe('cardContent with a place', () => {
   it('is enough to give the card content', () => {
     expect(cardContent(task({ location: 'Bunnings' }))).not.toBeNull()
     expect(cardContent(task({ location: null }))).toBeNull()
+  })
+})
+
+describe('finishBadge', () => {
+  const milestone = { id: 4, name: 'v1.0', finishTaskId: 9, openBesideFinish: 3, status: 'Active' as const }
+
+  it('names the milestone a task finishes, and what it still waits on', () => {
+    expect(finishBadge({ id: 9 }, [milestone])).toBe('⚑ v1.0 · waits on 3')
+  })
+
+  it('names only the milestone when nothing else is open', () => {
+    expect(finishBadge({ id: 9 }, [{ ...milestone, openBesideFinish: 0 }])).toBe('⚑ v1.0')
+  })
+
+  it('is null for a task that finishes nothing, or a milestone already reached', () => {
+    expect(finishBadge({ id: 8 }, [milestone])).toBeNull()
+    expect(finishBadge({ id: 9 }, [{ ...milestone, status: 'Reached' as const }])).toBeNull()
   })
 })

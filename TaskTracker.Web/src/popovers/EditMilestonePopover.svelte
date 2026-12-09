@@ -1,22 +1,32 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte'
-  import type { Milestone } from '../api/types'
+  import { listTasks } from '../api/tasks'
+  import { OPEN_STATUSES, type Task } from '../api/types'
   import CalendarIcon from '../components/CalendarIcon.svelte'
+  import ProgressBar from '../components/ProgressBar.svelte'
   import { dayLabel, dayPicks } from '../lib/day-picks'
   import { groupOptions, milestoneOptions } from '../lib/groups'
   import { changedFields, milestoneFormOf, milestoneUpdate, moveChoices, nextMilestone } from '../lib/manage'
+  import { progressOf } from '../lib/milestones'
+  import { STATUS_LABELS } from '../lib/status'
   import { data } from '../state/data.svelte'
   import { filter } from '../state/filter.svelte'
   import {
+    addMilestoneTask,
+    attachTask,
     closeMilestone,
+    detachTask,
     deleteOpenMilestone,
     discardMilestone,
     milestoneEditor as editor,
     openMilestone,
     reachOpenMilestone,
+    reopenOpenMilestone,
     saveMilestone,
   } from '../state/manage.svelte'
   import { drafts, openPopover, popover } from '../state/popover.svelte'
+  import { moveTasks } from '../state/status-changes.svelte'
+  import { openTask } from '../state/task-popover.svelte'
   import { goTo } from '../state/view.svelte'
   import FormProblems from './FormProblems.svelte'
   import HoldingTasks from './HoldingTasks.svelte'
@@ -33,17 +43,30 @@
   const typed = $derived(
     milestone && form ? { ...milestone, groupId: form.groupId, targetDate: milestoneUpdate(milestone, form).targetDate ?? null } : null,
   )
-  /** Reached is offered only to keep a milestone that already is: Reach is what sets it. */
-  const statuses = $derived<Milestone['status'][]>(
-    milestone?.status === 'Reached' ? ['Planned', 'Active', 'Reached'] : ['Planned', 'Active'],
-  )
   const choices = $derived(typed ? milestoneOptions(moveChoices(typed, data.milestones), allGroups) : [])
   const next = $derived(typed ? nextMilestone(typed, data.milestones) : undefined)
-  const otherActive = $derived(
-    form?.status === 'Active'
-      ? data.milestones.find((m) => m.status === 'Active' && m.groupId === form.groupId && m.id !== milestone?.id)
-      : undefined,
+
+  const isOpen = (t: Task) => (OPEN_STATUSES as readonly string[]).includes(t.status)
+  /** Its tasks, open ones first. */
+  const tasks = $derived(holding ? [...holding.tasks.filter(isOpen), ...holding.tasks.filter((t) => !isOpen(t))] : [])
+  /** What can finish it: an open task of its own that does not repeat. */
+  const finishers = $derived(tasks.filter((t) => isOpen(t) && t.recurrence === null))
+  /** Progress as it shows while typing: the value set by hand, or its tasks' share. */
+  const progress = $derived(
+    milestone && form
+      ? progressOf({ ...milestone, progressOverride: form.progressOverride, ...(holding ? { done: holding.done, open: holding.open } : {}) })
+      : null,
   )
+  /** Open tasks beside the chosen finish task. */
+  const waitsOn = $derived(holding && form?.finishTaskId != null ? tasks.filter((t) => isOpen(t) && t.id !== form.finishTaskId).length : 0)
+  /** The saved finish task, which the Finish button completes. */
+  const finishTask = $derived(milestone?.finishTaskId != null ? holding?.tasks.find((t) => t.id === milestone.finishTaskId) : undefined)
+
+  /** What is being typed into the task list's two boxes: a new task, or a search for one to attach. */
+  let adding = $state<'new' | 'finish' | 'attach' | null>(null)
+  let typedTitle = $state('')
+  let found = $state<Task[]>([])
+  let searching = 0
 
   let asking = $state<'reach' | 'delete' | null>(null)
   /** The milestone picked to take the open tasks; until then, the next one. */
@@ -56,6 +79,9 @@
     untrack(() => {
       asking = null
       picked = null
+      adding = null
+      typedTitle = ''
+      found = []
     })
   })
 
@@ -79,6 +105,44 @@
     filter.milestoneId = milestone.id
     goTo('board')
     closeMilestone()
+  }
+
+  async function addTask(event: Event) {
+    event.preventDefault()
+    const title = typedTitle.trim()
+    if (!title || editor.busy) return
+    const made = await addMilestoneTask(title)
+    if (!made) return
+    if (adding === 'finish' && editor.form) editor.form.finishTaskId = made.id
+    typedTitle = ''
+    adding = null
+  }
+
+  async function search(text: string) {
+    const mine = ++searching
+    if (!text.trim()) return (found = [])
+    try {
+      const page = await listTasks({ search: text.trim(), status: [...OPEN_STATUSES], limit: 8 })
+      if (mine === searching) found = page.items.filter((t) => t.milestoneId !== milestone?.id)
+    } catch {
+      if (mine === searching) found = []
+    }
+  }
+
+  async function attach(task: Task) {
+    if (await attachTask(task)) {
+      typedTitle = ''
+      found = []
+      adding = null
+    }
+  }
+
+  function finish() {
+    if (!finishTask) return
+    const task = finishTask
+    // The window closes: if other tasks are still open, the finish gate asks about them in its place.
+    closeMilestone()
+    void moveTasks([task], 'Done')
   }
 
   function addAnother() {
@@ -109,7 +173,7 @@
     {#if milestone.status === 'Reached'}
       <p class="note">
         Reached{milestone.reachedAt ? ` ${dayLabel(milestone.reachedAt.slice(0, 10))}` : ''}.
-        {form.status !== 'Reached' ? 'Saving takes it back and clears that date.' : ''}
+        <button type="button" class="link" disabled={editor.busy} onclick={() => void reopenOpenMilestone()}>Reopen</button>
       </p>
     {/if}
     <input class="big-input" type="text" autocomplete="off" aria-label="Milestone name" aria-required="true" bind:value={editor.form!.name} />
@@ -138,36 +202,146 @@
           {/each}
         {/snippet}
       </Dropdown>
-      <input class="kind" type="text" autocomplete="off" maxlength="50" aria-label="Kind" placeholder="Kind, such as release" bind:value={editor.form!.kind} />
     </div>
 
-    <fieldset class="row">
-      <legend class="sr-only">Status</legend>
-      {#each statuses as status (status)}
-        <label class="status"><input type="radio" name="milestone-status" value={status} bind:group={editor.form!.status} /> {status}</label>
-      {/each}
-    </fieldset>
-    {#if otherActive}
-      <p class="note">
-        A group has only one Active milestone, and “{otherActive.name}” is it. Reach it or set it back to Planned first.
-        <button type="button" class="link" onclick={() => show(otherActive.id)}>Open it ›</button>
-      </p>
+    {#if progress && milestone.status !== 'Reached'}
+      <div class="progress">
+        <ProgressBar
+          percent={progress.percent}
+          manual={progress.manual}
+          label="Progress"
+          onset={(value) => (editor.form!.progressOverride = value)}
+        />
+        <span class="note">
+          {#if progress.manual}
+            {progress.percent}% · set by you ·
+            <button type="button" class="link" onclick={() => (editor.form!.progressOverride = null)}>↺ from tasks ({progress.done} of {progress.total})</button>
+          {:else if progress.total === 0}
+            No tasks yet · drag to set it by hand
+          {:else}
+            {progress.done} of {progress.total} {tasksWord(progress.total)} · {progress.percent}%
+          {/if}
+        </span>
+      </div>
+
+      <!-- Remade when the new-task box closes, so a cancelled “+ New finish task…” shows the choice again. -->
+      {#key adding}
+      <label class="prop">
+        <span>Finished by</span>
+        <select
+          disabled={!holding}
+          bind:value={
+            () => form.finishTaskId,
+            (v) => {
+              if (v === -1) {
+                adding = 'finish'
+                typedTitle = ''
+              } else editor.form!.finishTaskId = v
+            }
+          }
+        >
+          <option value={null}>No finish task: reach it by hand</option>
+          {#each finishers as task (task.id)}
+            <option value={task.id}>⚑ {task.title}</option>
+          {/each}
+          {#if form.finishTaskId !== null && !finishers.some((t) => t.id === form.finishTaskId)}
+            <option value={form.finishTaskId}>⚑ {milestone.finishTaskTitle ?? 'Its finish task'}</option>
+          {/if}
+          <option value={-1}>+ New finish task…</option>
+        </select>
+      </label>
+      {/key}
+      {#if form.finishTaskId !== null && holding}
+        <p class="note">
+          Done with that task, it is reached.
+          {waitsOn > 0 ? `It waits on ${waitsOn} other open ${tasksWord(waitsOn)}.` : 'Nothing else is open: ready to finish.'}
+        </p>
+      {/if}
     {/if}
 
-    {#if holding}
+    <div class="tasks">
       <div class="row">
         <span class="note">
-          {#if holding.total === 0}
-            No tasks aim at it.
+          {#if !holding}
+            {editor.holdingFailed ? 'Could not load its tasks.' : 'Loading its tasks…'}
+          {:else if holding.total === 0}
+            No tasks yet.
           {:else}
             {holding.open} open · {holding.done} done{holding.total > holding.open + holding.done ? ` · ${holding.total - holding.open - holding.done} cancelled` : ''}
           {/if}
         </span>
-        {#if holding.open > 0}
+        {#if holding && holding.open > 0}
           <button type="button" class="link" onclick={showOnBoard}>Show on the Board ›</button>
         {/if}
       </div>
-    {/if}
+      {#if tasks.length > 0}
+        <ul class="task-list">
+          {#each tasks as task (task.id)}
+            <li class:closed={!isOpen(task)}>
+              <button type="button" class="title" onclick={() => void openTask(task.id, popover.opener, undefined, task)}>
+                {#if task.id === milestone.finishTaskId}<span title="Its finish task">⚑</span>{/if}
+                {task.title}
+              </button>
+              <span class="note">{STATUS_LABELS[task.status]}</span>
+              <button type="button" class="quiet remove" title="Take it off this milestone" aria-label="Take “{task.title}” off this milestone" disabled={editor.busy} onclick={() => void detachTask(task)}>×</button>
+            </li>
+          {/each}
+        </ul>
+        {#if holding && holding.total > holding.tasks.length}
+          <p class="note">Showing {holding.tasks.length} of {holding.total}.</p>
+        {/if}
+      {/if}
+      {#if adding === null}
+        <div class="row">
+          <button type="button" class="link" onclick={() => ((adding = 'new'), (typedTitle = ''))}>+ Add task</button>
+          <button type="button" class="link" onclick={() => ((adding = 'attach'), (typedTitle = ''), (found = []))}>Attach existing…</button>
+        </div>
+      {:else if adding === 'attach'}
+        <div class="row">
+          <input
+            type="search"
+            autocomplete="off"
+            aria-label="Find an open task"
+            placeholder="Find an open task"
+            bind:value={typedTitle}
+            oninput={() => void search(typedTitle)}
+            onkeydown={(e) => e.key === 'Escape' && (e.stopPropagation(), (adding = null))}
+            {@attach (node) => node.focus()}
+          />
+          <button type="button" class="quiet" onclick={() => (adding = null)}>Cancel</button>
+        </div>
+        {#if found.length > 0}
+          <ul class="task-list">
+            {#each found as task (task.id)}
+              <li>
+                <button type="button" class="title" disabled={editor.busy} onclick={() => void attach(task)}>{task.title}</button>
+                <span class="note">{task.milestoneId === null ? 'Attach' : 'Move here'}</span>
+              </li>
+            {/each}
+          </ul>
+        {:else if typedTitle.trim()}
+          <p class="note">No open task matches.</p>
+        {/if}
+      {:else}
+        <div class="row">
+          <input
+            type="text"
+            autocomplete="off"
+            maxlength="200"
+            aria-label={adding === 'finish' ? 'New finish task' : 'New task'}
+            placeholder={adding === 'finish' ? 'The task that finishes it' : 'New task'}
+            bind:value={typedTitle}
+            onkeydown={(e) => {
+              if (e.key === 'Enter') void addTask(e)
+              else if (e.key === 'Escape') (e.stopPropagation(), (adding = null))
+            }}
+            {@attach (node) => node.focus()}
+          />
+          <button type="button" disabled={editor.busy || !typedTitle.trim()} onclick={addTask}>Add</button>
+          <button type="button" class="quiet" onclick={() => (adding = null)}>Cancel</button>
+        </div>
+      {/if}
+    </div>
 
     <FormProblems problems={editor.problems} />
 
@@ -234,7 +408,9 @@
     {/if}
 
     <div class="row actions">
-      {#if milestone.status !== 'Reached'}
+      {#if milestone.status !== 'Reached' && finishTask}
+        <button type="button" disabled={editor.busy || unsaved > 0} title={unsaved > 0 ? 'Save first' : 'Mark it Done, which reaches the milestone'} onclick={finish}>Finish “{finishTask.title}”</button>
+      {:else if milestone.status !== 'Reached' && milestone.finishTaskId === null}
         <button type="button" aria-expanded={asking === 'reach'} disabled={editor.busy} onclick={() => (asking = asking === 'reach' ? null : 'reach')}>Reach ✓</button>
       {/if}
       <button type="button" class="quiet danger" aria-expanded={asking === 'delete'} onclick={() => (asking = asking === 'delete' ? null : 'delete')}>Delete…</button>
@@ -256,20 +432,56 @@
     padding: 0.3rem 0.5rem;
   }
 
-  .kind {
-    width: 12rem;
-    height: 1.75rem;
-    padding: 0 0.625rem;
-    font-size: 0.8125rem;
-    background: transparent;
-    border: 1px solid var(--border);
-    border-radius: 999px;
+  .progress {
+    display: grid;
+    gap: 0.35rem;
   }
 
-  .status {
+  .tasks {
+    display: grid;
+    gap: 0.4rem;
+  }
+
+  .task-list {
+    display: grid;
+    max-height: 14rem;
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+  }
+
+  .task-list li {
     display: flex;
     align-items: center;
-    gap: 0.3rem;
-    font-size: 0.875rem;
+    gap: 0.5rem;
+    padding: 0.15rem 0;
+  }
+
+  .task-list .closed .title {
+    color: var(--muted);
+  }
+
+  .task-list .title {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    overflow-wrap: anywhere;
+    text-align: left;
+    background: transparent;
+    border: 0;
+  }
+
+  .task-list .title:hover {
+    text-decoration: underline;
+  }
+
+  .remove {
+    padding: 0 0.4rem;
+  }
+
+  .tasks input {
+    flex: 1;
+    min-width: 0;
   }
 </style>

@@ -66,8 +66,13 @@ export async function patchTask(task: Pick<Task, 'id' | 'version'>, patch: TaskP
   return unwrap(await client.PATCH('/api/Tasks/{id}', { ...writing(task), body: patch }))
 }
 
-export async function completeTask(task: Pick<Task, 'id' | 'version'>, client = api): Promise<Task> {
-  return unwrap(await client.POST('/api/Tasks/{id}/complete', writing(task)))
+/**
+ * Completes the task. For a milestone's finish task, `moveOpenTasksTo` first moves the milestone's other open tasks
+ * to that milestone; without it, open ones make the server refuse (409, “Milestone has open tasks”).
+ */
+export async function completeTask(task: Pick<Task, 'id' | 'version'>, client = api, moveOpenTasksTo?: number): Promise<Task> {
+  const body = moveOpenTasksTo === undefined ? undefined : { moveOpenTasksTo }
+  return unwrap(await client.POST('/api/Tasks/{id}/complete', { ...writing(task), body }))
 }
 
 /** Moves a repeating task to its next occurrence without counting this one as done. */

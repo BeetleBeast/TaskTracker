@@ -433,6 +433,40 @@ namespace TaskTracker.Api.Repositories
             return views;
         }
 
+        public Task<Milestone?> GetMilestoneFinishedByForUpdateAsync(int taskId, CancellationToken ct = default) =>
+            db.Milestones.FirstOrDefaultAsync(m => m.FinishTaskId == taskId, ct);
+
+        public Task<Milestone?> GetMilestoneAsync(int id, CancellationToken ct = default) =>
+            db.Milestones.AsNoTracking().FirstOrDefaultAsync(m => m.Id == id, ct);
+
+        public Task<List<TaskItem>> GetOpenMilestoneTasksForUpdateAsync(int milestoneId, int exceptTaskId, CancellationToken ct = default) =>
+            db.Tasks
+                .Where(t => t.MilestoneId == milestoneId && t.Id != exceptTaskId && t.Status != StatusType.Done && t.Status != StatusType.Cancelled)
+                .OrderBy(t => t.Id)
+                .ToListAsync(ct);
+
+        public async Task<Dictionary<int, FinishHold>> GetFinishHoldsAsync(IReadOnlyCollection<int> taskIds, CancellationToken ct = default)
+        {
+            var ids = taskIds.ToArray();
+            var milestones = await db.Milestones.AsNoTracking()
+                .Where(m => m.FinishTaskId != null && ids.Contains(m.FinishTaskId.Value) && m.Status != MilestoneStatus.Reached)
+                .Select(m => new { m.Id, m.Name, FinishTaskId = m.FinishTaskId!.Value })
+                .ToListAsync(ct);
+            if (milestones.Count == 0) return [];
+
+            var milestoneIds = milestones.Select(m => m.Id).ToArray();
+            var open = (await db.Tasks.AsNoTracking()
+                    .Where(t => t.MilestoneId != null && milestoneIds.Contains(t.MilestoneId.Value)
+                        && t.Status != StatusType.Done && t.Status != StatusType.Cancelled)
+                    .Select(t => new { t.Id, MilestoneId = t.MilestoneId!.Value })
+                    .ToListAsync(ct))
+                .ToLookup(t => t.MilestoneId, t => t.Id);
+
+            return milestones.ToDictionary(
+                m => m.FinishTaskId,
+                m => new FinishHold(m.Id, m.Name, open[m.Id].Where(id => id != m.FinishTaskId).Order().ToList()));
+        }
+
         public Task<bool> MilestoneExistsAsync(int id, CancellationToken ct = default) =>
             db.Milestones.AnyAsync(m => m.Id == id, ct);
 

@@ -6,8 +6,7 @@ using TaskTracker.Api.Repositories;
 namespace TaskTracker.Api.Service;
 
 /// <summary>
-/// The rules for changing milestones: that names are unique within a group, that a group has at
-/// most one Active milestone, that Reached is only reached by <see cref="ReachAsync"/>, and when a
+/// The rules for changing milestones: that names are unique within a group, that Reached is only reached by <see cref="ReachAsync"/>, and when a
 /// milestone may be deleted. Each operation either saves its changes or saves nothing and returns
 /// the <see cref="ServiceProblem"/> that stopped it.
 /// </summary>
@@ -23,9 +22,10 @@ public class MilestoneWorkflow(IMilestoneRepository milestones, TimeProvider tim
             return problem;
 
         var milestone = request.ToEntity();
+        if (milestone.TargetDate is not null) milestone.TargetSetAt = Now;
         milestones.Add(milestone);
 
-        // A sibling with the same name or a second Active milestone created, or the group deleted, since
+        // A sibling with the same name created, or the group deleted, since
         // the check above (a unique index or the group foreign key refuses it): the same conflict or
         // validation problem it gives now.
         if (await SaveGuard.SaveAsync(() => milestones.SaveChangesAsync(ct), null, What,
@@ -53,7 +53,12 @@ public class MilestoneWorkflow(IMilestoneRepository milestones, TimeProvider tim
         if (await CheckRequestAsync(id, request, current, ct) is { } problem)
             return problem;
 
+        var target = milestone.TargetDate;
         request.ApplyTo(milestone);
+        if (milestone.TargetDate is null)
+            milestone.TargetSetAt = null;
+        else if (milestone.TargetDate != target)
+            milestone.TargetSetAt = Now;
 
         // Always write the row, even when nothing changed, so the save checks the version read above.
         milestones.MarkChanged(milestone);
@@ -108,6 +113,13 @@ public class MilestoneWorkflow(IMilestoneRepository milestones, TimeProvider tim
         // Already there: nothing to do, so retrying is harmless.
         if (milestone.Status == MilestoneStatus.Reached)
             return milestone;
+
+        // A milestone with a finish task is reached by completing that task, which is checked like any completion.
+        if (milestone.FinishTaskId is { } finishId && await milestones.GetTaskAsync(finishId, ct) is { } finish && StatusMoves.IsOpen(finish.Status))
+            return ServiceProblem.Conflict(
+                "Complete its finish task instead",
+                $"Milestone {id} is reached by completing its finish task, task {finishId}: POST /api/tasks/{finishId}/complete " +
+                "(with moveOpenTasksTo when other tasks of the milestone are still open).");
 
         if (moveOpenTasksTo is { } wanted && await CheckTargetAsync(id, wanted, ct) is { } badTarget)
             return badTarget;
@@ -175,7 +187,7 @@ public class MilestoneWorkflow(IMilestoneRepository milestones, TimeProvider tim
 
     // Checks a create (milestoneId null) or update. `currentStatus` is the stored status of the milestone
     // being updated (null for a create). Invalid fields are validation problems, reported together; a name
-    // a sibling already uses, or a second Active milestone in the group, is a conflict. Null when fine.
+    // a sibling already uses is a conflict. Null when fine.
     private async Task<ServiceProblem?> CheckRequestAsync(
         int? milestoneId, MilestoneRequest request, MilestoneStatus? currentStatus, CancellationToken ct)
     {
@@ -189,6 +201,20 @@ public class MilestoneWorkflow(IMilestoneRepository milestones, TimeProvider tim
         if (request.GroupId is { } groupId && !await milestones.GroupExistsAsync(groupId, ct))
             errors.Add(nameof(MilestoneRequest.GroupId), $"Group {groupId} does not exist.");
 
+        if (request.FinishTaskId is { } finishId)
+        {
+            const string field = nameof(MilestoneRequest.FinishTaskId);
+            var task = await milestones.GetTaskAsync(finishId, ct);
+            if (task is null)
+                errors.Add(field, $"Task {finishId} does not exist.");
+            else if (milestoneId is null || task.MilestoneId != milestoneId)
+                errors.Add(field, $"Task {finishId} does not point at this milestone. Give it this milestone first.");
+            else if (task.Status == StatusType.Cancelled)
+                errors.Add(field, $"Task {finishId} is Cancelled, so it can't finish the milestone.");
+            else if (!string.IsNullOrWhiteSpace(task.Recurrence))
+                errors.Add(field, $"Task {finishId} repeats, so completing it never makes it Done. Pick a task that doesn't repeat.");
+        }
+
         if (!errors.IsEmpty) return errors.ToProblem();
 
         var name = request.Name.Trim();
@@ -196,12 +222,6 @@ public class MilestoneWorkflow(IMilestoneRepository milestones, TimeProvider tim
             return ServiceProblem.Conflict(
                 "Milestone name already used",
                 $"A milestone called \"{name}\" already exists in the same group.");
-
-        if (request.Status == MilestoneStatus.Active && await milestones.HasActiveAsync(request.GroupId, milestoneId, ct))
-            return ServiceProblem.Conflict(
-                "Group already has an active milestone",
-                "A group can have only one Active milestone (milestones without a group count as one group). " +
-                "Reach it, or set it back to Planned, first.");
 
         return null;
     }

@@ -291,8 +291,17 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
         if (await CheckNotBlockedAsync(task, move.To, merged.BlockedBy, ct) is { } blocked)
             return blocked;
 
+        var wasDone = task.Status == StatusType.Done;
         merged.ApplyTo(task, Now);
         tasks.MarkChanged(task);
+
+        // Reopening a finish task takes back the milestone it reached. Tasks moved off it then stay where they went.
+        if (wasDone && task.Status != StatusType.Done
+            && await tasks.GetMilestoneFinishedByForUpdateAsync(task.Id, ct) is { Status: MilestoneStatus.Reached } reached)
+        {
+            reached.Status = MilestoneStatus.Planned;
+            reached.ReachedAt = null;
+        }
 
         // A parent or group deleted since the check above: the same conflict the check gives now.
         if (await SaveGuard.SaveAsync(() => tasks.SaveChangesAsync(ct), ifMatch, What, recheck: CheckAsync) is { } failed)
@@ -647,9 +656,13 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
     /// to ToDo, and its subtasks are reset so the checklist starts over. Either way one entry,
     /// with the optional <paramref name="note"/>, goes into the completion log.
     /// </summary>
+    /// <para>
+    /// A task that finishes a milestone reaches it when it becomes Done. While the milestone has other open tasks that is
+    /// refused (409), unless <paramref name="moveOpenTasksTo"/> names the milestone they move to first, in the same save.
+    /// </para>
     public Task<ServiceResult<TaskItem>> CompleteAsync(
-        int id, string? ifMatch = null, string? note = null, CancellationToken ct = default) =>
-        FinishOccurrenceAsync(id, skip: false, ifMatch, note, ct);
+        int id, string? ifMatch = null, string? note = null, int? moveOpenTasksTo = null, CancellationToken ct = default) =>
+        FinishOccurrenceAsync(id, skip: false, ifMatch, note, moveOpenTasksTo, ct);
 
     /// <summary>
     /// Skips the current occurrence of a recurring task: it moves on exactly as <see cref="CompleteAsync"/>
@@ -660,10 +673,10 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
     /// </summary>
     public Task<ServiceResult<TaskItem>> SkipAsync(
         int id, string? ifMatch = null, string? note = null, CancellationToken ct = default) =>
-        FinishOccurrenceAsync(id, skip: true, ifMatch, note, ct);
+        FinishOccurrenceAsync(id, skip: true, ifMatch, note, null, ct);
 
     private async Task<ServiceResult<TaskItem>> FinishOccurrenceAsync(
-        int id, bool skip, string? ifMatch, string? note, CancellationToken ct)
+        int id, bool skip, string? ifMatch, string? note, int? moveOpenTasksTo, CancellationToken ct)
     {
         var task = await tasks.GetForUpdateAsync(id, withGroups: true, ct: ct);
         if (task is null) return ServiceProblem.NotFound();
@@ -674,7 +687,28 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
         if (CleanNote(note, out var cleanNote) is { } invalidNote)
             return invalidNote;
 
-        var outcome = await FinishInMemoryAsync(task, skip, cleanNote, new StoredOpenWork(tasks), ct);
+        var open = new StoredOpenWork(tasks);
+        if (!skip && moveOpenTasksTo is { } moveTo && await open.FinishHoldAsync(task, ct) is { OpenSiblings.Count: > 0 } hold)
+        {
+            if (await CheckMoveTargetAsync(hold.MilestoneId, moveTo, ct) is { } badTarget)
+                return badTarget;
+
+            // Moved like Reach moves them: a Log note each, their version moves on and their updatedAt stays.
+            foreach (var sibling in await tasks.GetOpenMilestoneTasksForUpdateAsync(hold.MilestoneId, task.Id, ct))
+            {
+                sibling.MilestoneId = moveTo;
+                tasks.AddNote(new TaskNote
+                {
+                    TaskId = sibling.Id,
+                    Body = $"Moved from milestone '{hold.MilestoneName}' when it was reached.",
+                    Kind = NoteKind.Log,
+                    CreatedAt = Now,
+                });
+            }
+            open = new StoredOpenWork(tasks, siblingsMoved: true);
+        }
+
+        var outcome = await FinishInMemoryAsync(task, skip, cleanNote, open, ct);
         if (outcome.Refusal is { } refusal)
             return refusal.Problem;
 
@@ -710,6 +744,7 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
         // purpose, so they don't block; open ones (Backlog, ToDo, InProgress, Waiting, InReview) do.
         // (Done and Cancelled tasks are refused by the service below.)
         IReadOnlyCollection<int> openSubtasks = [];
+        FinishHold? hold = null;
         if (StatusMoves.IsOpen(task.Status))
         {
             // Completing is doing the work, so an open blocker stops it. Skipping isn't: it is
@@ -723,6 +758,15 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
                 return Refused(
                     ServiceProblem.Conflict("Task has open subtasks", $"Complete or cancel its subtasks first: {string.Join(", ", openSubtasks)}."),
                     $"Task {task.Id} has open subtasks: {string.Join(", ", openSubtasks)}.");
+
+            // A milestone's finish task is its last task: it waits for the milestone's other open tasks.
+            if (!skip)
+            {
+                hold = await open.FinishHoldAsync(task, ct);
+                if (hold is { OpenSiblings.Count: > 0 })
+                    return Refused(MilestoneNotReady(task.Id, hold),
+                        $"Task {task.Id} finishes milestone '{hold.MilestoneName}', which still has open tasks: {string.Join(", ", hold.OpenSiblings)}.");
+            }
         }
 
         // The occurrence this entry is for: the dates before they move on.
@@ -759,7 +803,38 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
             ScheduledDate = scheduledDate,
         });
 
+        // The finish task is done, so is the milestone: reached at the moment the task was completed.
+        if (finished && hold is not null && await tasks.GetMilestoneFinishedByForUpdateAsync(task.Id, ct) is { } milestone
+            && milestone.Status != MilestoneStatus.Reached)
+        {
+            milestone.Status = MilestoneStatus.Reached;
+            milestone.ReachedAt = task.History.CompletedAt;
+        }
+
         return new FinishOutcome(null, finished);
+    }
+
+    private static ServiceProblem MilestoneNotReady(int taskId, FinishHold hold) => ServiceProblem.Conflict(
+        "Milestone has open tasks",
+        $"Task {taskId} finishes milestone '{hold.MilestoneName}' ({hold.MilestoneId}), which still has open tasks: {string.Join(", ", hold.OpenSiblings)}. " +
+        "Send moveOpenTasksTo (the id of the milestone they move to), finish or cancel them, or take them off the milestone first.");
+
+    // Checks where the open tasks of milestone `from` are asked to go when its finish task is completed. Null when fine.
+    private async Task<ServiceProblem?> CheckMoveTargetAsync(int from, int target, CancellationToken ct)
+    {
+        const string field = nameof(CompletionRequest.MoveOpenTasksTo);
+
+        if (target == from)
+            return ServiceProblem.Validation(field, "The open tasks can't be moved to the milestone they are on.");
+
+        var milestone = await tasks.GetMilestoneAsync(target, ct);
+        if (milestone is null)
+            return ServiceProblem.Validation(field, $"Milestone {target} does not exist.");
+
+        if (milestone.Status == MilestoneStatus.Reached)
+            return ServiceProblem.Validation(field, $"Milestone {target} is already Reached, so it can't take open tasks.");
+
+        return null;
     }
 
     // Why a task was not completed or skipped: the conflict a single request answers with, and a sentence
@@ -779,10 +854,19 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
         Task<IReadOnlyCollection<int>> OpenBlockersAsync(TaskItem task, CancellationToken ct);
 
         Task<IReadOnlyCollection<int>> OpenSubtasksAsync(TaskItem task, CancellationToken ct);
+
+        /// <summary>The milestone (not yet Reached) this task finishes, with its other open tasks, or null.</summary>
+        Task<FinishHold?> FinishHoldAsync(TaskItem task, CancellationToken ct);
     }
 
-    private sealed class StoredOpenWork(ITaskRepository tasks) : IOpenWork
+    // `siblingsMoved`: the milestone's other open tasks were moved off it in this request (not yet saved).
+    private sealed class StoredOpenWork(ITaskRepository tasks, bool siblingsMoved = false) : IOpenWork
     {
+        public async Task<FinishHold?> FinishHoldAsync(TaskItem task, CancellationToken ct) =>
+            await tasks.GetMilestoneFinishedByForUpdateAsync(task.Id, ct) is { } m && m.Status != MilestoneStatus.Reached
+                ? new FinishHold(m.Id, m.Name, siblingsMoved ? [] : (await tasks.GetOpenMilestoneTasksForUpdateAsync(m.Id, task.Id, ct)).Select(t => t.Id).ToList())
+                : null;
+
         public async Task<IReadOnlyCollection<int>> OpenBlockersAsync(TaskItem task, CancellationToken ct) =>
             await tasks.GetOpenBlockerIdsAsync(task.Id, ct);
 

@@ -29,6 +29,17 @@ namespace TaskTracker.Api.Model
         // Set by the server when the milestone is reached; null otherwise.
         public DateTime? ReachedAt { get; set; }
 
+        // Progress set by hand, 0 to 100. Null: progress comes from the milestone's tasks.
+        public int? ProgressOverride { get; set; }
+
+        // The task whose completion reaches the milestone. It points at this milestone; the link is cleared when the
+        // task moves to another milestone, is cancelled, starts repeating or is deleted (see TaskDbContext).
+        public int? FinishTaskId { get; set; }
+
+        // When the target date was last set or changed (server time). The start of the pace line, and what
+        // "added since the target was set" counts from. Null without a target date.
+        public DateTime? TargetSetAt { get; set; }
+
         // The group (project) it belongs to. Null: not in a group; those milestones count as one group.
         public int? GroupId { get; set; }
 

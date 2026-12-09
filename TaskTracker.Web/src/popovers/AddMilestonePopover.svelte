@@ -44,7 +44,7 @@
       {/snippet}
     </Dropdown>
   </div>
-  <p class="hint">Tasks are aimed at it from their Milestone chip.</p>
+  <p class="hint">Progress follows its tasks. Open it after adding to pick tasks, set progress by hand, or choose the task that finishes it.</p>
   <FormProblems problems={submission.milestone.problems} />
   <div class="form-footer">
     <span><kbd>Enter</kbd> add</span>

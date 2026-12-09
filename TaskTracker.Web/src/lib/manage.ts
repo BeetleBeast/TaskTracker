@@ -9,12 +9,13 @@ export type GroupForm = { name: string; description: string; color: string; pare
 
 export type MilestoneForm = {
   name: string
-  kind: string
   description: string
   /** `YYYY-MM-DD`, or ''. */
   targetDate: string
-  status: Milestone['status']
   groupId: number | null
+  /** 0 to 100, or null for progress counted from its tasks. */
+  progressOverride: number | null
+  finishTaskId: number | null
 }
 
 export function groupFormOf(g: Group): GroupForm {
@@ -41,24 +42,30 @@ export const validateGroupEdit = (form: GroupForm): string[] => validateGroup(fo
 export function milestoneFormOf(m: Milestone): MilestoneForm {
   return {
     name: m.name,
-    kind: m.kind ?? '',
     description: m.description ?? '',
     targetDate: m.targetDate?.slice(0, 10) ?? '',
-    status: m.status,
     groupId: m.groupId,
+    progressOverride: m.progressOverride,
+    finishTaskId: m.finishTaskId,
   }
 }
 
-export function milestoneUpdate(m: Milestone, form: MilestoneForm): NewMilestone {
+/**
+ * The whole of a PUT: what it leaves out, the API clears. Kind and status have no editor any more, so they go back
+ * as they are, unless `status` takes a Reached milestone back.
+ */
+export function milestoneUpdate(m: Milestone, form: MilestoneForm, status: Milestone['status'] = m.status): NewMilestone {
   // The form holds the day only: a time the milestone already had stays while the day does.
   const sameDay = m.targetDate !== null && m.targetDate.slice(0, 10) === form.targetDate
   return {
     name: form.name.trim(),
-    kind: form.kind.trim() || null,
+    kind: m.kind,
     description: form.description.trim() || null,
     targetDate: sameDay ? m.targetDate : form.targetDate ? `${form.targetDate}T00:00:00` : null,
-    status: form.status,
+    status,
     groupId: form.groupId,
+    progressOverride: form.progressOverride,
+    finishTaskId: form.finishTaskId,
   }
 }
 

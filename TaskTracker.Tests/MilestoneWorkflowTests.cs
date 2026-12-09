@@ -54,6 +54,16 @@ public class MilestoneWorkflowTests
     // ---- create ------------------------------------------------------------------------
 
     [Fact]
+    public async Task A_group_can_have_several_Active_milestones()
+    {
+        repo.Seed("v1", groupId: 1, status: MilestoneStatus.Active);
+
+        Assert.True((await workflow.CreateAsync(Request("v2", 1, MilestoneStatus.Active))).Succeeded);
+        Assert.True((await workflow.CreateAsync(Request("v3", null, MilestoneStatus.Active))).Succeeded);
+        Assert.True((await workflow.CreateAsync(Request("v4", null, MilestoneStatus.Active))).Succeeded);
+    }
+
+    [Fact]
     public async Task Create_saves_a_trimmed_Planned_milestone_with_a_floating_target_date()
     {
         var request = new MilestoneRequest
@@ -133,30 +143,6 @@ public class MilestoneWorkflowTests
         AssertProblem(await workflow.CreateAsync(Request("V1")), ProblemKind.Conflict);
     }
 
-    [Fact]
-    public async Task A_group_can_have_only_one_Active_milestone()
-    {
-        repo.Seed("v1", groupId: 1, status: MilestoneStatus.Active);
-
-        var problem = AssertProblem(await workflow.CreateAsync(Request("v2", 1, MilestoneStatus.Active)), ProblemKind.Conflict);
-
-        Assert.Equal("Group already has an active milestone", problem.Title);
-        Assert.Equal(0, repo.Saves);
-
-        // Planned alongside it is fine, and so is an Active one in another group or in no group.
-        Assert.True((await workflow.CreateAsync(Request("v2", 1))).Succeeded);
-        Assert.True((await workflow.CreateAsync(Request("v3", 2, MilestoneStatus.Active))).Succeeded);
-        Assert.True((await workflow.CreateAsync(Request("v4", null, MilestoneStatus.Active))).Succeeded);
-    }
-
-    [Fact]
-    public async Task Milestones_without_a_group_count_as_one_group_for_the_Active_rule()
-    {
-        repo.Seed("loose", groupId: null, status: MilestoneStatus.Active);
-
-        AssertProblem(await workflow.CreateAsync(Request("another", null, MilestoneStatus.Active)), ProblemKind.Conflict);
-    }
-
     // ---- update ------------------------------------------------------------------------
 
     [Fact]
@@ -185,16 +171,6 @@ public class MilestoneWorkflowTests
     }
 
     [Fact]
-    public async Task Update_keeps_its_own_name_and_conflicts_with_a_sibling_s()
-    {
-        var one = repo.Seed("one", groupId: 1);
-        repo.Seed("two", groupId: 1);
-
-        Assert.True((await workflow.UpdateAsync(one.Id, Request("ONE", 1))).Succeeded);
-        AssertProblem(await workflow.UpdateAsync(one.Id, Request("two", 1)), ProblemKind.Conflict);
-    }
-
-    [Fact]
     public async Task Update_cannot_make_a_milestone_Reached()
     {
         var milestone = repo.Seed("v1", groupId: 1, status: MilestoneStatus.Active);
@@ -206,27 +182,23 @@ public class MilestoneWorkflowTests
     }
 
     [Fact]
-    public async Task Update_can_activate_but_not_a_second_one_in_the_group()
+    public async Task Update_keeps_its_own_name_and_conflicts_with_a_sibling_s()
     {
-        var one = repo.Seed("one", groupId: 1, status: MilestoneStatus.Active);
-        var two = repo.Seed("two", groupId: 1);
+        var one = repo.Seed("one", groupId: 1);
+        repo.Seed("two", groupId: 1);
 
-        AssertProblem(await workflow.UpdateAsync(two.Id, Request("two", 1, MilestoneStatus.Active)), ProblemKind.Conflict);
-        Assert.Equal(MilestoneStatus.Planned, two.Status);
-
-        // The Active one itself can be saved as Active again, and once it is Planned the other can take over.
-        Assert.True((await workflow.UpdateAsync(one.Id, Request("one", 1, MilestoneStatus.Active))).Succeeded);
-        Assert.True((await workflow.UpdateAsync(one.Id, Request("one", 1))).Succeeded);
-        Assert.True((await workflow.UpdateAsync(two.Id, Request("two", 1, MilestoneStatus.Active))).Succeeded);
+        Assert.True((await workflow.UpdateAsync(one.Id, Request("ONE", 1))).Succeeded);
+        AssertProblem(await workflow.UpdateAsync(one.Id, Request("two", 1)), ProblemKind.Conflict);
     }
 
     [Fact]
-    public async Task Moving_a_milestone_into_a_group_that_has_an_Active_one_is_a_conflict_when_it_is_Active()
+    public async Task Update_can_activate_a_second_one_in_the_group()
     {
-        repo.Seed("there", groupId: 2, status: MilestoneStatus.Active);
-        var here = repo.Seed("here", groupId: 1, status: MilestoneStatus.Active);
+        repo.Seed("one", groupId: 1, status: MilestoneStatus.Active);
+        var two = repo.Seed("two", groupId: 1);
 
-        AssertProblem(await workflow.UpdateAsync(here.Id, Request("here", 2, MilestoneStatus.Active)), ProblemKind.Conflict);
+        Assert.True((await workflow.UpdateAsync(two.Id, Request("two", 1, MilestoneStatus.Active))).Succeeded);
+        Assert.Equal(MilestoneStatus.Active, two.Status);
     }
 
     [Fact]

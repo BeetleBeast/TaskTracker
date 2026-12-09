@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Group, Task } from '../api/types'
   import { cardClickAction, cardKeyAction, isRepeatClick } from '../lib/card'
-  import { cardContent } from '../lib/card-content'
+  import { cardContent, finishBadge } from '../lib/card-content'
   import { dueTime, isOverdue } from '../lib/due'
   import { isInGroup } from '../lib/groups'
   import type { DueLine } from '../lib/week'
@@ -57,6 +57,7 @@
   const interactive = $derived(onselect !== undefined || onopen !== undefined)
   const removable = $derived(onremovegroup !== undefined && size === 'full' && groups.length > 0)
   const extra = $derived(showContent && size !== 'chip' ? cardContent(task) : null)
+  const finishes = $derived(size === 'chip' ? null : finishBadge(task, data.milestones))
 
   /** Whether the last press was a finger or a pen: not every browser says so on the click itself. */
   let touched = false
@@ -149,6 +150,9 @@
       {/if}
       {#if task.priority !== null}
         <PriorityFlag priority={task.priority} />
+      {/if}
+      {#if finishes}
+        <span class="finishes" title="Done with this task, the milestone is reached">{finishes}</span>
       {/if}
       {#if !removable && groups.length > 0}
         <span class="end"><GroupMark {groups} /></span>
@@ -271,6 +275,13 @@
     gap: 0 0.5rem;
     color: var(--muted);
     font-size: 0.75rem;
+  }
+
+  .finishes {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .meta {
