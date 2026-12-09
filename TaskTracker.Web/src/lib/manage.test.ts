@@ -19,7 +19,7 @@ const group = (id: number, name: string, extra: Partial<Group> = {}) =>
   ({ id, name, description: null, color: null, archived: false, parentId: null, links: [], taskCount: 0, version: '1', ...extra }) as Group
 
 const milestone = (id: number, extra: Partial<Milestone> = {}) =>
-  ({ id, name: `m${id}`, kind: null, description: null, targetDate: null, status: 'Planned', reachedAt: null, groupId: null, version: '1', ...extra }) as Milestone
+  ({ id, name: `m${id}`, kind: null, description: null, targetDate: null, status: 'Planned', reachedAt: null, groupId: null, progressOverride: null, finishTaskId: null, version: '1', ...extra }) as Milestone
 
 describe('groupUpdate', () => {
   it('sends every editable field, so that PUT clears none by leaving it out', () => {
@@ -86,8 +86,16 @@ describe('groupBlockers', () => {
 })
 
 describe('milestoneUpdate', () => {
-  it('sends every editable field', () => {
-    const m = milestone(1, { kind: 'release', description: 'First', targetDate: '2026-12-09T00:00:00', status: 'Active', groupId: 2 })
+  it('sends every editable field, and the kind and status the milestone already has', () => {
+    const m = milestone(1, {
+      kind: 'release',
+      description: 'First',
+      targetDate: '2026-12-09T00:00:00',
+      status: 'Active',
+      groupId: 2,
+      progressOverride: 40,
+      finishTaskId: 7,
+    })
     expect(milestoneUpdate(m, milestoneFormOf(m))).toEqual({
       name: 'm1',
       kind: 'release',
@@ -95,7 +103,16 @@ describe('milestoneUpdate', () => {
       targetDate: '2026-12-09T00:00:00',
       status: 'Active',
       groupId: 2,
+      progressOverride: 40,
+      finishTaskId: 7,
     })
+  })
+
+  it('sends progress set by hand and the finish task from the form', () => {
+    const m = milestone(1)
+    const update = milestoneUpdate(m, { ...milestoneFormOf(m), progressOverride: 55, finishTaskId: 3 })
+    expect(update.progressOverride).toBe(55)
+    expect(update.finishTaskId).toBe(3)
   })
 
   it('keeps the time of a target date that was not changed', () => {
@@ -105,9 +122,10 @@ describe('milestoneUpdate', () => {
     expect(milestoneUpdate(m, { ...milestoneFormOf(m), targetDate: '' }).targetDate).toBeNull()
   })
 
-  it('keeps a Reached milestone Reached unless the form says otherwise', () => {
+  it('keeps a Reached milestone Reached, unless it is taken back', () => {
     const m = milestone(1, { status: 'Reached' })
     expect(milestoneUpdate(m, milestoneFormOf(m)).status).toBe('Reached')
+    expect(milestoneUpdate(m, milestoneFormOf(m), 'Planned').status).toBe('Planned')
   })
 
   it('wants a name', () => {

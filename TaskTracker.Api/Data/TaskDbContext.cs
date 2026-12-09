@@ -8,8 +8,10 @@ using TaskTracker.Api.Model;
 
 namespace TaskTracker.Api.Data
 {
-    public class TaskDbContext(DbContextOptions<TaskDbContext> options) : IdentityUserContext<AppUser>(options)
+    public class TaskDbContext(DbContextOptions<TaskDbContext> options, TimeProvider? time = null) : IdentityUserContext<AppUser>(options)
     {
+        private readonly TimeProvider time = time ?? TimeProvider.System;
+
         public DbSet<TaskItem> Tasks => Set<TaskItem>();
         public DbSet<Group> Groups => Set<Group>();
         public DbSet<TaskGroup> TaskGroups => Set<TaskGroup>();
@@ -194,7 +196,7 @@ namespace TaskTracker.Api.Data
             // Milestones: targets that tasks are aimed at, in a group (project) or in none.
             modelBuilder.Entity<Milestone>(milestone =>
             {
-                milestone.ToTable("Milestones");
+                milestone.ToTable("Milestones", t => t.HasCheckConstraint("CK_Milestones_ProgressOverride", "[ProgressOverride] IS NULL OR [ProgressOverride] BETWEEN 0 AND 100"));
 
                 milestone.HasKey(m => m.Id);
                 milestone.Property(m => m.Id).ValueGeneratedOnAdd();
@@ -218,12 +220,13 @@ namespace TaskTracker.Api.Data
                     .IsUnique()
                     .HasFilter(null);
 
-                // At most one Active milestone per group, null group included (SQL Server treats NULLs
-                // as equal in a unique index). The workflow checks it first for a clear answer; this
-                // index is what holds when two requests race.
-                milestone.HasIndex(m => m.GroupId, "IX_Milestones_GroupId_Active")
-                    .IsUnique()
-                    .HasFilter("[Status] = N'Active'");
+                milestone.Property(m => m.ProgressOverride).HasColumnType("tinyint");
+
+                // The finish task. Deleting the task only clears the link.
+                milestone.HasOne<TaskItem>()
+                    .WithMany()
+                    .HasForeignKey(m => m.FinishTaskId)
+                    .OnDelete(DeleteBehavior.SetNull);
 
                 // The creating account. No cascade: deleting an account never deletes data.
                 milestone.Property(x => x.OwnerId).HasMaxLength(450);
@@ -320,6 +323,71 @@ namespace TaskTracker.Api.Data
                 // Listed per task, newest first: this index is that filter and sort.
                 completion.HasIndex(c => new { c.TaskId, c.CompletedAt });
             });
+        }
+
+        public override int SaveChanges(bool acceptAllChangesOnSuccess)
+        {
+            var clear = StampMilestoneChanges();
+            if (clear.Count > 0)
+                ClearFinishLinks(Milestones.Where(m => m.FinishTaskId != null && clear.Keys.Contains(m.FinishTaskId.Value)).ToList(), clear);
+            return base.SaveChanges(acceptAllChangesOnSuccess);
+        }
+
+        public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+        {
+            var clear = StampMilestoneChanges();
+            if (clear.Count > 0)
+                ClearFinishLinks(await Milestones.Where(m => m.FinishTaskId != null && clear.Keys.Contains(m.FinishTaskId.Value)).ToListAsync(cancellationToken), clear);
+            return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        }
+
+        // Keeps TaskItem.MilestoneSetAt, and works out which tasks stop being a finish task: one that moves to another
+        // milestone (or none), is cancelled or starts repeating. Returns those task ids, each with the milestone it may
+        // still finish (its own, when only the milestone changed) or null for none.
+        private Dictionary<int, int?> StampMilestoneChanges()
+        {
+            ChangeTracker.DetectChanges();
+            var now = time.GetLocalNow().DateTime;
+            var clear = new Dictionary<int, int?>();
+
+            foreach (var entry in ChangeTracker.Entries<TaskItem>())
+            {
+                var task = entry.Entity;
+                if (entry.State == EntityState.Added)
+                {
+                    task.MilestoneSetAt = task.MilestoneId is null ? null : now;
+                    continue;
+                }
+                if (entry.State != EntityState.Modified)
+                    continue;
+
+                var milestone = entry.Property(t => t.MilestoneId);
+                var movedMilestone = !Equals(milestone.OriginalValue, milestone.CurrentValue);
+                if (movedMilestone)
+                    task.MilestoneSetAt = task.MilestoneId is null ? null : now;
+
+                var status = entry.Property(t => t.Status);
+                var cancelled = task.Status == StatusType.Cancelled && status.OriginalValue != StatusType.Cancelled;
+                var repeats = !string.IsNullOrWhiteSpace(task.Recurrence) && string.IsNullOrWhiteSpace(entry.Property(t => t.Recurrence).OriginalValue);
+
+                if (cancelled || repeats)
+                    clear[task.Id] = null;
+                else if (movedMilestone)
+                    clear[task.Id] = task.MilestoneId;
+            }
+
+            return clear;
+        }
+
+        private static void ClearFinishLinks(List<Milestone> milestones, Dictionary<int, int?> clear)
+        {
+            foreach (var milestone in milestones)
+            {
+                // A task whose milestone changed still finishes the one it now points at (never the case today, as
+                // a milestone's finish task must point at it, but cheap to keep right).
+                if (clear[milestone.FinishTaskId!.Value] != milestone.Id)
+                    milestone.FinishTaskId = null;
+            }
         }
     }
 }

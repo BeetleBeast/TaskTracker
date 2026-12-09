@@ -26,10 +26,17 @@ namespace TaskTracker.Api.Dtos
         public DateTime? TargetDate { get; set; }
 
         [EnumDataType(typeof(MilestoneStatus))]
-        [Description("Planned (the default) or Active. At most one milestone per group can be Active (409 otherwise). Reached cannot be set here: use POST /api/milestones/{id}/reach. (An update of a milestone that is already Reached may send Reached to keep it so; sending Planned or Active takes it back, which clears reachedAt.)")]
+        [Description("Planned (the default) or Active; both mean the milestone is open. Reached cannot be set here: use POST /api/milestones/{id}/reach. (An update of a milestone that is already Reached may send Reached to keep it so; sending Planned or Active takes it back, which clears reachedAt.)")]
         public MilestoneStatus Status { get; set; } = MilestoneStatus.Planned;
 
         [Description("Id of the existing group (the project) this milestone belongs to. Leave out for a milestone without a group.")]
         public int? GroupId { get; set; }
+
+        [Range(0, 100)]
+        [Description("Progress set by hand, 0 to 100. Leave out (or null) to have progress counted from the milestone's tasks.")]
+        public int? ProgressOverride { get; set; }
+
+        [Description("Id of the task whose completion reaches the milestone: one that points at this milestone, isn't Cancelled and doesn't repeat (400 otherwise). Completing it while other tasks of the milestone are open is refused (409) unless they are moved (see POST /api/tasks/{id}/complete). Leave out for none. A new milestone has no tasks yet, so it can't have one.")]
+        public int? FinishTaskId { get; set; }
     }
 }

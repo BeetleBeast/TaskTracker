@@ -2,7 +2,7 @@ import { tick } from 'svelte'
 import { api, ChangedElsewhereError } from '../api/client'
 import { deleteGroup, getGroup, updateGroup } from '../api/groups'
 import { deleteMilestone, getMilestone, reachMilestone, updateMilestone } from '../api/milestones'
-import { countTasks, listTasks } from '../api/tasks'
+import { countTasks, createTask, listTasks, setTaskMilestone } from '../api/tasks'
 import { OPEN_STATUSES, type Group, type Milestone, type Task } from '../api/types'
 import { ApiError, reasonOf } from '../api/unwrap'
 import {
@@ -17,7 +17,7 @@ import {
   type GroupForm,
   type MilestoneForm,
 } from '../lib/manage'
-import { data, loadReference } from './data.svelte'
+import { bump, data, loadReference, refreshMilestones } from './data.svelte'
 import { filter } from './filter.svelte'
 import { closePopover, drafts, openPopover, popover, type PopoverKind } from './popover.svelte'
 import { handleApiError } from './session.svelte'
@@ -28,6 +28,9 @@ import { refresh } from './submit.svelte'
 
 /** How many of the tasks that stand in the way of a delete are listed. */
 export const TASKS_SHOWN = 20
+
+/** How many tasks of a milestone its window lists. */
+export const MILESTONE_TASKS = 200
 
 type Item = { id: number; name: string; version: string }
 
@@ -236,7 +239,10 @@ function createEditor<T extends Item, F extends object>(options: Options<T, F>) 
     }
   }
 
-  return { state, open, close, discard, run }
+  /** Loads the tasks that hold the open item again, after they changed from its window. */
+  const reloadHolding = (client = api) => (state.item ? loadHolding(state.item, client) : Promise.resolve())
+
+  return { state, open, close, discard, run, reloadHolding }
 }
 
 const groups = createEditor<Group, GroupForm>({
@@ -261,8 +267,9 @@ const milestones = createEditor<Milestone, MilestoneForm>({
   get: getMilestone,
   formOf: milestoneFormOf,
   holding: async ({ id: milestoneId }, client) => {
+    // All of them: the window lists every task aimed at it, open ones first.
     const [page, open, done] = await Promise.all([
-      listTasks({ milestoneId, limit: TASKS_SHOWN }, client),
+      listTasks({ milestoneId, limit: MILESTONE_TASKS }, client),
       countTasks({ milestoneId, status: [...OPEN_STATUSES] }, client),
       countTasks({ milestoneId, status: ['Done'] }, client),
     ])
@@ -396,4 +403,72 @@ export function deleteOpenMilestone(client = api): Promise<boolean> {
     },
     client,
   )
+}
+
+/** Takes a Reached milestone back: it is open again. */
+export function reopenOpenMilestone(client = api): Promise<boolean> {
+  return milestones.run(
+    'take it back',
+    async (milestone, typed) => {
+      const saved = await updateMilestone(milestone, milestoneUpdate(milestone, typed, 'Planned'), client)
+      return `“${saved.name}” is open again.`
+    },
+    client,
+  )
+}
+
+/** Sets a milestone's progress by hand, or hands it back to its tasks with null, right away. */
+export async function setMilestoneProgress(milestone: Milestone, value: number | null, client = api): Promise<void> {
+  try {
+    const saved = await updateMilestone(milestone, milestoneUpdate(milestone, { ...milestoneFormOf(milestone), progressOverride: value }), client)
+    data.milestones = data.milestones.map((m) => (m.id === saved.id ? saved : m))
+    if (milestoneEditor.item?.id === saved.id && milestoneEditor.form) {
+      milestoneEditor.item = saved
+      milestoneEditor.form.progressOverride = value
+    }
+  } catch (e) {
+    if (handleApiError(e)) return
+    console.error('Could not set the progress.', e)
+    statusNotice.undoable = false
+    statusNotice.message = [`Could not set the progress of “${milestone.name}”.`, reasonOf(e)].filter(Boolean).join(' ')
+    void refreshMilestones(client)
+  }
+}
+
+/** Changes a task from the open milestone's window, then shows the milestone and its tasks as they are now. */
+async function changeFromWindow(doing: string, change: (milestoneId: number) => Promise<unknown>, client: typeof api): Promise<boolean> {
+  const id = milestoneEditor.id
+  if (id === null) return false
+  milestoneEditor.problems = []
+  try {
+    await change(id)
+    await milestones.reloadHolding(client)
+    bump()
+    return true
+  } catch (e) {
+    if (handleApiError(e)) return false
+    console.error(`Could not ${doing}.`, e)
+    milestoneEditor.problems = [[`Could not ${doing}.`, reasonOf(e)].filter(Boolean).join(' ')]
+    void milestones.reloadHolding(client)
+    return false
+  }
+}
+
+/** Aims the task at the open milestone. */
+export const attachTask = (task: Task, client = api) =>
+  changeFromWindow('add the task', (milestoneId) => setTaskMilestone(task, milestoneId, client), client)
+
+/** Takes the task off the open milestone: it is aimed at none. */
+export const detachTask = (task: Task, client = api) =>
+  changeFromWindow('take the task off', () => setTaskMilestone(task, null, client), client)
+
+/** Adds a new task aimed at the open milestone. Returns it, or null when it could not be added. */
+export async function addMilestoneTask(title: string, client = api): Promise<Task | null> {
+  let made: Task | null = null
+  const done = await changeFromWindow(
+    'add the task',
+    async (milestoneId) => (made = await createTask({ title: title.trim(), milestoneId }, client)),
+    client,
+  )
+  return done ? made : null
 }

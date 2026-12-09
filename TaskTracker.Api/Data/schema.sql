@@ -59,10 +59,14 @@ CREATE TABLE [dbo].[Milestones] (
     [Status]      NVARCHAR(20)   NOT NULL,      -- Planned, Active, Reached
     [ReachedAt]   DATETIME2      NULL,          -- set by the server when it is reached
     [GroupId]     INT            NULL,
+    [ProgressOverride] TINYINT   NULL,          -- progress set by hand, 0 to 100; null: from its tasks
+    [FinishTaskId] INT           NULL,          -- the task whose completion reaches it (foreign key added after Tasks)
+    [TargetSetAt] DATETIME2      NULL,          -- when the target date was last set (server time)
     [OwnerId]     NVARCHAR(450)  NULL,          -- the account that created it (AspNetUsers.Id); null for the API key or accounts off
     [RowVersion]  ROWVERSION     NOT NULL,      -- changes on every write; the API's ETag
 
     CONSTRAINT [PK_Milestones] PRIMARY KEY ([Id]),
+    CONSTRAINT [CK_Milestones_ProgressOverride] CHECK ([ProgressOverride] IS NULL OR [ProgressOverride] BETWEEN 0 AND 100),
 
     -- No cascade: deleting a group never silently deletes its milestones.
     CONSTRAINT [FK_Milestones_Groups_GroupId] FOREIGN KEY ([GroupId])
@@ -73,12 +77,6 @@ GO
 -- Names are unique within a group, no group included (SQL Server treats NULL groups as equal in a
 -- unique index, and its default collation ignores upper/lower case). Also serves lookups by GroupId.
 CREATE UNIQUE INDEX [IX_Milestones_GroupId_Name] ON [dbo].[Milestones] ([GroupId], [Name]);
-GO
-
--- At most one Active milestone per group, no group included. A filtered index needs QUOTED_IDENTIFIER ON,
--- which sqlcmd leaves off unless it is started with -I.
-SET QUOTED_IDENTIFIER ON;
-CREATE UNIQUE INDEX [IX_Milestones_GroupId_Active] ON [dbo].[Milestones] ([GroupId]) WHERE [Status] = N'Active';
 GO
 
 -- Tasks: anything someone intends to get done. They nest (ParentId) and can follow up on an earlier task (LinkedTaskId).
@@ -104,6 +102,7 @@ CREATE TABLE [dbo].[Tasks] (
     [LinkedTaskId]        INT            NULL,
     [Rank]                BIGINT         NOT NULL,   -- manual order among siblings (same ParentId, top level is one list); neighbours 1024 apart
     [MilestoneId]         INT            NULL,       -- the milestone the task is aimed at
+    [MilestoneSetAt]      DATETIME2      NULL,       -- when MilestoneId was last set (server time)
     [DueDate]            DATETIME2      NULL,
     [ScheduledDate]       DATETIME2      NULL,
     [Recurrence]          NVARCHAR(500)  NULL,       -- iCalendar RRULE
@@ -145,6 +144,12 @@ CREATE INDEX [IX_Tasks_ParentId]      ON [dbo].[Tasks] ([ParentId]);
 CREATE INDEX [IX_Tasks_ParentId_Rank] ON [dbo].[Tasks] ([ParentId], [Rank]);
 CREATE INDEX [IX_Tasks_LinkedTaskId]  ON [dbo].[Tasks] ([LinkedTaskId]);
 CREATE INDEX [IX_Tasks_MilestoneId]   ON [dbo].[Tasks] ([MilestoneId]);
+GO
+
+-- A milestone's finish task. Deleting the task only clears the link.
+ALTER TABLE [dbo].[Milestones] ADD CONSTRAINT [FK_Milestones_Tasks_FinishTaskId] FOREIGN KEY ([FinishTaskId])
+    REFERENCES [dbo].[Tasks] ([Id]) ON DELETE SET NULL;
+CREATE INDEX [IX_Milestones_FinishTaskId] ON [dbo].[Milestones] ([FinishTaskId]);
 GO
 
 -- Which tasks are directly in which groups.

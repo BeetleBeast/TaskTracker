@@ -48,6 +48,10 @@ namespace TaskTracker.Api.Model
         // The milestone (a release, an event day, a deadline) this task is aimed at.
         public int? MilestoneId { get; set; }
 
+        // When MilestoneId was last set (server time), kept by TaskDbContext. Null without a milestone, and for
+        // tasks given theirs before this was recorded.
+        public DateTime? MilestoneSetAt { get; set; }
+
         // Reminders: each is a time MinutesBefore one of the task's dates (see Dtos/ReminderDto.cs). Only the
         // data is kept here; notifying is the consumer's job. Relative to the dates, so a recurring task's
         // reminders move with it. Stored as a JSON array in the row, like Links.

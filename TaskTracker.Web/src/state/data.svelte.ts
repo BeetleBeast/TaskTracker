@@ -35,9 +35,34 @@ export async function loadReference(client = api): Promise<void> {
   }
 }
 
-/** Views refetch when the revision changes. */
+/** Views refetch when the revision changes, and the milestones, whose numbers follow their tasks, load again. */
 export function bump(): void {
   data.revision++
+  void refreshMilestones()
+}
+
+let refreshing: Promise<void> | null = null
+let again = false
+
+/** Loads the milestones again. Calls made while one is loading make it load once more after. */
+export async function refreshMilestones(client = api): Promise<void> {
+  if (refreshing) {
+    again = true
+    return refreshing
+  }
+  refreshing = (async () => {
+    do {
+      again = false
+      try {
+        data.milestones = await listMilestones(undefined, client)
+      } catch (e) {
+        // The views say when the server can't be reached; the old numbers stay until it can.
+        console.warn('Could not reload the milestones.', e)
+        return
+      }
+    } while (again)
+  })().finally(() => (refreshing = null))
+  return refreshing
 }
 
 whenBack(() => {
