@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import type { TaskQuery } from '../api/tasks'
 import { OPEN_STATUSES } from '../api/types'
-import { dashboardQueries, tileFilter } from './dashboard'
 import {
   SEARCH_DEBOUNCE_MS,
   combineQueries,
@@ -71,7 +71,14 @@ describe('isFilterActive', () => {
 })
 
 describe('combineQueries', () => {
-  const queries = dashboardQueries(new Date(2026, 11, 4))
+  // Queries as a view asks them, on 4 December 2026.
+  const queries: Record<'overdue' | 'dueThisWeek' | 'waiting' | 'overdueList' | 'chaseUp', TaskQuery> = {
+    overdue: { overdue: true },
+    dueThisWeek: { status: [...OPEN_STATUSES], dueFrom: '2026-12-04', dueTo: '2026-12-10' },
+    waiting: { status: ['Waiting'] },
+    overdueList: { overdue: true, sort: 'DueDate', order: 'Asc', limit: 5 },
+    chaseUp: { status: ['Waiting'], followUpTo: '2026-12-04', sort: 'DueDate', limit: 5 },
+  }
 
   it('leaves the view query as it is under an empty filter', () => {
     expect(combineQueries(queries.chaseUp, {})).toEqual(queries.chaseUp)
@@ -233,11 +240,5 @@ describe('the priority filter', () => {
 
   it('reaches every view through combineQueries', () => {
     expect(combineQueries({ status: ['ToDo'] }, { minPriority: 4 })).toMatchObject({ status: ['ToDo'], minPriority: 4 })
-  })
-
-  it('stays on when a Dashboard tile sets the filter', () => {
-    const f = { ...emptyFilter, minPriority: 8 }
-    Object.assign(f, tileFilter('overdue', new Date(2026, 11, 4)))
-    expect(f.minPriority).toBe(8)
   })
 })

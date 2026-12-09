@@ -29,10 +29,10 @@ describe('TaskMenu', () => {
     const body = open(task(1))
     expect(body).toContain('role="menu"')
     expect(body).toContain('aria-label="Actions for t1"')
-    for (const label of ['View', 'Edit', 'Start', 'Complete', 'Other status', 'Priority', 'Due', 'Groups', 'Duplicate', 'Delete…']) {
+    for (const label of ['View', 'Edit', 'Start', 'Complete', 'Other status', 'Priority', 'Due', 'Plan for', 'Groups', 'Duplicate', 'Delete…']) {
       expect(body).toContain(label)
     }
-    expect(body.match(/aria-haspopup="menu"/g)).toHaveLength(4)
+    expect(body.match(/aria-haspopup="menu"/g)).toHaveLength(5)
   })
 
   it('says how many tasks it is for', () => {

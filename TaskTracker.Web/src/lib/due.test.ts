@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Status } from '../api/types'
-import { isOverdue } from './due'
+import { dueTime, dueValue, isOverdue } from './due'
 
 // Local time, like the wall-clock strings the API sends.
 const now = new Date(2026, 11, 4, 12, 0, 0)
@@ -28,5 +28,29 @@ describe('isOverdue', () => {
     }
     expect(isOverdue(task(past, 'Done'), now)).toBe(false)
     expect(isOverdue(task(past, 'Cancelled'), now)).toBe(false)
+  })
+})
+
+describe('dueTime', () => {
+  it('is the clock time of a timed due date', () => {
+    expect(dueTime('2026-12-11T17:00:00')).toBe('17:00')
+    expect(dueTime('2026-12-11T09:05:00')).toBe('09:05')
+  })
+
+  it('is empty when there is no time: none, 00:00 and 23:59 all mean that', () => {
+    expect(dueTime('2026-12-11T23:59:00')).toBe('')
+    expect(dueTime('2026-12-11T00:00:00')).toBe('')
+    expect(dueTime(null)).toBe('')
+    expect(dueTime(undefined)).toBe('')
+  })
+})
+
+describe('dueValue', () => {
+  it('ends the day when there is no time', () => {
+    expect(dueValue('2026-12-11', '')).toBe('2026-12-11T23:59:00')
+  })
+
+  it('writes the time it is given', () => {
+    expect(dueValue('2026-12-11', '17:00')).toBe('2026-12-11T17:00:00')
   })
 })

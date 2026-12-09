@@ -1505,7 +1505,7 @@ export interface paths {
         head?: never;
         /**
          * Change some fields of a task
-         * @description A JSON merge patch (RFC 7396): send only the fields you want to change. A field you leave out keeps its value, a field you send as null is cleared, and tags, links, reminders, groupIds and blockedBy are replaced as whole lists. title and status can't be cleared. Send it as application/merge-patch+json or application/json. The task as it ends up must pass the same checks as a full update (PUT): you can't set Done here (use the complete endpoint), scheduledDate must not be after dueDate, a recurring task needs a date, and parentId, linkedTaskId, groupIds and blockedBy must point at things that exist (blockedBy also can't name the task itself or make a loop). Setting the status to InProgress is a 409 while a blocker is open. Problems are reported by field (400), naming the field even when the problem comes from a value you didn't send, e.g. a new dueDate that falls before the existing scheduledDate. A Done task can't be changed (409). Every successful patch refreshes updatedAt. Send If-Match with the ETag you read to patch only if nobody has changed the task since (412 otherwise); without it, a patch that races another write to the same task gets 409 and nothing is saved. The new ETag comes back in the response header.
+         * @description A JSON merge patch (RFC 7396): send only the fields you want to change. A field you leave out keeps its value, a field you send as null is cleared, and tags, links, reminders, groupIds and blockedBy are replaced as whole lists. title and status can't be cleared. Send it as application/merge-patch+json or application/json. The task as it ends up must pass the same checks as a full update (PUT): you can't set Done here (use the complete endpoint), a recurring task needs a date, and parentId, linkedTaskId, groupIds and blockedBy must point at things that exist (blockedBy also can't name the task itself or make a loop). Setting the status to InProgress is a 409 while a blocker is open. Problems are reported by field (400), naming the field even when the problem comes from a value you didn't send, e.g. a recurring task left without a date. A Done task can't be changed (409). Every successful patch refreshes updatedAt. Send If-Match with the ETag you read to patch only if nobody has changed the task since (412 otherwise); without it, a patch that races another write to the same task gets 409 and nothing is saved. The new ETag comes back in the response header.
          */
         patch: {
             parameters: {
@@ -3357,7 +3357,7 @@ export interface components {
             dueDate?: string | null;
             /**
              * Format: date-time
-             * @description When you plan to work on it, in the same format as dueDate. Must not be after dueDate. Optional.
+             * @description When you plan to work on it, in the same format as dueDate. It may be after dueDate: planned after the deadline, the task is late. Optional.
              */
             scheduledDate?: string | null;
             /** @description Makes the task repeat. An iCalendar RRULE, e.g. FREQ=DAILY, FREQ=WEEKLY;BYDAY=MO (every Monday), FREQ=WEEKLY;INTERVAL=2;BYDAY=FR (every second Friday), FREQ=MONTHLY;BYMONTHDAY=1, FREQ=DAILY;INTERVAL=7, FREQ=HOURLY;INTERVAL=4 (every 4 hours), FREQ=MINUTELY;INTERVAL=30. Add COUNT=10 to stop after 10 occurrences or UNTIL=20271231T000000Z to stop on a date. Can be as frequent as every minute (FREQ=MINUTELY, FREQ=HOURLY;INTERVAL=4) but not every second. The task needs a dueDate or scheduledDate. Leave out for a one-off task. */
@@ -3531,7 +3531,7 @@ export interface components {
             dueDate?: string | null;
             /**
              * Format: date-time
-             * @description A wall-clock time, not after dueDate, as on create. Optional.
+             * @description A wall-clock time, which may be after dueDate, as on create. Optional.
              */
             scheduledDate?: string | null;
             /** @description An iCalendar RRULE, as on create. Optional; needs dueDate or scheduledDate, and can't be combined with Done. */
@@ -3856,7 +3856,7 @@ export interface components {
             dueDate?: string | null;
             /**
              * Format: date-time
-             * @description New scheduled date, in the same format as dueDate. Must not end up after dueDate. null clears it.
+             * @description New scheduled date, in the same format as dueDate. May be after dueDate. null clears it.
              */
             scheduledDate?: string | null;
             /** @description New repeat rule (an iCalendar RRULE such as FREQ=WEEKLY;BYDAY=MO). The task must end up with a dueDate or scheduledDate. null makes it a one-off task. */
@@ -4188,7 +4188,7 @@ export interface components {
             dueDate?: string | null;
             /**
              * Format: date-time
-             * @description When you plan to work on it, in the same format as dueDate. Must not be after dueDate. Optional.
+             * @description When you plan to work on it, in the same format as dueDate. It may be after dueDate: planned after the deadline, the task is late. Optional.
              */
             scheduledDate?: string | null;
             /** @description Makes the task repeat. An iCalendar RRULE, e.g. FREQ=DAILY, FREQ=WEEKLY;BYDAY=MO (every Monday), FREQ=WEEKLY;INTERVAL=2;BYDAY=FR (every second Friday), FREQ=MONTHLY;BYMONTHDAY=1, FREQ=DAILY;INTERVAL=7, FREQ=HOURLY;INTERVAL=4 (every 4 hours), FREQ=MINUTELY;INTERVAL=30. Add COUNT=10 to stop after 10 occurrences or UNTIL=20271231T000000Z to stop on a date. Can be as frequent as every minute (FREQ=MINUTELY, FREQ=HOURLY;INTERVAL=4) but not every second. The task needs a dueDate or scheduledDate. Leave out for a one-off task. */

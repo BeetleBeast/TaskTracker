@@ -5,8 +5,12 @@ import { edgeScroll, TouchDrag } from '../../lib/touch-drag'
 
 type Point = { x: number; y: number }
 
-/** `count`: how many cards a drag of this one carries. `onhold`: a card held and let go without moving. */
-export function touchBoard(count: (taskId: number) => number, onhold: (taskId: number) => void) {
+/**
+ * `count`: how many cards a drag of this one carries. `onhold`: a card held and let go without moving.
+ * `scrollPage`: for a page that scrolls as a whole, as the Dashboard: a finger near the top or bottom of the
+ * window scrolls it, where it is over no list that scrolls itself.
+ */
+export function touchBoard(count: (taskId: number) => number, onhold: (taskId: number) => void, { scrollPage = false } = {}) {
   return (board: HTMLElement) => {
     let touching = false
     let started = false
@@ -42,7 +46,10 @@ export function touchBoard(count: (taskId: number) => number, onhold: (taskId: n
       const box = list?.getBoundingClientRect()
       const dy = box ? edgeScroll(point.y, box.top, box.bottom) : 0
       if (dy) list!.scrollTop += dy
-      if (dx || dy) over()
+      // The page, where no list has the finger.
+      const dp = scrollPage && !list ? edgeScroll(point.y, 0, window.innerHeight) : 0
+      if (dp) window.scrollBy(0, dp)
+      if (dx || dy || dp) over()
       frame = requestAnimationFrame(step)
     }
 

@@ -113,7 +113,7 @@ namespace TaskTracker.Api.Dtos
         [Description("New due date, without a timezone offset, e.g. 2026-12-01T17:00:00. null clears it.")]
         public DateTime? DueDate { get => _dueDate; set => Set(ref _dueDate, value); }
 
-        [Description("New scheduled date, in the same format as dueDate. Must not end up after dueDate. null clears it.")]
+        [Description("New scheduled date, in the same format as dueDate. May be after dueDate. null clears it.")]
         public DateTime? ScheduledDate { get => _scheduledDate; set => Set(ref _scheduledDate, value); }
 
         [StringLength(500)]

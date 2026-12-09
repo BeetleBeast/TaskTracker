@@ -1,6 +1,7 @@
 import type { TaskQuery } from '../api/tasks'
-import { OPEN_STATUSES, type Milestone } from '../api/types'
-import type { Filter } from './filter'
+import { OPEN_STATUSES, type Milestone, type Task } from '../api/types'
+import { combineQueries } from './filter'
+import { daysBetween, plannedDay, weekDays } from './week'
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
@@ -15,24 +16,60 @@ export function weekRange(today: Date): { from: string; to: string } {
   return { from: localDate(today), to: localDate(end) }
 }
 
-export function dashboardQueries(today: Date): {
-  overdue: TaskQuery
-  dueThisWeek: TaskQuery
-  waiting: TaskQuery
-  inProgress: TaskQuery
-  overdueList: TaskQuery
-  chaseUp: TaskQuery
-} {
-  const { from, to } = weekRange(today)
-  return {
-    overdue: { overdue: true },
-    dueThisWeek: { status: [...OPEN_STATUSES], dueFrom: from, dueTo: to },
-    waiting: { status: ['Waiting'] },
-    inProgress: { status: ['InProgress'] },
-    overdueList: { overdue: true, sort: 'DueDate', order: 'Asc', limit: 5 },
-    chaseUp: { status: ['Waiting'], followUpTo: localDate(today), sort: 'DueDate', limit: 5 },
+/**
+ * The requests that find every open task that can sit in the week from today, `offset` weeks on: planned,
+ * due or chased up in it, and the overdue ones. This week also asks for what was planned or due for a day
+ * that has passed, which sits on Today.
+ */
+export function weekQueries(today: Date, offset: number): TaskQuery[] {
+  const days = weekDays(today, offset)
+  const [from, to] = [days[0], days[6]]
+  const open: TaskQuery = { status: [...OPEN_STATUSES], sort: 'DueDate', limit: 500 }
+  const waiting: TaskQuery = { status: ['Waiting'], sort: 'DueDate', limit: 500 }
+  const queries: TaskQuery[] = [
+    { ...open, scheduledFrom: from, scheduledTo: to },
+    { ...open, dueFrom: from, dueTo: to },
+    { ...waiting, followUpFrom: from, followUpTo: to },
+    { ...open, overdue: true },
+  ]
+  if (offset === 0) {
+    const yesterday = weekDays(today, -1)[6]
+    queries.push({ ...open, scheduledTo: yesterday }, { ...waiting, followUpTo: yesterday })
   }
+  return queries
 }
+
+/**
+ * The open tasks with no day to be shown on. The API cannot filter for "no date", but it lists the dated
+ * ones first, so: count the dated ones, and read on from there. `narrow` is the search and filter.
+ * `hidden` is how many the request could not return.
+ */
+export async function loadUndated(
+  narrow: TaskQuery,
+  count: (q: TaskQuery) => Promise<number>,
+  list: (q: TaskQuery) => Promise<{ items: Task[]; total: number }>,
+): Promise<{ tasks: Task[]; hidden: number }> {
+  const open: TaskQuery = { status: [...OPEN_STATUSES], sort: 'DueDate' }
+  const datedQuery = combineQueries({ ...open, dueFrom: '0001-01-01' }, narrow)
+  if (!datedQuery) return { tasks: [], hidden: 0 }
+  const dated = await count(datedQuery)
+  const query = combineQueries({ ...open, offset: dated, limit: 500 }, narrow)
+  if (!query) return { tasks: [], hidden: 0 }
+  const { items, total } = await list(query)
+  return { tasks: items.filter((task) => plannedDay(task) === null), hidden: Math.max(0, total - dated - items.length) }
+}
+
+/** How long to a milestone's target day: "3 days left", "due today" or "2 days late". */
+export function milestoneDays(targetDate: string | null, today: Date): string | null {
+  if (!targetDate) return null
+  const days = daysBetween(localDate(today), targetDate.slice(0, 10))
+  if (days === 0) return 'due today'
+  const n = Math.abs(days)
+  return `${n} ${n === 1 ? 'day' : 'days'} ${days > 0 ? 'left' : 'late'}`
+}
+
+/** How many tasks the No date card shows before "Show all". */
+export const UNDATED_FEW = 8
 
 export function milestonePercent(done: number, open: number): number {
   const total = done + open
@@ -45,21 +82,6 @@ export function openMilestones<T extends Pick<Milestone, 'id' | 'status'>>(
   milestoneId: number | null,
 ): T[] {
   return milestones.filter((m) => m.status !== 'Reached' && (milestoneId === null || m.id === milestoneId))
-}
-
-export type TileKey = 'overdue' | 'dueThisWeek' | 'waiting' | 'inProgress'
-
-/** The tasks a tile counts, as the list it opens: up to 20, soonest due first. */
-export function tileQuery(key: TileKey, today: Date): TaskQuery {
-  return { ...dashboardQueries(today)[key], sort: 'DueDate', order: 'Asc', limit: 20 }
-}
-
-/** The filter that shows a tile's tasks on the Board. */
-export function tileFilter(key: TileKey, today: Date): Partial<Filter> {
-  const { from, to } = weekRange(today)
-  if (key === 'overdue') return { overdue: true, dueFrom: null, dueTo: null }
-  if (key === 'dueThisWeek') return { overdue: false, dueFrom: from, dueTo: to, statuses: [...OPEN_STATUSES] }
-  return { statuses: [key === 'waiting' ? 'Waiting' : 'InProgress'] }
 }
 
 /**

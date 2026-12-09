@@ -2,11 +2,13 @@ import { api, UnauthorizedError } from '../api/client'
 import { completeTask, deleteTask, patchTask, placeTask, reopenTask, skipTask } from '../api/tasks'
 import type { Status, Task, TaskPatch } from '../api/types'
 import { reasonOf } from '../api/unwrap'
+import { dueTime, dueValue } from '../lib/due'
 import { deleteOrder } from '../lib/board-selection'
 import type { Place } from '../lib/manual-order'
 import { priorityLabel } from '../lib/priority'
 import { STATUS_LABELS } from '../lib/status'
 import { canMove } from '../lib/status-moves'
+import { canDropOnNoDate, dayName, dayText, daysBetween, planPatch } from '../lib/week'
 import { bump } from './data.svelte'
 import { updateTasks } from './map.svelte'
 import { openPopover } from './popover.svelte'
@@ -238,36 +240,34 @@ function fieldSummary(changes: Change[], field: Field, value: number | string | 
   return `${those} ${one ? 'is' : 'are'} now due ${shortDay(String(value))}.`
 }
 
-/** Gives the open tasks that differ this priority or due date. A finished one is left as it is. */
-export async function editTasks(tasks: Task[], field: Field, value: number | string | null, client = api): Promise<void> {
-  if (statusNotice.busy) return
-  const open = tasks.filter((task) => !finished(task.status))
-  const left = tasks.length - open.length
-  // A due date is a day here: the time it has is not a reason to change it.
-  const same = (task: Task) =>
-    field === 'dueDate'
-      ? (task.dueDate?.slice(0, 10) ?? null) === (value === null ? null : String(value).slice(0, 10))
-      : (task.priority ?? null) === value
-  const differ = open.filter((task) => !same(task))
-  const batch = differ.slice(0, CAP)
-  if (batch.length === 0) return
+/** A due date is given as a day: each task keeps its own time on it, or ends the day without one. */
+const valueFor = (task: Task, field: Field, value: number | string | null) =>
+  field === 'dueDate' && value !== null ? dueValue(String(value).slice(0, 10), dueTime(task.dueDate)) : value
 
+type Edit = { id: number; task: Task; patch: TaskPatch }
+
+/**
+ * Saves each patch (at most CAP of them) and says what happened: `summary` of those saved, then `notes` on what
+ * was left alone, then what was refused. What saved can be undone: each task gets its earlier values back.
+ */
+async function saveEdits(edits: Edit[], summary: (changes: Change[]) => string, notes: string[], client: typeof api): Promise<void> {
+  const batch = edits.slice(0, CAP)
   last = []
   statusNotice.busy = true
   statusNotice.undoable = false
   statusNotice.message = `Saving ${batch.length}…`
   try {
-    const outcome = await each(batch, async (before) => ({
+    const outcome = await each(batch, async ({ task: before, patch }) => ({
       before,
-      after: await patchTask(before, { [field]: value } as TaskPatch, client),
-      revert: { [field]: before[field] ?? null } as TaskPatch,
+      after: await patchTask(before, patch, client),
+      revert: Object.fromEntries(Object.keys(patch).map((key) => [key, before[key as keyof Task] ?? null])) as TaskPatch,
     }))
     last = outcome.changes
     statusNotice.message = [
-      fieldSummary(outcome.changes, field, value),
-      left > 0 ? `${left} finished ${left === 1 ? 'task was left as it is' : 'tasks were left as they are'}.` : '',
+      summary(outcome.changes),
+      ...notes,
       outcome.refused > 0 ? `${outcome.refused} ${outcome.refused === 1 ? 'was' : 'were'} not changed: ${outcome.reason}` : '',
-      differ.length > batch.length ? `${differ.length - batch.length} were left for another go.` : '',
+      edits.length > batch.length ? `${edits.length - batch.length} were left for another go.` : '',
     ]
       .filter(Boolean)
       .join(' ')
@@ -279,6 +279,59 @@ export async function editTasks(tasks: Task[], field: Field, value: number | str
   } finally {
     statusNotice.busy = false
   }
+}
+
+const finishedNote = (n: number) => (n > 0 ? `${n} finished ${n === 1 ? 'task was left as it is' : 'tasks were left as they are'}.` : '')
+
+/** Gives the open tasks that differ this priority or due date. A finished one is left as it is. */
+export async function editTasks(tasks: Task[], field: Field, value: number | string | null, client = api): Promise<void> {
+  if (statusNotice.busy) return
+  const open = tasks.filter((task) => !finished(task.status))
+  // A due date is a day here: the time it has is not a reason to change it.
+  const same = (task: Task) =>
+    field === 'dueDate'
+      ? (task.dueDate?.slice(0, 10) ?? null) === (value === null ? null : String(value).slice(0, 10))
+      : (task.priority ?? null) === value
+  const edits = open.filter((task) => !same(task)).map((task) => ({ id: task.id, task, patch: { [field]: valueFor(task, field, value) } as TaskPatch }))
+  if (edits.length === 0) return
+  await saveEdits(edits, (changes) => fieldSummary(changes, field, value), [finishedNote(tasks.length - open.length)], client)
+}
+
+function planSummary(changes: Change[], day: string | null): string {
+  if (changes.length === 0) return ''
+  const those = changes.length === 1 ? `“${changes[0].before.title}”` : `${changes.length} tasks`
+  if (day === null) return `Removed the planned day of ${those}.`
+  return `Planned ${those} for ${dayName(day, daysBetween(dayText(new Date()), day) > 6)}.`
+}
+
+function keptNote(kept: Task[]): string {
+  const one = kept.length === 1
+  const what = kept.every((task) => task.dueDate) ? 'a due date' : 'a due or follow-up date'
+  return kept.length === 0 ? '' : `${kept.length} ${one ? 'has' : 'have'} ${what} and ${one ? 'stays' : 'stay'} on it.`
+}
+
+/**
+ * Plans the open tasks for a day, or takes their planned day away for null. A drop on "No date" leaves the
+ * tasks with a due or follow-up date where they are, and says so; the menu's "No planned date" does not.
+ * The due date is never changed.
+ */
+export async function planTasks(tasks: Task[], day: string | null, how: 'drop' | 'menu', client = api): Promise<void> {
+  if (statusNotice.busy) return
+  const open = tasks.filter((task) => !finished(task.status))
+  const kept = how === 'drop' && day === null ? open.filter((task) => !canDropOnNoDate(task)) : []
+  const edits = open.flatMap((task) => {
+    const patch = kept.includes(task) ? null : planPatch(task, day)
+    return patch ? [{ id: task.id, task, patch }] : []
+  })
+  const notes = [finishedNote(tasks.length - open.length), keptNote(kept)]
+  if (edits.length === 0) {
+    if (kept.length === 0) return
+    last = []
+    statusNotice.undoable = false
+    statusNotice.message = keptNote(kept)
+    return
+  }
+  await saveEdits(edits, (changes) => planSummary(changes, day), notes, client)
 }
 
 /** Puts the task elsewhere in the manual order. */

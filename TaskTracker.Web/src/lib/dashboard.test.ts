@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import { OPEN_STATUSES } from '../api/types'
-import { dashboardQueries, localDate, milestonePercent, openMilestones, tileFilter, tileQuery, weekRange, withLastDay } from './dashboard'
+import type { TaskQuery } from '../api/tasks'
+import type { Task } from '../api/types'
+import { combineQueries } from './filter'
+import { loadUndated, localDate, milestoneDays, milestonePercent, openMilestones, weekQueries, weekRange, withLastDay } from './dashboard'
 
 describe('localDate', () => {
   // In UTC, an implementation built on toISOString would pass the tests below.
@@ -28,19 +31,6 @@ describe('weekRange', () => {
 
   it('ignores the time of day', () => {
     expect(weekRange(new Date(2026, 11, 4, 23, 30))).toEqual({ from: '2026-12-04', to: '2026-12-10' })
-  })
-})
-
-describe('dashboardQueries', () => {
-  it('returns the exact queries for the dashboard tiles and lists', () => {
-    expect(dashboardQueries(new Date(2026, 11, 4, 23, 30))).toEqual({
-      overdue: { overdue: true },
-      dueThisWeek: { status: [...OPEN_STATUSES], dueFrom: '2026-12-04', dueTo: '2026-12-10' },
-      waiting: { status: ['Waiting'] },
-      inProgress: { status: ['InProgress'] },
-      overdueList: { overdue: true, sort: 'DueDate', order: 'Asc', limit: 5 },
-      chaseUp: { status: ['Waiting'], followUpTo: '2026-12-04', sort: 'DueDate', limit: 5 },
-    })
   })
 })
 
@@ -83,22 +73,6 @@ describe('openMilestones', () => {
   })
 })
 
-describe('opening a tile', () => {
-  const today = new Date(2026, 11, 3)
-
-  it('lists up to 20 of the tasks it counts, soonest due first', () => {
-    expect(tileQuery('overdue', today)).toEqual({ overdue: true, sort: 'DueDate', order: 'Asc', limit: 20 })
-    expect(tileQuery('waiting', today)).toMatchObject({ status: ['Waiting'], limit: 20 })
-    expect(tileQuery('dueThisWeek', today)).toMatchObject({ dueFrom: '2026-12-03', dueTo: '2026-12-09', limit: 20 })
-  })
-
-  it('shows the same tasks on the Board through the filter', () => {
-    expect(tileFilter('overdue', today)).toEqual({ overdue: true, dueFrom: null, dueTo: null })
-    expect(tileFilter('dueThisWeek', today)).toEqual({ overdue: false, dueFrom: '2026-12-03', dueTo: '2026-12-09', statuses: [...OPEN_STATUSES] })
-    expect(tileFilter('inProgress', today)).toEqual({ statuses: ['InProgress'] })
-  })
-})
-
 describe('withLastDay', () => {
   const today = new Date(2026, 11, 6, 8)
 
@@ -131,5 +105,92 @@ describe('withLastDay', () => {
     })
     await expect(withLastDay(today, '2026-12-05', load)).rejects.toThrow('Not signed in')
     expect(load).toHaveBeenCalledOnce()
+  })
+})
+
+describe('weekQueries', () => {
+  const base = { status: [...OPEN_STATUSES], sort: 'DueDate', limit: 500 }
+  const waiting = { status: ['Waiting'], sort: 'DueDate', limit: 500 }
+  const today = new Date(2026, 11, 8, 9, 20)
+
+  it('reads this week with what came before it: six queries', () => {
+    expect(weekQueries(today, 0)).toEqual([
+      { ...base, scheduledFrom: '2026-12-08', scheduledTo: '2026-12-14' },
+      { ...base, dueFrom: '2026-12-08', dueTo: '2026-12-14' },
+      { ...waiting, followUpFrom: '2026-12-08', followUpTo: '2026-12-14' },
+      { ...base, overdue: true },
+      { ...base, scheduledTo: '2026-12-07' },
+      { ...waiting, followUpTo: '2026-12-07' },
+    ])
+  })
+
+  it('reads a later week without the days before it: four queries', () => {
+    expect(weekQueries(today, 1)).toEqual([
+      { ...base, scheduledFrom: '2026-12-15', scheduledTo: '2026-12-21' },
+      { ...base, dueFrom: '2026-12-15', dueTo: '2026-12-21' },
+      { ...waiting, followUpFrom: '2026-12-15', followUpTo: '2026-12-21' },
+      { ...base, overdue: true },
+    ])
+  })
+
+  it('keeps a search and a group of the filter, and its own sort, in every query', () => {
+    for (const query of weekQueries(today, 0)) {
+      const combined = combineQueries(query, { search: 'x', groupId: [2], sort: 'Rank' })
+      expect(combined).toMatchObject({ search: 'x', groupId: [2], sort: 'DueDate' })
+    }
+  })
+})
+
+describe('loadUndated', () => {
+  const task = (id: number, more: Partial<Task> = {}) => ({ id, status: 'ToDo', dueDate: null, scheduledDate: null, ...more }) as Task
+  const run = (narrow: TaskQuery, dated: number, page: { items: Task[]; total: number }) => {
+    const counted: TaskQuery[] = []
+    const listed: TaskQuery[] = []
+    const result = loadUndated(
+      narrow,
+      async (q) => (counted.push(q), dated),
+      async (q) => (listed.push(q), page),
+    )
+    return { result, counted, listed }
+  }
+
+  it('reads past the dated tasks, and leaves out the ones planned on a day', async () => {
+    const { result, counted, listed } = run({}, 3, { items: [task(7), task(8, { scheduledDate: '2026-12-09T00:00:00' })], total: 5 })
+    expect(await result).toEqual({ tasks: [task(7)], hidden: 0 })
+    expect(counted).toEqual([{ status: [...OPEN_STATUSES], sort: 'DueDate', dueFrom: '0001-01-01' }])
+    expect(listed).toMatchObject([{ status: [...OPEN_STATUSES], sort: 'DueDate', offset: 3 }])
+  })
+
+  it('says how many the request could not return', async () => {
+    const { result } = run({}, 3, { items: [task(7), task(8)], total: 10 })
+    expect((await result).hidden).toBe(5)
+  })
+
+  it('has no undated task when the filter needs a due date, and keeps a search', async () => {
+    const { result, listed } = run({ dueFrom: '2026-12-01', search: 'x' }, 4, { items: [], total: 4 })
+    expect(await result).toEqual({ tasks: [], hidden: 0 })
+    expect(listed[0]).toMatchObject({ dueFrom: '2026-12-01', search: 'x', offset: 4 })
+  })
+
+  it('asks for nothing when the filter cannot match', async () => {
+    const { result, counted, listed } = run({ status: ['Done'] }, 0, { items: [], total: 0 })
+    expect(await result).toEqual({ tasks: [], hidden: 0 })
+    expect(counted).toHaveLength(0)
+    expect(listed).toHaveLength(0)
+  })
+})
+
+describe('milestoneDays', () => {
+  const today = new Date(2026, 11, 8, 9, 20)
+  it('counts the days left, or late, of the target day', () => {
+    expect(milestoneDays('2026-12-11', today)).toBe('3 days left')
+    expect(milestoneDays('2026-12-09T00:00:00', today)).toBe('1 day left')
+    expect(milestoneDays('2026-12-08', today)).toBe('due today')
+    expect(milestoneDays('2026-12-06', today)).toBe('2 days late')
+    expect(milestoneDays('2026-12-07', today)).toBe('1 day late')
+  })
+
+  it('is nothing without a target', () => {
+    expect(milestoneDays(null, today)).toBeNull()
   })
 })

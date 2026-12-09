@@ -91,6 +91,12 @@ describe('runMenuAction', () => {
     expect(calls).toEqual(['POST /api/Tasks/2/reopen'])
   })
 
+  it('plans the tasks for a day', async () => {
+    const { client, calls } = server()
+    await runMenuAction({ kind: 'plan', day: '2026-12-11' }, [task(1)], null, client)
+    expect(calls).toEqual(['PATCH /api/Tasks/1'])
+  })
+
   it('opens the view or the edit window', async () => {
     const { client } = server()
     await runMenuAction({ kind: 'view' }, [task(1)], null, client)

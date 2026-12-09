@@ -40,9 +40,10 @@ describe('patchOf', () => {
     expect(edit({ priority: '5', tags: 'a, c' })).toEqual({ priority: 5, tags: ['a', 'c'] })
   })
 
-  it('leaves an untouched due date alone, and ends a new one at the end of its day', () => {
+  it('leaves an untouched due date alone, moves a timed one keeping its time, and ends a new one at the end of its day', () => {
     expect(edit({ title: 'x' })).toEqual({ title: 'x' })
-    expect(edit({ dueDate: '2026-12-08' })).toEqual({ dueDate: '2026-12-08T23:59:00' })
+    expect(edit({ dueDate: '2026-12-08' })).toEqual({ dueDate: '2026-12-08T09:30:00' })
+    expect(edit({ dueDate: '2026-12-08' }, task({ dueDate: '2026-12-04T23:59:00' }))).toEqual({ dueDate: '2026-12-08T23:59:00' })
   })
 
   it('clears with null', () => {
@@ -144,10 +145,13 @@ describe('the fields beyond the basics', () => {
 
 describe('validateEdit, the fields beyond the basics', () => {
   const ok = { ...formOf(task()) }
-  it('wants a date for a repeat, a rule for a custom repeat and a schedule before the due date', () => {
+  it('wants a date for a repeat and a rule for a custom repeat', () => {
     expect(validateEdit({ ...ok, dueDate: '', repeat: daily })).toEqual(['A repeating task needs a due or scheduled date.'])
     expect(validateEdit({ ...ok, repeat: { ...daily, mode: 'text', text: ' ' } })).toEqual(['Type a repeat rule, such as FREQ=WEEKLY;BYDAY=MO.'])
-    expect(validateEdit({ ...ok, scheduledDate: '2026-12-09' })).toEqual(['The scheduled date cannot be after the due date.'])
+  })
+
+  it('accepts a scheduled date after the due date: planned late', () => {
+    expect(validateEdit({ ...ok, scheduledDate: '2026-12-09' })).toEqual([])
   })
 
   it('checks progress, its unit and the reminders', () => {
@@ -238,5 +242,36 @@ describe('rebase and the repeat', () => {
     // Monday off and on again.
     const toggled = { ...form, repeat: { ...form.repeat, weekdays: ['TH' as const, 'MO' as const] } }
     expect(patchOf(latest, rebase(base, toggled, latest))).toEqual({})
+  })
+})
+
+describe('the due time', () => {
+  const timed = () => task({ dueDate: '2026-12-11T17:00:00' })
+
+  it('is in the form, and empty for a task without one', () => {
+    expect(formOf(timed()).dueTime).toBe('17:00')
+    expect(formOf(task({ dueDate: '2026-12-11T23:59:00' })).dueTime).toBe('')
+    expect(emptyForm().dueTime).toBe('')
+  })
+
+  it('sends the new time when only the time changed', () => {
+    expect(edit({ dueTime: '18:30' }, timed())).toEqual({ dueDate: '2026-12-11T18:30:00' })
+  })
+
+  it('sends the end of the day when the time is cleared', () => {
+    expect(edit({ dueTime: '' }, timed())).toEqual({ dueDate: '2026-12-11T23:59:00' })
+  })
+
+  it('sends nothing for an untouched task with a time', () => {
+    expect(patchOf(timed(), formOf(timed()))).toEqual({})
+  })
+
+  it('keeps the time typed when the day changes, and sends null when the day is cleared', () => {
+    expect(edit({ dueDate: '2026-12-12' }, timed())).toEqual({ dueDate: '2026-12-12T17:00:00' })
+    expect(edit({ dueDate: '' }, timed())).toEqual({ dueDate: null })
+  })
+
+  it('creates a task due at a time', () => {
+    expect(createRequestOf({ ...emptyForm(), title: 'Call', dueDate: '2026-12-11', dueTime: '17:00' }).dueDate).toBe('2026-12-11T17:00:00')
   })
 })

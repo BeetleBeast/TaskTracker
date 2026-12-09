@@ -296,13 +296,14 @@ public class TaskPatchApiTests : IClassFixture<ApiFixture>
     }
 
     [Fact]
-    public async Task Patch_checks_the_merged_dates_not_just_the_ones_sent()
+    public async Task Patch_accepts_a_scheduled_date_after_the_due_date()
     {
         var created = await Create(new { title = "x", dueDate = "2026-12-10T00:00:00", scheduledDate = "2026-12-05T00:00:00" });
 
-        // Only dueDate is sent, but it now falls before the scheduledDate the task already has.
-        await AssertBadRequestOn(await Patch(created.Id, """{ "dueDate": "2026-12-01T00:00:00" }"""), "ScheduledDate");
-        AssertSame(created, await Get(created.Id));
+        // Only dueDate is sent, so it now falls before the scheduledDate the task already has: planned after the deadline.
+        var late = await PatchOk(created.Id, """{ "dueDate": "2026-12-01T00:00:00" }""");
+        Assert.Equal(new DateTime(2026, 12, 1), late.DueDate);
+        Assert.Equal(new DateTime(2026, 12, 5), late.ScheduledDate);
 
         // Moving both together is fine.
         var moved = await PatchOk(created.Id, """{ "dueDate": "2026-12-01T00:00:00", "scheduledDate": "2026-11-30T00:00:00" }""");

@@ -280,7 +280,8 @@ public class ImportApiTests : IClassFixture<ApiFixture>
         Assert.Contains("tasks[1].subtasks[0].subtasks[2].priority", errors.Keys);
         Assert.Contains("repeating task can't be created as Done", Assert.Single(errors["tasks[2].status"]));
         Assert.Equal(["CreatedAt can't be in the future."], errors["tasks[3].createdAt"]);
-        Assert.Contains("tasks[3].scheduledDate", errors.Keys);
+        // Planned after the deadline is allowed, so only the future createdAt is reported for it.
+        Assert.DoesNotContain("tasks[3].scheduledDate", errors.Keys);
         Assert.DoesNotContain(errors.Keys, k => k.StartsWith("tasks[0]"));
     }
 

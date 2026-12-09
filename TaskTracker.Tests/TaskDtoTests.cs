@@ -64,10 +64,8 @@ public class TaskDtoTests
         AssertInvalid(Create(r => r.Priority = priority), nameof(TaskInput.Priority));
 
     [Fact]
-    public void Scheduled_after_due_is_rejected() =>
-        AssertInvalid(
-            Create(r => { r.DueDate = new DateTime(2026, 11, 25); r.ScheduledDate = new DateTime(2026, 11, 26); }),
-            nameof(TaskInput.ScheduledDate));
+    public void Scheduled_after_due_is_accepted() =>
+        Assert.Empty(Validate(Create(r => { r.DueDate = new DateTime(2026, 11, 25); r.ScheduledDate = new DateTime(2026, 11, 26); })));
 
     [Fact]
     public void Scheduled_equal_to_or_before_due_is_fine()

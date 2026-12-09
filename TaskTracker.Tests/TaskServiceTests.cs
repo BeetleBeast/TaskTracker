@@ -30,6 +30,30 @@ public class TaskServiceTests
         RepeatFrom = repeatFrom,
     };
 
+    // ---- planned after the deadline ------------------------------------------------
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Next_occurrence_of_a_task_planned_late_is_planned_on_its_due_day(bool skip)
+    {
+        var task = NewTask(due: new DateTime(2026, 11, 23, 23, 59, 0), scheduled: new DateTime(2026, 11, 26), rule: "FREQ=WEEKLY");
+        var service = ServiceAt(new DateTime(2026, 11, 23, 18, 0, 0));
+        if (skip) service.Skip(task); else service.Complete(task);
+
+        Assert.Equal(new DateTime(2026, 11, 30, 23, 59, 0), task.DueDate);
+        Assert.Equal(new DateTime(2026, 11, 30), task.ScheduledDate);
+    }
+
+    [Fact]
+    public void Next_occurrence_of_a_task_planned_early_keeps_the_gap()
+    {
+        var task = NewTask(due: new DateTime(2026, 11, 23), scheduled: new DateTime(2026, 11, 21), rule: "FREQ=WEEKLY");
+        ServiceAt(new DateTime(2026, 11, 23, 18, 0, 0)).Complete(task);
+
+        Assert.Equal(new DateTime(2026, 11, 28), task.ScheduledDate);
+    }
+
     // ---- non-recurring -------------------------------------------------------------
 
     [Fact]

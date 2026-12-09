@@ -90,7 +90,7 @@
     </Dropdown>
 
     <Dropdown class="chip" filled={form.dueDate !== ''} title="Due date">
-      {#snippet label()}<CalendarIcon /> {form.dueDate ? dayLabel(form.dueDate) : 'Due'}{/snippet}
+      {#snippet label()}<CalendarIcon /> {form.dueDate ? `${dayLabel(form.dueDate)}${form.dueTime ? ` ${form.dueTime}` : ''}` : 'Due'}{/snippet}
       {#snippet children(close)}
         {#each picks as pick (pick.label)}
           <button type="button" class="option" role="menuitemradio" aria-checked={form.dueDate === pick.date} onclick={() => ((drafts.task.dueDate = pick.date), close())}>
@@ -98,8 +98,9 @@
           </button>
         {/each}
         <label class="pick">Pick a date <input type="date" bind:value={drafts.task.dueDate} /></label>
+        <label class="pick">Time <input type="time" disabled={form.dueDate === ''} bind:value={drafts.task.dueTime} /></label>
         {#if form.dueDate}
-          <button type="button" class="option" onclick={() => ((drafts.task.dueDate = ''), close())}>No date</button>
+          <button type="button" class="option" onclick={() => ((drafts.task.dueDate = ''), (drafts.task.dueTime = ''), close())}>No date</button>
         {/if}
       {/snippet}
     </Dropdown>
