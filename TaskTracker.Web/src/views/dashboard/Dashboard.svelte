@@ -208,6 +208,24 @@
     align-items: start;
     gap: 1rem;
     margin: 1rem 0;
+    container-type: inline-size;
+  }
+
+  /* A line between milestones and groups: across when stacked, down the middle when side by side. */
+  .cards > :global(* + *) {
+    padding-top: 1rem;
+    border-top: 1px solid var(--border);
+  }
+
+  /* Two 16rem columns and the gap fit. */
+  @container (min-width: 33rem) {
+    .cards > :global(* + *) {
+      align-self: stretch;
+      padding-top: 0;
+      padding-left: 1rem;
+      border-top: 0;
+      border-left: 1px solid var(--border);
+    }
   }
 
   .empty {

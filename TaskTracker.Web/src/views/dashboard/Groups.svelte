@@ -5,6 +5,7 @@
   import { data } from '../../state/data.svelte'
   import { filter } from '../../state/filter.svelte'
   import { openGroup } from '../../state/manage.svelte'
+  import { openPopover } from '../../state/popover.svelte'
 
   let { taskCounts }: { taskCounts: ReadonlyMap<number, number> | null } = $props()
 
@@ -29,7 +30,10 @@
 {/snippet}
 
 <section>
-  <h2 tabindex="-1" data-focus="groups">Groups</h2>
+  <div class="head">
+    <h2 tabindex="-1" data-focus="groups">Groups</h2>
+    <button type="button" class="link" aria-haspopup="dialog" onclick={(event) => openPopover('group', event.currentTarget)}>+ New</button>
+  </div>
   {#if data.groups.length === 0}
     <p class="empty">{data.loading ? 'Loading…' : data.archivedGroups.length ? 'Every group is archived.' : 'No groups yet.'}</p>
   {:else}
@@ -53,9 +57,30 @@
     min-width: 0;
   }
 
+  .head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-bottom: 0.75rem;
+  }
+
   h2 {
-    margin: 0 0 0.5rem;
+    margin: 0;
     font-size: 1rem;
+  }
+
+  .link {
+    padding: 0;
+    color: var(--accent);
+    font: inherit;
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+  }
+
+  .link:hover {
+    text-decoration: underline;
   }
 
   ul {
@@ -72,7 +97,7 @@
     color: var(--muted);
   }
 
-  button {
+  li > button {
     display: flex;
     align-items: center;
     gap: 0.375rem;
@@ -81,16 +106,19 @@
     background: transparent;
   }
 
-  button:hover {
+  li > button:hover {
     border-color: var(--muted);
   }
 
   .more {
     margin-top: 0.75rem;
+    padding-top: 0.6rem;
+    border-top: 1px solid var(--border);
   }
 
   .more summary {
     color: var(--muted);
+    font-size: 0.8125rem;
     cursor: pointer;
   }
 
