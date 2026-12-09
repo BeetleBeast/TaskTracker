@@ -193,7 +193,20 @@
       {dragging}
       drag={moves}
       {ondroptasks}
-    />
+    >
+      {#snippet between()}
+        <NoDate
+          tasks={undated}
+          hidden={result.hiddenUndated}
+          now={at}
+          {listed}
+          bind:all={allUndated}
+          dragging={offline ? null : dragging}
+          drag={moves}
+          ondroptasks={() => ondroptasks(null)}
+        />
+      {/snippet}
+    </Week>
     {#if result.shortOf}
       <p class="empty">Showing {result.shortOf.shown} of {result.shortOf.of}.</p>
     {/if}
@@ -201,16 +214,6 @@
     <div class="cards">
       <Milestones now={at} progress={result.progress} />
       <Groups taskCounts={result.taskCounts} />
-      <NoDate
-        tasks={undated}
-        hidden={result.hiddenUndated}
-        now={at}
-        {listed}
-        bind:all={allUndated}
-        dragging={offline ? null : dragging}
-        drag={moves}
-        ondroptasks={() => ondroptasks(null)}
-      />
     </div>
   </div>
 {/if}

@@ -87,7 +87,7 @@
 
   ul {
     display: grid;
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: repeat(auto-fill, minmax(min(14rem, 100%), 1fr));
     gap: 0.5rem;
     margin: 0 0 0.5rem;
     padding: 0;

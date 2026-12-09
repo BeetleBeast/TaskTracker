@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte'
   import type { Task } from '../../api/types'
   import { dayName, type Week } from '../../lib/week'
   import PlanCard from './PlanCard.svelte'
@@ -13,6 +14,7 @@
     dragging,
     drag,
     ondroptasks,
+    between,
   }: {
     week: Week
     now: Date
@@ -26,6 +28,8 @@
     /** Without it nothing can be dragged. */
     drag?: { start: (event: DragEvent, id: number) => void; end: () => void }
     ondroptasks: (day: string) => void
+    /** Shown between the overdue tasks and the days. */
+    between?: Snippet
   } = $props()
 
   /** The day the cards are over. */
@@ -51,6 +55,8 @@
       </ul>
     </div>
   {/if}
+
+  {@render between?.()}
 
   <div class="nav">
     <button type="button" aria-label="Previous week" disabled={offline || offset === 0} onclick={() => onoffset(offset - 1)}>‹</button>
