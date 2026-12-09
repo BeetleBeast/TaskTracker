@@ -1,0 +1,29 @@
+# Terminates HTTPS for both names. Tailscale hands every connection on port 443 of the tailnet to this container
+# (tailscale-serve.json), and port 80 too, which Caddy turns into a redirect to https so a bare "tasks.<domain>" in a
+# browser works. Nothing else reaches it: the compose file publishes no port.
+
+# Your own domain: the certificate comes from Let's Encrypt, proved through acme-dns because the domain's DNS
+# at Strato has no API. The CNAME _acme-challenge.<name> at Strato points at that acme-dns account.
+{$CUSTOM_HOST} {
+	tls {
+		dns acmedns {
+			username {$ACME_DNS_USERNAME}
+			password {$ACME_DNS_PASSWORD}
+			subdomain {$ACME_DNS_SUBDOMAIN}
+			server_url {$ACME_DNS_SERVER_URL}
+		}
+		# Skip Caddy's own look-up of the new record: acme-dns answers at once, and some home resolvers
+		# (Ziggo) cache a "no such record" answer for hours.
+		propagation_delay 5s
+		propagation_timeout -1
+	}
+	reverse_proxy app:8080
+}
+
+# The tailnet name keeps working, with the certificate Tailscale issues (through the shared tailscaled socket).
+{$APP_HOST} {
+	tls {
+		get_certificate tailscale
+	}
+	reverse_proxy app:8080
+}

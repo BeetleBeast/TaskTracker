@@ -1,4 +1,4 @@
-# TaskTracker over HTTPS on your own tailnet. See README "Running it in Docker".
+# TaskTracker over HTTPS on your own tailnet, under the tailnet name and your own domain. See README "Running it in Docker".
 # No service publishes a port: the app trusts forwarded headers, so only Tailscale may reach it.
 name: tasktracker
 
@@ -40,7 +40,7 @@ services:
     build: .
     environment:
       ConnectionStrings__TaskTracker: "Server=db;Database=TaskTracker;User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=True;MultipleActiveResultSets=True"
-      AllowedHosts: "${APP_HOST};localhost"
+      AllowedHosts: "${APP_HOST};${CUSTOM_HOST:?add CUSTOM_HOST to .env, see README};localhost"
       ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
       Time__ZoneId: "${TIME_ZONE}"
       TZ: "${TIME_ZONE}"
@@ -50,18 +50,40 @@ services:
     # "always", not "unless-stopped": quitting Docker Desktop counts as stopping by hand.
     restart: always
 
+  # HTTPS for both names (the tailnet one and your own domain). Tailscale passes port 443 on to it.
+  caddy:
+    build: ./deploy/caddy
+    environment:
+      APP_HOST: ${APP_HOST}
+      CUSTOM_HOST: ${CUSTOM_HOST:?add CUSTOM_HOST to .env, see README}
+      ACME_DNS_SERVER_URL: ${ACME_DNS_SERVER_URL:?add the ACME_DNS_* lines to .env, see README}
+      ACME_DNS_USERNAME: ${ACME_DNS_USERNAME:?add the ACME_DNS_* lines to .env, see README}
+      ACME_DNS_PASSWORD: ${ACME_DNS_PASSWORD:?add the ACME_DNS_* lines to .env, see README}
+      ACME_DNS_SUBDOMAIN: ${ACME_DNS_SUBDOMAIN:?add the ACME_DNS_* lines to .env, see README}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      # Where Caddy finds tailscaled, to get the certificate for the tailnet name.
+      - tailscale-socket:/var/run/tailscale
+    depends_on:
+      - app
+    # "always", not "unless-stopped": quitting Docker Desktop counts as stopping by hand.
+    restart: always
+
   tailscale:
     image: tailscale/tailscale:stable
     hostname: tasks
     environment:
       TS_HOSTNAME: tasks
       TS_STATE_DIR: /var/lib/tailscale
+      TS_SOCKET: /var/run/tailscale/tailscaled.sock
       TS_SERVE_CONFIG: /config/tailscale-serve.json
       TS_AUTHKEY: ${TS_AUTHKEY:-}
       # Sign in only when not signed in yet, so a restart never retries a used-up one-time key.
       TS_AUTH_ONCE: "true"
     volumes:
       - tailscale-state:/var/lib/tailscale
+      - tailscale-socket:/var/run/tailscale
       - ./deploy:/config:ro
     # "always", not "unless-stopped": quitting Docker Desktop counts as stopping by hand.
     restart: always
@@ -69,3 +91,5 @@ services:
 volumes:
   db-data:
   tailscale-state:
+  tailscale-socket:
+  caddy-data:

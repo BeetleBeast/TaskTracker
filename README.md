@@ -73,7 +73,7 @@ Or run `npm run build` once and restart the API, which then serves the app itsel
 
 ### Running it in Docker, over HTTPS with Tailscale
 
-[`docker-compose.yml`](docker-compose.yml) runs SQL Server, the API with the built web app, and a Tailscale device named `tasks`. The app is then at `https://tasks.<your-tailnet>.ts.net`, reachable only by devices on your tailnet. No port is opened, and sign-in stays off.
+[`docker-compose.yml`](docker-compose.yml) runs SQL Server, the API with the built web app, Caddy (the HTTPS front) and a Tailscale device named `tasks`. The app is then at `https://tasks.<your-tailnet>.ts.net` and at your own domain (see "Your own domain" below), reachable only by devices on your tailnet. No port is opened, and sign-in stays off.
 
 You need Docker Desktop, Tailscale signed in on this PC, and an x86-64 machine (the SQL Server image has no ARM build).
 
@@ -83,6 +83,7 @@ You need Docker Desktop, Tailscale signed in on this PC, and an x86-64 machine (
 
 ```powershell
 .\scripts\new-env.ps1                 # writes .env: database password, host name, time zone
+# Add the CUSTOM_HOST and ACME_DNS_* lines to .env now (see "Your own domain"); compose refuses to start without them.
 docker compose up -d --build app      # the database and the app, not Tailscale yet
 docker compose run --rm --no-deps --entrypoint sh tailscale -c 'tailscaled --tun=userspace-networking --statedir=/var/lib/tailscale >/tmp/tailscaled.log 2>&1 & sleep 3; tailscale up --hostname=tasks --accept-dns=false'
 docker compose up -d                  # once the command above says Success
@@ -116,6 +117,34 @@ It only reads the source, and refuses if the Docker database already has anythin
 - After moving your tasks, `dotnet run` still uses the old database on this PC. The two drift apart: use the Docker one.
 - There are no backups yet.
 - Keep `.env`. The database keeps the password it was first started with.
+
+### Your own domain
+
+The same app answers at `https://tasks.beetlebeast.eu`, still only for devices on your tailnet. Tailscale only issues certificates for `ts.net` names, so Caddy ([`deploy/Caddyfile`](deploy/Caddyfile), built with the acme-dns plugin in [`deploy/caddy/Dockerfile`](deploy/caddy/Dockerfile)) gets a Let's Encrypt certificate for the domain. The domain's DNS at Strato has no API, so the proof goes through [acme-dns](https://github.com/joohoi/acme-dns): one CNAME at Strato hands that single name to it.
+
+**1. A record at Strato:** `tasks` → the `tasks` device's tailnet address (`docker compose exec tailscale tailscale ip -4`). Only devices on the tailnet can reach that address. It stays the same while the `tasks` device keeps its state volume.
+
+**2. Register with acme-dns** (no account, nothing personal is sent):
+
+```powershell
+curl.exe -X POST https://auth.acme-dns.io/register
+```
+
+**3. CNAME at Strato:** `_acme-challenge.tasks` → the `fulldomain` from the answer. Check it over HTTPS, because a home resolver may intercept plain DNS lookups: `Invoke-RestMethod "https://cloudflare-dns.com/dns-query?name=_acme-challenge.tasks.beetlebeast.eu&type=CNAME" -Headers @{accept="application/dns-json"}`.
+
+**4. Add to `.env`** (plain `KEY=value`, no quotes; `new-env.ps1` leaves an existing `.env` alone, so write these by hand):
+
+```
+CUSTOM_HOST=tasks.beetlebeast.eu
+ACME_DNS_SERVER_URL=https://auth.acme-dns.io
+ACME_DNS_USERNAME=<username from the answer>
+ACME_DNS_PASSWORD=<password from the answer>
+ACME_DNS_SUBDOMAIN=<subdomain from the answer>
+```
+
+**5. `docker compose up -d --build`.** The first start takes about 10 seconds to get the certificate (`docker compose logs caddy`). Then open `https://tasks.beetlebeast.eu/health` with Tailscale on; with Tailscale off it must not open.
+
+How it fits: Tailscale passes every connection on port 443 of the tailnet to Caddy (`deploy/tailscale-serve.json`), Caddy ends the HTTPS for both names and forwards to the app. The app sees Caddy's address as the client address, not the device's, so the sign-in throttle and rate limit count all tailnet devices together. Caddy keeps its certificates in the `caddy-data` volume and renews them by itself; `docker compose down -v` deletes that too.
 
 ### Where things are
 

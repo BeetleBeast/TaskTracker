@@ -1,6 +1,6 @@
 {
-  "TCP": { "443": { "HTTPS": true } },
-  "Web": {
-    "${TS_CERT_DOMAIN}:443": { "Handlers": { "/": { "Proxy": "http://app:8080" } } }
+  "TCP": {
+    "80": { "TCPForward": "caddy:80" },
+    "443": { "TCPForward": "caddy:443" }
   }
 }
