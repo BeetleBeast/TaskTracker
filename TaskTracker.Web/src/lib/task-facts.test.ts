@@ -53,3 +53,10 @@ describe('taskFacts', () => {
     expect(place.href).toContain('http')
   })
 })
+
+describe('taskFacts, the due time', () => {
+  it('ends the due day with its time, only when it has one', () => {
+    expect(facts({ dueDate: '2026-12-11T17:00:00' })['Due']).toMatch(/ 17:00$/)
+    expect(facts({ dueDate: '2026-12-11T23:59:00' })['Due']).not.toMatch(/\d:\d\d/)
+  })
+})

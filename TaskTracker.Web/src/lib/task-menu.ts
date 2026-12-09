@@ -3,6 +3,7 @@ import { selectedTasks } from './board-selection'
 import { groupTree, isInGroup } from './groups'
 import { PRIORITY_BANDS, priorityLabel } from './priority'
 import { buttonsFor, canMove, canSkip, type MoveButton } from './status-moves'
+import { plannedDay } from './week'
 
 // What the menu of a task card offers, for one task or for several selected ones.
 
@@ -13,6 +14,8 @@ export type MenuAction =
   | { kind: 'priority'; value: number | null }
   /** `day` is `YYYY-MM-DD`. */
   | { kind: 'due'; day: string | null }
+  /** `day` is `YYYY-MM-DD`; null takes the planned day away. */
+  | { kind: 'plan'; day: string | null }
   | { kind: 'group'; id: number; add: boolean }
   | { kind: 'duplicate'; withSubtasks: boolean }
 
@@ -92,6 +95,15 @@ function dueItems(open: readonly Task[], now: Date): MenuItem[] {
   return [...DUE_CHOICES.map((c) => item(c.label, dueDay(now, c.days))), item('No due date', null)]
 }
 
+function planItems(open: readonly Task[], now: Date): MenuItem[] {
+  const item = (label: string, day: string | null): MenuItem => ({
+    label,
+    action: { kind: 'plan', day },
+    checked: open.every((t) => plannedDay(t) === day),
+  })
+  return [...DUE_CHOICES.map((c) => item(c.label, dueDay(now, c.days))), item('No planned date', null)]
+}
+
 function groupItems(tasks: readonly Task[], groups: readonly Group[], all: readonly Group[]): MenuItem[] {
   return groupTree(groups).map((row) => {
     const within = tasks.filter((t) => isInGroup(t.groupIds, row.id, all)).length
@@ -119,7 +131,11 @@ export function taskMenu(
 
   const fields: MenuItem[] = []
   if (open.length > 0) {
-    fields.push({ label: 'Priority', items: priorityItems(open) }, { label: 'Due', items: dueItems(open, now) })
+    fields.push(
+      { label: 'Priority', items: priorityItems(open) },
+      { label: 'Due', items: dueItems(open, now) },
+      { label: 'Plan for', items: planItems(open, now) },
+    )
   }
   if (groups.length > 0) fields.push({ label: 'Groups', items: groupItems(tasks, groups, allGroups) })
 

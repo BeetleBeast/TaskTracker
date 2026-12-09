@@ -1,6 +1,7 @@
 import type { NewTask, Status, Task, TaskPatch } from '../api/types'
 import { coordinatesText, LOCATION_MAX, parseCoordinates } from './location'
 import { reminderDtos, reminderKey, reminderRows, validateReminders, type ReminderRow } from './reminders'
+import { dueTime, dueValue } from './due'
 import { anchorIn, draftOf, ruleOfDraft, validateRepeat, type RepeatDraft, type RepeatFrom } from './repeat'
 
 // The task form: made from a task, and turned back into only the fields that changed. Adding a task
@@ -12,6 +13,8 @@ export type TaskForm = {
   status: Status
   /** `''` or `YYYY-MM-DD`. */
   dueDate: string
+  /** `''` (the end of the day) or `HH:mm`. */
+  dueTime: string
   /** `''` or `YYYY-MM-DD`. */
   scheduledDate: string
   priority: string
@@ -48,6 +51,7 @@ export const formOf = (task: Task): TaskForm => ({
   description: task.description ?? '',
   status: task.status,
   dueDate: task.dueDate?.slice(0, 10) ?? '',
+  dueTime: dueTime(task.dueDate),
   scheduledDate: task.scheduledDate?.slice(0, 10) ?? '',
   priority: numberText(task.priority),
   tags: (task.tags ?? []).join(', '),
@@ -107,9 +111,6 @@ export function validateEdit(form: TaskForm): string[] {
     if (!/^\d+$/.test(priority) || n < 1 || n > 10) problems.push('Priority must be a whole number from 1 to 10.')
   }
   problems.push(...validateRepeat(form.repeat, anchorIn(form.dueDate, form.scheduledDate, form.repeat.dates)))
-  // Both are YYYY-MM-DD, so they compare as text.
-  if (form.scheduledDate && form.dueDate && form.scheduledDate > form.dueDate)
-    problems.push('The scheduled date cannot be after the due date.')
   if (form.progress.trim() && !isNumber(form.progress)) problems.push('Progress must be a number of 0 or more.')
   if (form.progressTarget.trim() && (!isNumber(form.progressTarget) || Number(form.progressTarget) <= 0))
     problems.push('The target must be a number above 0.')
@@ -143,8 +144,9 @@ export function patchOf(task: Task, form: TaskForm): TaskPatch {
   if (form.title.trim() !== was.title) patch.title = form.title.trim()
   if (form.description.trim() !== was.description.trim()) patch.description = form.description.trim() || null
   if (form.status !== was.status) patch.status = form.status
-  // Compared by day, so an untouched date keeps its time. A task due on a day is not overdue until it ends.
-  if (form.dueDate !== was.dueDate) patch.dueDate = form.dueDate ? `${form.dueDate}T23:59:00` : null
+  // A day without a time ends at 23:59, so a task due on a day is not overdue until it ends. Untouched keeps its stored time.
+  if (form.dueDate !== was.dueDate || form.dueTime !== was.dueTime)
+    patch.dueDate = form.dueDate ? dueValue(form.dueDate, form.dueTime) : null
   if (form.scheduledDate !== was.scheduledDate)
     patch.scheduledDate = form.scheduledDate ? `${form.scheduledDate}T00:00:00` : null
   if (form.priority.trim() !== was.priority) patch.priority = numberOrNull(form.priority)

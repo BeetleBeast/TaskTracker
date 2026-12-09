@@ -5,7 +5,7 @@ import { data } from './data.svelte'
 import { popover } from './popover.svelte'
 import { clearSelection, selected, selectMany } from './selection.svelte'
 import { session } from './session.svelte'
-import { askWait, deleteTasks, editTasks, moveTasks, reorderTask, skipOccurrence, statusNotice, undoMove, waiting } from './status-changes.svelte'
+import { askWait, deleteTasks, editTasks, moveTasks, planTasks, reorderTask, skipOccurrence, statusNotice, undoMove, waiting } from './status-changes.svelte'
 
 const task = (id: number, status: string, more: Partial<Task> = {}) =>
   ({ id, title: `t${id}`, status, version: `V${id}`, waitingOn: null, followUpDate: null, dueDate: null, ...more }) as Task
@@ -83,6 +83,21 @@ describe('editTasks', () => {
     const { client, calls } = patched()
     await editTasks([task(1, 'ToDo', { dueDate: '2026-12-09T09:00:00' })], 'dueDate', '2026-12-09T23:59:00', client)
     expect(calls).toHaveLength(0)
+  })
+
+  it('gives a due day to each task with its own time, and the end of the day without one', async () => {
+    const { client, calls } = patched()
+    await editTasks(
+      [task(1, 'ToDo', { dueDate: '2026-12-09T17:00:00' }), task(2, 'ToDo', { dueDate: '2026-12-09T23:59:00' }), task(3, 'ToDo')],
+      'dueDate',
+      '2026-12-12',
+      client,
+    )
+    expect(calls.map((c) => [c.path, c.body]).sort()).toEqual([
+      ['/api/Tasks/1', { dueDate: '2026-12-12T17:00:00' }],
+      ['/api/Tasks/2', { dueDate: '2026-12-12T23:59:00' }],
+      ['/api/Tasks/3', { dueDate: '2026-12-12T23:59:00' }],
+    ])
   })
 
   it('says why a refused one was not changed', async () => {
@@ -391,5 +406,84 @@ describe('reorderTask', () => {
     statusNotice.busy = true
     await reorderTask(task(1, 'ToDo'), { before: 2 }, client)
     expect(calls).toEqual([])
+  })
+})
+
+describe('planTasks', () => {
+  // The words for a day depend on how far it is from today.
+  beforeEach(() => void vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 8, 9, 20) }))
+  afterEach(() => void vi.useRealTimers())
+
+  const patched = (answer?: (call: Call, id: number) => Response | undefined) =>
+    server((call, id) => answer?.(call, id) ?? json(task(id, 'ToDo', { ...(call.body as object), version: `n${id}` })))
+
+  it('plans a task for a day by its scheduled date and says so', async () => {
+    const { client, calls } = patched()
+    await planTasks([task(1, 'ToDo', { dueDate: '2026-12-14T23:59:00' })], '2026-12-11', 'drop', client)
+    expect(calls).toHaveLength(1)
+    expect(calls[0].body).toEqual({ scheduledDate: '2026-12-11T00:00:00' })
+    expect(statusNotice).toMatchObject({ busy: false, undoable: true })
+    expect(statusNotice.message).toBe('Planned “t1” for Fri 11.')
+  })
+
+  it('says how many were planned, and leaves a finished task as it is', async () => {
+    const { client, calls } = patched()
+    await planTasks([task(1, 'ToDo'), task(2, 'ToDo'), task(3, 'Done')], '2026-12-11', 'menu', client)
+    expect(calls).toHaveLength(2)
+    expect(statusNotice.message).toBe('Planned 2 tasks for Fri 11. 1 finished task was left as it is.')
+  })
+
+  it('saves the others when one is refused, says why, and undoes only the saved ones', async () => {
+    const { client, calls } = patched((_, id) => (id === 2 ? json({ title: 'No', detail: 'It is locked.' }, 409) : undefined))
+    await planTasks([task(1, 'ToDo', { scheduledDate: '2026-12-09T00:00:00' }), task(2, 'ToDo')], '2026-12-11', 'drop', client)
+    expect(statusNotice.message).toContain('Planned “t1” for Fri 11.')
+    expect(statusNotice.message).toContain('1 was not changed: It is locked.')
+    expect(statusNotice.undoable).toBe(true)
+
+    calls.length = 0
+    await undoMove(client)
+    expect(calls.map((c) => [c.path, c.body])).toEqual([['/api/Tasks/1', { scheduledDate: '2026-12-09T00:00:00' }]])
+  })
+
+  it('gives a Waiting task its follow-up date, and takes that back on undo', async () => {
+    const { client, calls } = patched()
+    await planTasks([task(1, 'Waiting', { followUpDate: '2026-12-09T14:00:00' })], '2026-12-11', 'drop', client)
+    expect(calls[0].body).toEqual({ followUpDate: '2026-12-11T14:00:00' })
+    calls.length = 0
+    await undoMove(client)
+    expect(calls[0].body).toEqual({ followUpDate: '2026-12-09T14:00:00' })
+  })
+
+  it('removes the planned day', async () => {
+    const { client, calls } = patched()
+    await planTasks([task(1, 'ToDo', { scheduledDate: '2026-12-09T00:00:00' })], null, 'menu', client)
+    expect(calls[0].body).toEqual({ scheduledDate: null })
+    expect(statusNotice.message).toBe('Removed the planned day of “t1”.')
+  })
+
+  it('leaves a task with a due date on its day when dropped on No date, and says so', async () => {
+    const { client, calls } = patched()
+    await planTasks(
+      [task(1, 'ToDo', { scheduledDate: '2026-12-09T00:00:00' }), task(2, 'ToDo', { scheduledDate: '2026-12-09T00:00:00', dueDate: '2026-12-11T23:59:00' }), task(3, 'ToDo', { scheduledDate: '2026-12-09T00:00:00', dueDate: '2026-12-12T23:59:00' })],
+      null,
+      'drop',
+      client,
+    )
+    expect(calls.map((c) => c.path)).toEqual(['/api/Tasks/1'])
+    expect(statusNotice.message).toBe('Removed the planned day of “t1”. 2 have a due date and stay on it.')
+  })
+
+  it('says so when nothing can be dropped on No date', async () => {
+    const { client, calls } = patched()
+    await planTasks([task(2, 'ToDo', { scheduledDate: '2026-12-09T00:00:00', dueDate: '2026-12-11T23:59:00' })], null, 'drop', client)
+    expect(calls).toHaveLength(0)
+    expect(statusNotice.message).toBe('1 has a due date and stays on it.')
+    expect(statusNotice.undoable).toBe(false)
+  })
+
+  it('does nothing for a task already on the day', async () => {
+    const { client, calls } = patched()
+    await planTasks([task(1, 'ToDo', { scheduledDate: '2026-12-11T00:00:00' })], '2026-12-11', 'drop', client)
+    expect(calls).toHaveLength(0)
   })
 })

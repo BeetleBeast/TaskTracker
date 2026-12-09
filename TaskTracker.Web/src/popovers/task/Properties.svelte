@@ -51,6 +51,10 @@
     <span>Due</span>
     <input type="date" disabled={locked} bind:value={form.dueDate} />
   </label>
+  <label class="prop">
+    <span>Time</span>
+    <input type="time" disabled={locked || form.dueDate === ''} bind:value={form.dueTime} />
+  </label>
   {#if eventsOf(task).length > 0}
     <div class="prop">
       <span></span>

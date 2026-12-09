@@ -35,7 +35,7 @@ describe('taskMenu for one task', () => {
     expect(labels(menu(task(1)))).toEqual([
       ['View', 'Edit'],
       ['Start', 'Complete', 'Other status'],
-      ['Priority', 'Due', 'Groups'],
+      ['Priority', 'Due', 'Plan for', 'Groups'],
       ['Duplicate', 'Delete…'],
     ])
     expect(inside(menu(task(1)), 'Other status').map((i) => i.label)).toEqual(['Waiting…', 'Review', 'Cancel'])
@@ -77,7 +77,7 @@ describe('taskMenu for several tasks', () => {
   it('leaves out what is for one task only', () => {
     expect(labels(menu(task(1), task(2, 'InProgress')))).toEqual([
       ['Start', 'Complete', 'Other status'],
-      ['Priority', 'Due', 'Groups'],
+      ['Priority', 'Due', 'Plan for', 'Groups'],
       ['Delete…'],
     ])
   })
@@ -128,5 +128,28 @@ describe('dueDay', () => {
   it('counts days across the end of a month and of a year', () => {
     expect(dueDay(new Date(2026, 10, 30, 23), 1)).toBe('2026-12-01')
     expect(dueDay(new Date(2026, 11, 28), 7)).toBe('2027-01-04')
+  })
+})
+
+describe('Plan for', () => {
+  const plan = (...tasks: Task[]) => inside(menu(...tasks), 'Plan for')
+
+  it('offers Today, Tomorrow, Next week and no planned day, as plan actions', () => {
+    expect(plan(task(1)).map((i) => [i.label, i.action])).toEqual([
+      ['Today', { kind: 'plan', day: '2026-12-08' }],
+      ['Tomorrow', { kind: 'plan', day: '2026-12-09' }],
+      ['Next week', { kind: 'plan', day: '2026-12-15' }],
+      ['No planned date', { kind: 'plan', day: null }],
+    ])
+  })
+
+  it('ticks the planned day the tasks share, and none when it is the due day only', () => {
+    expect(plan(task(1, 'ToDo', { scheduledDate: '2026-12-09T00:00:00' })).filter((i) => i.checked).map((i) => i.label)).toEqual(['Tomorrow'])
+    expect(plan(task(1, 'ToDo', { scheduledDate: '2026-12-09T00:00:00' }), task(2)).filter((i) => i.checked)).toEqual([])
+    expect(plan(task(1)).filter((i) => i.checked).map((i) => i.label)).toEqual(['No planned date'])
+  })
+
+  it('is not there for a finished task', () => {
+    expect(find(menu(task(1, 'Done')), 'Plan for')).toBeUndefined()
   })
 })

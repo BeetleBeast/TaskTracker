@@ -78,7 +78,7 @@ namespace TaskTracker.Api.Dtos
 
         [Description("When it must be done, e.g. 2026-12-01T00:00:00 (use 00:00:00 if only the day matters). Send no timezone offset: the value is a wall-clock time, not a moment. Optional.")]
         public DateTime? DueDate { get; set; }
-        [Description("When you plan to work on it, in the same format as dueDate. Must not be after dueDate. Optional.")]
+        [Description("When you plan to work on it, in the same format as dueDate. It may be after dueDate: planned after the deadline, the task is late. Optional.")]
         public DateTime? ScheduledDate { get; set; }
 
         [StringLength(500)]
@@ -98,9 +98,6 @@ namespace TaskTracker.Api.Dtos
 
         public virtual IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
         {
-            if (DueDate is { } due && ScheduledDate is { } scheduled && scheduled > due)
-                yield return new ValidationResult("ScheduledDate must be on or before DueDate.", [nameof(ScheduledDate)]);
-
             if (!string.IsNullOrWhiteSpace(Recurrence))
             {
                 if (DueDate is null && ScheduledDate is null)

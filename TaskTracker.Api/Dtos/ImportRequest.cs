@@ -81,7 +81,7 @@ namespace TaskTracker.Api.Dtos
         [Description("A wall-clock time, as on create. Optional.")]
         public DateTime? DueDate { get; set; }
 
-        [Description("A wall-clock time, not after dueDate, as on create. Optional.")]
+        [Description("A wall-clock time, which may be after dueDate, as on create. Optional.")]
         public DateTime? ScheduledDate { get; set; }
 
         [Description("An iCalendar RRULE, as on create. Optional; needs dueDate or scheduledDate, and can't be combined with Done.")]

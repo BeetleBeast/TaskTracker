@@ -2,8 +2,9 @@
   import type { Group, Task } from '../api/types'
   import { cardClickAction, cardKeyAction, isRepeatClick } from '../lib/card'
   import { cardContent } from '../lib/card-content'
-  import { isOverdue } from '../lib/due'
+  import { dueTime, isOverdue } from '../lib/due'
   import { isInGroup } from '../lib/groups'
+  import type { DueLine } from '../lib/week'
   import { STATUS_LABELS } from '../lib/status'
   import { progressLabel } from '../lib/subtasks'
   import { data } from '../state/data.svelte'
@@ -25,6 +26,7 @@
     onmenu,
     showContent = true,
     touchSelects = false,
+    week,
   }: {
     task: Task
     /** The task's groups, resolved from `task.groupIds` by the caller. */
@@ -45,6 +47,11 @@
     showContent?: boolean
     /** Where holding a card selects it, so that while cards are selected a tap adds or removes one. */
     touchSelects?: boolean
+    /**
+     * On the Dashboard: how late the task is and when it is due, and a note such as "planned Mon 7". They
+     * take the place of the date and the overdue mark, and the title wraps.
+     */
+    week?: DueLine & { note: string | null }
   } = $props()
 
   const interactive = $derived(onselect !== undefined || onopen !== undefined)
@@ -85,6 +92,8 @@
   const due = $derived(task.dueDate === null ? null : new Date(task.dueDate))
   const chipTitle = $derived(size === 'chip' ? `${task.title} (${STATUS_LABELS[task.status]})` : undefined)
 
+  const timeText = $derived(dueTime(task.dueDate))
+
   function shortDate(date: Date): string {
     const year = date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric'
     return date.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year })
@@ -109,7 +118,7 @@
   {:else}
     <span class="row">
       <StatusGlyph status={task.status} size={14} />
-      <span class="title" title={task.title}>{task.title}</span>
+      <span class={['title', { wrap: week }]} title={task.title}>{task.title}</span>
     </span>
     {#if extra?.description}
       <span class="description" style:--lines={extra.descriptionLines}>{extra.description}</span>
@@ -117,11 +126,20 @@
     {#if extra?.info}
       <span class="info">{extra.info}</span>
     {/if}
+    {#if week}
+      <span class="weekline">
+        {#if week.late}
+          <span class="overdue"><span aria-hidden="true">!</span> {week.late}</span>
+        {/if}
+        {#if week.due}<span>{week.due}</span>{/if}
+        {#if week.note}<span>{week.note}</span>{/if}
+      </span>
+    {/if}
     <span class="row meta">
-      {#if due}
-        <time datetime={task.dueDate}>{shortDate(due)}</time>
+      {#if due && !week}
+        <time datetime={task.dueDate}>{shortDate(due)}{timeText ? ` ${timeText}` : ''}</time>
       {/if}
-      {#if overdue}
+      {#if overdue && !week}
         {@render overdueMark()}
       {/if}
       {#if task.subtaskCount > 0}
@@ -239,6 +257,20 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .title.wrap {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  /* Lateness, due date and note, each on a line of its own when the column is narrow. */
+  .weekline {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 0.5rem;
+    color: var(--muted);
+    font-size: 0.75rem;
   }
 
   .meta {

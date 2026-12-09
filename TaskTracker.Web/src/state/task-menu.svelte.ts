@@ -3,7 +3,7 @@ import type { Task } from '../api/types'
 import { menuTargets, type MenuAction } from '../lib/task-menu'
 import { addToGroups, changes, removeFromGroups } from './group-changes.svelte'
 import { selected } from './selection.svelte'
-import { askWait, deleteTasks, editTasks, moveTasks, skipOccurrence, statusNotice } from './status-changes.svelte'
+import { askWait, deleteTasks, editTasks, moveTasks, planTasks, skipOccurrence, statusNotice } from './status-changes.svelte'
 import { duplicateTask } from './task-extras.svelte'
 import { editor, editTask, openTask } from './task-popover.svelte'
 
@@ -70,7 +70,9 @@ export async function runMenuAction(
     case 'priority':
       return editTasks(tasks, 'priority', action.value, client)
     case 'due':
-      return editTasks(tasks, 'dueDate', action.day && `${action.day}T23:59:00`, client)
+      return editTasks(tasks, 'dueDate', action.day, client)
+    case 'plan':
+      return planTasks(tasks, action.day, 'menu', client)
     case 'group':
       return action.add ? addToGroups(tasks, [action.id], client) : removeFromGroups(tasks, action.id, client)
     case 'duplicate':

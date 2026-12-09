@@ -1,4 +1,5 @@
 import type { Group, Milestone, Task } from '../api/types'
+import { dueTime } from './due'
 import { groupOptions, milestoneOptions } from './groups'
 import { coordinatesText, mapLink } from './location'
 import { priorityLabel } from './priority'
@@ -36,7 +37,7 @@ export function taskFacts(task: Task, context: FactContext): Fact[] {
     add('Waiting on', task.waitingOn)
     add('Chase up', day(task.followUpDate))
   }
-  add('Due', day(task.dueDate))
+  add('Due', [day(task.dueDate), dueTime(task.dueDate)].filter(Boolean).join(' '))
   add('Scheduled', day(task.scheduledDate))
   add('Repeat', describeRepeat(task.recurrence, task.dueDate ?? task.scheduledDate, task.repeatFrom))
   add('Reminders', (task.reminders ?? []).map(reminderLabel).join(', '))

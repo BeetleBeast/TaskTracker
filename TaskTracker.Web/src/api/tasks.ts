@@ -13,6 +13,9 @@ export type TaskQuery = {
   search?: string
   dueFrom?: string
   dueTo?: string
+  scheduledFrom?: string
+  scheduledTo?: string
+  followUpFrom?: string
   followUpTo?: string
   remindFrom?: string
   remindTo?: string

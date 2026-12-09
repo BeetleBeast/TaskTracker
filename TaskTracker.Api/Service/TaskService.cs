@@ -103,6 +103,8 @@ namespace TaskTracker.Api.Service
             var delta = next.Date - Anchor(task)!.Value;
             if (task.DueDate is { } due) task.DueDate = due + delta;
             if (task.ScheduledDate is { } scheduled) task.ScheduledDate = scheduled + delta;
+            // A task planned after its deadline is planned late once; the next occurrence starts on its due day.
+            if (task.DueDate is { } newDue && task.ScheduledDate > newDue) task.ScheduledDate = newDue.Date;
 
             task.Recurrence = next.Recurrence;
             // Each occurrence starts its progress over, when there is a target to measure it against. The target
