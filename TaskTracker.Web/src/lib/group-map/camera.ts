@@ -10,10 +10,13 @@ type Point = { x: number; y: number }
 /** Screen pixels left free around what the camera fits: room for the names above the top groups, clear of the buttons. */
 export const FIT_PADDING = 72
 
-/** The margin around the whole map when it fits the window: FIT_PADDING, less on a narrow screen, where 72px a side
- * would take a third of a phone's width and open the map far out. */
+/** Below this width the map is on a phone, and its margin shrinks. */
+const PHONE_WIDTH = 600
+
+/** The margin around the whole map when it fits the window: FIT_PADDING, but 6% of the width on a phone, where 72px a
+ * side would take a third of the screen and open the map far out. */
 export function fitPadding(size: Size): number {
-  return Math.min(FIT_PADDING, Math.round(size.w * 0.06))
+  return size.w < PHONE_WIDTH ? Math.round(size.w * 0.06) : FIT_PADDING
 }
 /** How long a flight to a rectangle takes. */
 export const FLIGHT_MS = 220

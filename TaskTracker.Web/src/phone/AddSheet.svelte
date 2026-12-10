@@ -75,14 +75,7 @@
     problem = ''
     try {
       keepGroups(task.groupIds ?? [])
-      let sent: boolean
-      if (editing) {
-        await outbox.update(editing.key, task)
-        await outbox.flush()
-        sent = !phone.entries.some((e) => e.key === editing.key)
-      } else {
-        sent = (await outbox.add(task)).sent !== null
-      }
+      const sent = (editing ? await outbox.resend(editing.key, task) : await outbox.add(task)).sent !== null
       if (sent) phone.revision++
       say(sent ? 'Added' : KEPT)
       if (another && !editing) {

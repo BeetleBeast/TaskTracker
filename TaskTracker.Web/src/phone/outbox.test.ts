@@ -30,10 +30,26 @@ function server(answers: ('ok' | Error)[] = []) {
 
 const offline = () => new TypeError('Failed to fetch')
 
-function outbox(store = memoryStore(), send = server().send): Outbox {
+function outbox(store = memoryStore(), send = server().send, waitMs?: number): Outbox {
   let n = 0
-  return createOutbox({ store, send, now: () => new Date('2026-12-10T14:32:00Z'), newKey: () => `key-${++n}` })
+  return createOutbox({ store, send, now: () => new Date('2026-12-10T14:32:00Z'), newKey: () => `key-${++n}`, waitMs })
 }
+
+/** A server that holds the send of `title` until `release` is called, and answers the rest at once. */
+function gated(title: string) {
+  const calls: string[] = []
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  let id = 0
+  const send = async (task: NewTask): Promise<Task> => {
+    calls.push(task.title)
+    if (task.title === title) await held
+    return { id: ++id, title: task.title } as Task
+  }
+  return { calls, send, release: () => release() }
+}
+
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 describe('outbox', () => {
   it('add online sends once and leaves the outbox empty', async () => {
@@ -129,11 +145,67 @@ describe('outbox', () => {
     expect(again.entries()).toMatchObject([{ key: 'key-1', task: { title: 'A' }, queuedAt: '2026-12-10T14:32:00.000Z' }])
   })
 
-  it('update puts a needs-look entry back to waiting', async () => {
+  it('resend puts a needs-look entry back to waiting with the fix', async () => {
     const box = outbox(memoryStore(), server([new ApiError(400, 'Invalid', 'Bad'), offline()]).send)
     await box.add({ title: 'A' })
-    await box.update('key-1', { title: 'A fixed' })
+    const result = await box.resend('key-1', { title: 'A fixed' })
+    expect(result.sent).toBeNull()
     expect(box.entries()).toMatchObject([{ key: 'key-1', task: { title: 'A fixed' }, state: 'waiting', problem: null }])
+  })
+
+  it('resend leaves a waiting entry as it is: its key may already be on the server with the old task', async () => {
+    const s = server([offline(), offline()])
+    const box = outbox(memoryStore(), s.send)
+    await box.add({ title: 'A' })
+    await box.resend('key-1', { title: 'A changed' })
+    expect(box.entries()).toMatchObject([{ key: 'key-1', task: { title: 'A' }, state: 'waiting' }])
+  })
+
+  it('resend sends the fixed entry even while another flush is running', async () => {
+    const g = gated('slow')
+    let refuse = true
+    const send = async (task: NewTask, key: string) => {
+      if (task.title === 'B' && refuse) {
+        refuse = false
+        throw new ApiError(400, 'Invalid', 'Bad')
+      }
+      return g.send(task)
+    }
+    const box = outbox(memoryStore(), send)
+    await box.add({ title: 'B' }) // parked
+    void box.add({ title: 'slow' }) // a flush that is still sending
+    await tick()
+    const resent = box.resend('key-1', { title: 'B fixed' })
+    g.release()
+    expect((await resent).sent?.title).toBe('B fixed')
+    expect(box.entries()).toEqual([])
+  })
+
+  it('an entry removed while an earlier one is being sent is not sent', async () => {
+    const g = gated('A')
+    let first = true
+    const send = async (task: NewTask, key: string) => {
+      if (first) {
+        first = false
+        throw offline()
+      }
+      return g.send(task)
+    }
+    const box = outbox(memoryStore(), send)
+    await box.add({ title: 'A' }) // out of reach: waits
+    void box.add({ title: 'B' }) // this flush sends A (held), then B
+    await tick()
+    await box.remove('key-2')
+    g.release()
+    await box.flush()
+    expect(g.calls).toEqual(['A'])
+  })
+
+  it('add answers "still waiting" after waitMs when the server does not answer, and keeps the entry', async () => {
+    const box = outbox(memoryStore(), () => new Promise<Task>(() => {}), 20)
+    const result = await box.add({ title: 'A' })
+    expect(result.sent).toBeNull()
+    expect(box.entries()).toMatchObject([{ key: 'key-1', task: { title: 'A' }, state: 'waiting' }])
   })
 
   it('remove forgets an entry', async () => {

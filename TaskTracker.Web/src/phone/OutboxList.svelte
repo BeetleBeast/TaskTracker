@@ -3,11 +3,12 @@
   import BottomSheet from './BottomSheet.svelte'
 
   // What waits on the phone to be sent: each task, whether it is waiting or was refused, and a way to drop it.
+  // Only a refused task can be changed: a waiting one may have reached the server already (see outbox.ts).
   const close = () => (phone.outboxOpen = false)
 
   function fix(key: string) {
     const entry = phone.entries.find((e) => e.key === key)
-    if (!entry) return
+    if (entry?.state !== 'needs-look') return
     close()
     openAdd(entry)
   }
@@ -22,14 +23,17 @@
     <ul class="outbox">
       {#each phone.entries as entry (entry.key)}
         <li>
-          <button type="button" class="what" onclick={() => fix(entry.key)}>
-            <span class="title">{entry.task.title}</span>
-            {#if entry.state === 'needs-look'}
+          {#if entry.state === 'needs-look'}
+            <button type="button" class="what" onclick={() => fix(entry.key)}>
+              <span class="title">{entry.task.title}</span>
               <span class="problem">Needs a look: {entry.problem}</span>
-            {:else}
+            </button>
+          {:else}
+            <div class="what">
+              <span class="title">{entry.task.title}</span>
               <span class="quiet">Waiting</span>
-            {/if}
-          </button>
+            </div>
+          {/if}
           <button type="button" class="drop" aria-label="Delete {entry.task.title}" onclick={() => void outbox.remove(entry.key)}>✕</button>
         </li>
       {/each}

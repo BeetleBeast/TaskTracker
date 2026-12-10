@@ -4,7 +4,9 @@
 //
 // - The server out of reach (no answer, or 5xx from the gateway): the entry waits for the next flush.
 // - The server refused it (a 4xx, such as a group deleted since): the entry is parked as 'needs-look' with the
-//   reason, and the entries after it are still sent. Parked entries go again only after `update`.
+//   reason, and the entries after it are still sent. Parked entries go again only after `resend`.
+// - A waiting entry can't be changed: its send may have reached the server already, and a resend with the same key
+//   is answered with the task as first sent. It can only be removed.
 
 import { ChangedElsewhereError } from '../api/client'
 import type { NewTask, Task } from '../api/types'
@@ -26,12 +28,15 @@ export type Outbox = {
   entries(): OutboxEntry[]
   subscribe(listener: (entries: OutboxEntry[]) => void): () => void
   load(): Promise<void>
-  /** Queues the task and sends what is waiting. `sent` is the created task, or null when it is still waiting or parked. */
+  /**
+   * Queues the task and sends what is waiting. `sent` is the created task, or null when it is still waiting (no
+   * answer within `waitMs`; it keeps going) or parked.
+   */
   add(task: NewTask): Promise<{ sent: Task | null }>
   flush(): Promise<void>
   remove(key: string): Promise<void>
-  /** Changes a queued task, and puts a parked one back to waiting. */
-  update(key: string, task: NewTask): Promise<void>
+  /** Fixes a parked task, puts it back to waiting and sends it, as `add` does. Leaves a waiting entry as it is. */
+  resend(key: string, task: NewTask): Promise<{ sent: Task | null }>
 }
 
 const STORAGE_KEY = 'tasktracker.outbox'
@@ -49,6 +54,8 @@ export function createOutbox(deps: {
   send: (task: NewTask, key: string) => Promise<Task>
   now: () => Date
   newKey: () => string
+  /** How long `add` and `resend` wait for the server before answering "still waiting". */
+  waitMs?: number
 }): Outbox {
   let list: OutboxEntry[] = []
   const listeners = new Set<(entries: OutboxEntry[]) => void>()
@@ -65,7 +72,10 @@ export function createOutbox(deps: {
   /** Sends the waiting entries in order; returns what the server created, by key. */
   async function sendAll(): Promise<Map<string, Task>> {
     const created = new Map<string, Task>()
-    for (const entry of list.filter((e) => e.state === 'waiting')) {
+    for (const key of list.filter((e) => e.state === 'waiting').map((e) => e.key)) {
+      // As it is now: removed or parked while an earlier one was being sent means it is not sent.
+      const entry = list.find((e) => e.key === key)
+      if (!entry || entry.state !== 'waiting') continue
       try {
         const task = await deps.send(entry.task, entry.key)
         created.set(entry.key, task)
@@ -87,6 +97,22 @@ export function createOutbox(deps: {
     return running
   }
 
+  /** Sends what waits, after any flush already under way (which may have started before `key` was waiting). */
+  async function sendKey(key: string): Promise<{ sent: Task | null }> {
+    const sending = (async () => {
+      if (running) await running
+      return (await flushOnce()).get(key) ?? null
+    })()
+    if (deps.waitMs === undefined) return { sent: await sending }
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const gaveUp = new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), deps.waitMs)))
+    try {
+      return { sent: await Promise.race([sending, gaveUp]) }
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
   return {
     entries: () => [...list],
     subscribe(listener) {
@@ -105,15 +131,17 @@ export function createOutbox(deps: {
     async add(task) {
       const key = deps.newKey()
       await save([...list, { key, task, queuedAt: deps.now().toISOString(), attempts: 0, state: 'waiting', problem: null }])
-      // A flush already under way may have started before this entry: wait for it, then send.
-      if (running) await running
-      const created = await flushOnce()
-      return { sent: created.get(key) ?? null }
+      return sendKey(key)
     },
     async flush() {
       await flushOnce()
     },
     remove: (key) => save(list.filter((e) => e.key !== key)),
-    update: (key, task) => patch(key, { task, state: 'waiting', problem: null }),
+    async resend(key, task) {
+      // A parked entry was refused, so the server never kept its key: the same key is safe with the fix.
+      if (list.find((e) => e.key === key)?.state !== 'needs-look') return { sent: null }
+      await patch(key, { task, state: 'waiting', problem: null })
+      return sendKey(key)
+    },
   }
 }

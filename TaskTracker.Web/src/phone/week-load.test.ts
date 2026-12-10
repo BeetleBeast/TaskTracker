@@ -5,7 +5,7 @@ import { arrangeWeek } from '../lib/week'
 import type { OutboxEntry } from './outbox'
 import { createSnapshots } from './snapshot'
 import type { KeyValue } from './storage'
-import { loadWeek, withOutbox } from './week-load'
+import { latestOnly, loadWeek, withOutbox } from './week-load'
 
 function memoryStore(): KeyValue {
   const data = new Map<string, string>()
@@ -101,5 +101,15 @@ describe('withOutbox', () => {
     const week = arrangeWeek([], now, 0)
     withOutbox(week, [entry('a', { title: 'X' })], now)
     expect(week.undated).toEqual([])
+  })
+})
+
+describe('latestOnly', () => {
+  it('drops an answer that arrives after a newer request started (a fast swipe through the weeks)', () => {
+    const next = latestOnly()
+    const first = next()
+    const second = next()
+    expect(first()).toBe(false)
+    expect(second()).toBe(true)
   })
 })

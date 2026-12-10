@@ -63,3 +63,15 @@ export function withOutbox(week: Week, entries: OutboxEntry[], now: Date): Week 
   })
   return result
 }
+
+/**
+ * For reads that can overlap: each call starts a request and returns a check that says whether it is still the
+ * newest one, so a slow answer for an older week can't replace a newer one.
+ */
+export function latestOnly(): () => () => boolean {
+  let newest = 0
+  return () => {
+    const mine = ++newest
+    return () => mine === newest
+  }
+}

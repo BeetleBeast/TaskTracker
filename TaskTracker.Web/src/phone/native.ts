@@ -9,6 +9,7 @@ import { openAdd, phone } from './app-state.svelte'
 import { backAction } from './back'
 import { apiBase, bundleVersion } from './config'
 import { sheetHistory } from './sheet-history'
+import { REQUEST_TIMEOUT_MS } from './timeout'
 import { checkForUpdate, type Latest, type UpdateResult } from './update'
 
 const ADD_URL = 'tasktracker://add'
@@ -89,7 +90,12 @@ export async function checkNow(): Promise<UpdateResult | 'unavailable'> {
 
 async function getLatest(): Promise<Latest> {
   // Native HTTP: the update files are served before the API's CORS, and the phone's origin is not the server's.
-  const response = await CapacitorHttp.get({ url: `${apiBase}/app-update/latest.json`, headers: { 'Cache-Control': 'no-cache' } })
+  const response = await CapacitorHttp.get({
+    url: `${apiBase}/app-update/latest.json`,
+    headers: { 'Cache-Control': 'no-cache' },
+    connectTimeout: REQUEST_TIMEOUT_MS,
+    readTimeout: REQUEST_TIMEOUT_MS,
+  })
   if (response.status !== 200) throw new Error(`latest.json: ${response.status}`)
   const body: unknown = typeof response.data === 'string' ? JSON.parse(response.data) : response.data
   const latest = body as Partial<Latest>

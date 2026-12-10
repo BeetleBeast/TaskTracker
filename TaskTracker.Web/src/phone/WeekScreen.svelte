@@ -8,7 +8,7 @@
   import { outbox, phone, openAdd, snapshots } from './app-state.svelte'
   import StatusLines from './StatusLines.svelte'
   import TaskRow from './TaskRow.svelte'
-  import { loadWeek, outboxEntryOf, withOutbox } from './week-load'
+  import { latestOnly, loadWeek, outboxEntryOf, withOutbox } from './week-load'
 
   // The start screen: overdue, today, then each day of the week; "No date" folded at the end.
 
@@ -26,19 +26,25 @@
   let undatedOpen = $state(false)
   const offline = $derived(loaded?.readAt != null)
 
+  const nextRead = latestOnly()
+
   async function load() {
+    const current = nextRead()
     loading = true
     try {
-      loaded = await loadWeek({ list: listTasks, count: countTasks, snapshots, now: new Date(), offset })
+      const read = await loadWeek({ list: listTasks, count: countTasks, snapshots, now: new Date(), offset })
+      if (!current()) return
+      loaded = read
       failed = false
       phone.offline = loaded.readAt !== null
       // The server answered: whatever waits in the outbox can go now.
       if (loaded.readAt === null && phone.entries.length > 0) void outbox.flush()
     } catch {
+      if (!current()) return
       failed = true
       phone.offline = true
     } finally {
-      loading = false
+      if (current()) loading = false
     }
   }
 
@@ -52,7 +58,9 @@
 
   function open(task: Task, opener: HTMLElement) {
     const entry = outboxEntryOf(task, phone.entries)
-    if (entry) openAdd(entry)
+    // A refused task opens to be fixed; a waiting one opens the list, where it can only be deleted.
+    if (entry?.state === 'needs-look') openAdd(entry)
+    else if (entry) phone.outboxOpen = true
     else void openTask(task.id, opener, undefined, task)
   }
 

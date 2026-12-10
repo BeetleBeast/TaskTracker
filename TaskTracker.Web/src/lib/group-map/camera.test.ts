@@ -294,6 +294,11 @@ describe('fitPadding', () => {
     expect(fitPadding({ w: 1400, h: 900 })).toBe(FIT_PADDING)
   })
 
+  it('keeps the full margin on a laptop-sized map, where the top names need the room', () => {
+    expect(fitPadding({ w: 1000, h: 700 })).toBe(FIT_PADDING)
+    expect(fitPadding({ w: 800, h: 600 })).toBe(FIT_PADDING)
+  })
+
   it('shrinks the margin on a phone, so the map opens closer', () => {
     expect(fitPadding({ w: 390, h: 650 })).toBe(23)
   })

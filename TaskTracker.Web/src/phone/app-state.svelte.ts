@@ -16,6 +16,8 @@ export const outbox = createOutbox({
   send: (task, key) => createTaskOnce(task, key),
   now: () => new Date(),
   newKey: () => crypto.randomUUID(),
+  // Add answers after this; a send still under way carries on, and the screens update when it lands.
+  waitMs: 4000,
 })
 
 export const phone = $state({
