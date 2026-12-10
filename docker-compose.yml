@@ -37,13 +37,22 @@ services:
     restart: "no"
 
   app:
-    build: .
+    build:
+      context: .
+      # The phone app's screens are built to call the API at your own domain.
+      args:
+        CUSTOM_HOST: ${CUSTOM_HOST:?add CUSTOM_HOST to .env, see README}
     environment:
       ConnectionStrings__TaskTracker: "Server=db;Database=TaskTracker;User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=True;MultipleActiveResultSets=True"
       AllowedHosts: "${APP_HOST};${CUSTOM_HOST:?add CUSTOM_HOST to .env, see README};localhost"
       ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
       Time__ZoneId: "${TIME_ZONE}"
       TZ: "${TIME_ZONE}"
+      # The phone app (Capacitor on Android) calls the API from this origin.
+      Cors__AllowedOrigins__0: "https://localhost"
+    # The phone app's APK, built on this PC by scripts/build-phone.ps1, offered at /app-update/apk/TaskTracker.apk.
+    volumes:
+      - ./phone-release:/app/app-update/apk:ro
     depends_on:
       db-init:
         condition: service_completed_successfully

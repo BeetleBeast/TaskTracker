@@ -1,6 +1,8 @@
 // What is wrong when a request fails, as the API's /health tells it. That endpoint needs no sign-in
 // and, besides answering at all, checks that the database can be reached.
 
+import { apiBase } from '../phone/config'
+
 /** 'database': the API answers but cannot reach its database. 'server': the API does not answer. */
 export type Problem = 'database' | 'server'
 
@@ -13,7 +15,7 @@ type Report = { checks?: { name?: unknown; status?: unknown }[] }
 export async function diagnose(fetchFn: typeof fetch = fetch, timeoutMs = 60_000): Promise<Problem | null> {
   let response: Response
   try {
-    response = await fetchFn('/health', { cache: 'no-store', signal: AbortSignal.timeout(timeoutMs) })
+    response = await fetchFn(`${apiBase}/health`, { cache: 'no-store', signal: AbortSignal.timeout(timeoutMs) })
   } catch {
     return 'server'
   }

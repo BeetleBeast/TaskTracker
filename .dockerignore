@@ -9,3 +9,5 @@ TaskTracker.Tests
 .env
 graphify-out
 docs
+TaskTracker.Phone
+phone-release

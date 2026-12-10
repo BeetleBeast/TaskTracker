@@ -493,3 +493,12 @@ graphify-out/*
 # Web UI: generated build output and dependencies
 TaskTracker.Api/wwwroot/
 TaskTracker.Web/node_modules/
+
+# The phone app: its built screens, the APK and the signing key never go in the repository.
+phone-release/*
+!phone-release/.gitkeep
+TaskTracker.Phone/www/
+TaskTracker.Phone/node_modules/
+TaskTracker.Phone/android/keystore.properties
+*.jks
+*.keystore

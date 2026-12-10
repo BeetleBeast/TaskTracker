@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A long press on the app icon offers "Add task", which opens the app on the Add sheet (src/phone/native.ts). -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="add"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_add">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="eu.beetlebeast.tasktracker"
+            android:targetClass="eu.beetlebeast.tasktracker.MainActivity"
+            android:data="tasktracker://add" />
+    </shortcut>
+</shortcuts>

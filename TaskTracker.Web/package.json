@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:phone": "vite build --mode phone",
     "preview": "vite preview",
     "test": "vitest run",
     "check": "svelte-check --tsconfig ./tsconfig.app.json && tsc -p tsconfig.node.json",
@@ -23,6 +24,10 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/core": "^9.1.1",
+    "@capacitor/preferences": "^9.0.2",
+    "@capgo/capacitor-updater": "^9.1.0",
     "openapi-fetch": "^0.17.0"
   },
   "overrides": {

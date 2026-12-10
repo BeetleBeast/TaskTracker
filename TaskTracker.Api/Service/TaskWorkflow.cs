@@ -49,6 +49,39 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
         return task;
     }
 
+    /// <summary>
+    /// Creates a task once per <paramref name="clientKey"/> (the Idempotency-Key header): a key already used returns the
+    /// task it made, whatever the request says now, and creates nothing. Two racing requests with one key: the unique
+    /// index lets one save, and the other returns its task. <c>Created</c> says which happened.
+    /// </summary>
+    public async Task<ServiceResult<(TaskItem Task, bool Created)>> CreateOnceAsync(
+        CreateTaskRequest request, Guid clientKey, CancellationToken ct = default)
+    {
+        if (await tasks.GetByClientKeyAsync(clientKey, ct) is { } existing)
+            return (existing, false);
+
+        if (await CheckCreateAsync(request, ct) is { } problem)
+            return problem;
+
+        var task = StageNewAt(request, -1, await tasks.NextRankAsync(request.ParentId, ct), Now);
+        task.ClientKey = clientKey;
+
+        // A refused save is rechecked: another request with the same key that saved first wins, and its task is the answer.
+        TaskItem? winner = null;
+        var failed = await SaveGuard.SaveAsync(() => tasks.SaveChangesAsync(ct), null, What,
+            recheck: async () =>
+            {
+                winner = await tasks.GetByClientKeyAsync(clientKey, ct);
+                return winner is null ? await CheckCreateAsync(request, ct) : ServiceProblem.ChangedMeanwhile(What);
+            });
+        if (winner is not null)
+            return (winner, false);
+        if (failed is not null)
+            return failed;
+
+        return (task, true);
+    }
+
     // What a create is checked for beyond the body's own rules: its dates against the clock, what its ids
     // point at, and that a task starting InProgress isn't blocked (as starting it would be).
     private async Task<ServiceProblem?> CheckCreateAsync(CreateTaskRequest request, CancellationToken ct)

@@ -39,6 +39,14 @@ export async function createTask(body: NewTask, client = api): Promise<Task> {
   return unwrap(await client.POST('/api/Tasks', { body }))
 }
 
+/**
+ * Creates a task once per `key` (the Idempotency-Key header): sent again with the same key, the server returns the
+ * task the first send made instead of a second one. The phone app's outbox sends every new task this way.
+ */
+export async function createTaskOnce(body: NewTask, key: string, client = api): Promise<Task> {
+  return unwrap(await client.POST('/api/Tasks', { body, params: { header: { 'Idempotency-Key': key } } }))
+}
+
 export async function setTaskGroups(
   task: Pick<Task, 'id' | 'version'>,
   groupIds: number[],

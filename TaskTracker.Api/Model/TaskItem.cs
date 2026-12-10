@@ -105,6 +105,10 @@ namespace TaskTracker.Api.Model
         // never sent in a response, and nothing filters by it yet.
         public string? OwnerId { get; set; }
 
+        // The Idempotency-Key a client sent when creating it (POST /api/tasks), so a retry gets this task back instead of
+        // making a second one. Stored, never sent in a response. Null for tasks created without one.
+        public Guid? ClientKey { get; set; }
+
         // SQL Server rowversion: the database changes it on every write to the row. Used as the
         // concurrency token (a save based on an old value fails) and sent to clients as the ETag.
         public byte[] RowVersion { get; set; } = [];

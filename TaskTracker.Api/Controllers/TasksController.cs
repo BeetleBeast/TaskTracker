@@ -129,16 +129,46 @@ public partial class TasksController(ITaskRepository tasks, TaskWorkflow workflo
     // POST /api/tasks
     [HttpPost]
     [EndpointSummary("Create a task")]
-    [EndpointDescription("Creates a task and returns it, with its new id, in the response body, its URL in the Location header and its version in the ETag header. Only title is required. status can be any status: ToDo (the default), Backlog, InProgress (a 400 while a task in blockedBy is open, as starting it would be refused), Waiting (with waitingOn and followUpDate), InReview, Cancelled or Done. Done records finished work: completionCount is 1, completedAt is the one you send or stays empty (it is never set to now), the completion log gets an entry only when completedAt is given, and the task is locked like any Done task; a repeating task can't be created as Done (400). createdAt may be sent for older work (not in the future, not after completedAt); left out it is now, or completedAt for a Done task that has one. To make a repeating task, fill in recurrence together with dueDate or scheduledDate. To make a subtask, set parentId. To follow up on an earlier task (e.g. one marked Done that led to more work), set linkedTaskId to its id. To file it under projects or areas, set groupIds to the ids of existing groups. To aim it at a release, event day or deadline, set milestoneId to the id of an existing milestone. To make it wait for other tasks, set blockedBy to their ids: it can't be started or completed while any of them is open. To be reminded before its dates, set reminders (up to 5 of { minutesBefore, of }). To measure it, set progress with progressTarget and progressUnit. To record who it is for or who did it, set assignee.")]
+    [EndpointDescription("Creates a task and returns it, with its new id, in the response body, its URL in the Location header and its version in the ETag header. Only title is required. status can be any status: ToDo (the default), Backlog, InProgress (a 400 while a task in blockedBy is open, as starting it would be refused), Waiting (with waitingOn and followUpDate), InReview, Cancelled or Done. Done records finished work: completionCount is 1, completedAt is the one you send or stays empty (it is never set to now), the completion log gets an entry only when completedAt is given, and the task is locked like any Done task; a repeating task can't be created as Done (400). createdAt may be sent for older work (not in the future, not after completedAt); left out it is now, or completedAt for a Done task that has one. To make a repeating task, fill in recurrence together with dueDate or scheduledDate. To make a subtask, set parentId. To follow up on an earlier task (e.g. one marked Done that led to more work), set linkedTaskId to its id. To file it under projects or areas, set groupIds to the ids of existing groups. To aim it at a release, event day or deadline, set milestoneId to the id of an existing milestone. To make it wait for other tasks, set blockedBy to their ids: it can't be started or completed while any of them is open. To be reminded before its dates, set reminders (up to 5 of { minutesBefore, of }). To measure it, set progress with progressTarget and progressUnit. To record who it is for or who did it, set assignee. To make a retry safe, send an Idempotency-Key header: a second request with the same key returns the first task (200) and creates nothing.")]
     [ProducesResponseType<TaskResponse>(StatusCodes.Status201Created)]
+    [ProducesResponseType<TaskResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
-    public async Task<ActionResult<TaskResponse>> Create(CreateTaskRequest request, CancellationToken ct)
+    public async Task<ActionResult<TaskResponse>> Create(
+        CreateTaskRequest request,
+        [FromHeader(Name = IdempotencyKeyHeader), Description(IdempotencyKeyDescription)] string? idempotencyKey,
+        CancellationToken ct)
     {
-        var result = await workflow.CreateAsync(request, ct);
-        if (result.Problem is { } problem) return this.ToActionResult(problem);
+        if (idempotencyKey is null)
+        {
+            var result = await workflow.CreateAsync(request, ct);
+            if (result.Problem is { } problem) return this.ToActionResult(problem);
+            return await Created(result.Value!, ct);
+        }
 
-        var task = result.Value!;
+        if (!Guid.TryParse(idempotencyKey, out var key))
+        {
+            ModelState.AddModelError(IdempotencyKeyHeader, "Send Idempotency-Key as a UUID, e.g. 3f2b8c1e-4d5a-4b7c-9e0f-1a2b3c4d5e6f.");
+            return ValidationProblem(ModelState);
+        }
+
+        var once = await workflow.CreateOnceAsync(request, key, ct);
+        if (once.Problem is { } failed) return this.ToActionResult(failed);
+
+        var (task, created) = once.Value;
+        if (created) return await Created(task, ct);
+
+        // The key was used before: the task that request made, as reading it would return it.
+        SetETag(task.RowVersion);
+        return Ok(task.ToResponse(await DependenciesOf(task.Id, ct)));
+    }
+
+    private const string IdempotencyKeyHeader = "Idempotency-Key";
+    private const string IdempotencyKeyDescription =
+        "Optional, a UUID the client makes for this new task. Sending the same key again creates nothing and returns the task the first request made (200), so a client that can't tell whether its request arrived can safely retry.";
+
+    private async Task<ActionResult<TaskResponse>> Created(TaskItem task, CancellationToken ct)
+    {
         SetETag(task.RowVersion);
         return CreatedAtAction(nameof(GetById), new { id = task.Id }, task.ToResponse(await DependenciesOf(task.Id, ct)));
     }

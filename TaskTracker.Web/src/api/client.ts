@@ -1,5 +1,6 @@
 import createClient, { type Middleware } from 'openapi-fetch'
 import { requestCached, requestFailed, requestWorked } from '../state/health.svelte'
+import { apiBase } from '../phone/config'
 import { CACHED_HEADER } from '../sw/offline'
 import type { paths } from './schema'
 
@@ -71,4 +72,4 @@ export const appWatch: Watch = {
   },
 }
 
-export const api = createApi(undefined, undefined, appWatch)
+export const api = createApi(undefined, apiBase || undefined, appWatch)

@@ -1,3 +1,6 @@
+using Microsoft.AspNetCore.StaticFiles;
+using Microsoft.Extensions.FileProviders;
+
 namespace TaskTracker.Api.Hosting;
 
 /// <summary>
@@ -18,6 +21,43 @@ public static class WebAppHosting
             OnPrepareResponse = context =>
             {
                 if (context.File.Name.Equals("index.html", StringComparison.OrdinalIgnoreCase))
+                    context.Context.Response.Headers.CacheControl = "no-cache";
+            },
+        });
+        return app;
+    }
+
+    /// <summary>The setting that names the folder holding the phone app's update files.</summary>
+    public const string AppUpdatePathKey = "AppUpdate:Path";
+
+    /// <summary>Where the Docker image puts the phone app's update files when <see cref="AppUpdatePathKey"/> is not set.</summary>
+    public const string DefaultAppUpdatePath = "/app/app-update";
+
+    /// <summary>
+    /// Serves the phone app's update files at <c>/app-update</c>: <c>latest.json</c> (never cached), the screens'
+    /// zips and the APK under <c>apk/</c>. They live outside the web root, which the web build empties and the service
+    /// worker keeps a copy of. The folder is <see cref="AppUpdatePathKey"/>, or <see cref="DefaultAppUpdatePath"/>
+    /// outside Development; without it nothing is served. Call next to <see cref="UseWebAppFiles"/>, so they need no key.
+    /// </summary>
+    public static WebApplication UseAppUpdateFiles(this WebApplication app)
+    {
+        var path = app.Configuration[AppUpdatePathKey];
+        if (string.IsNullOrWhiteSpace(path) && !app.Environment.IsDevelopment())
+            path = DefaultAppUpdatePath;
+        if (string.IsNullOrWhiteSpace(path) || !Directory.Exists(path))
+            return app;
+
+        var types = new FileExtensionContentTypeProvider();
+        types.Mappings[".apk"] = "application/vnd.android.package-archive";
+        types.Mappings[".zip"] = "application/zip";
+        app.UseStaticFiles(new StaticFileOptions
+        {
+            FileProvider = new PhysicalFileProvider(Path.GetFullPath(path)),
+            RequestPath = "/app-update",
+            ContentTypeProvider = types,
+            OnPrepareResponse = context =>
+            {
+                if (context.File.Name.Equals("latest.json", StringComparison.OrdinalIgnoreCase))
                     context.Context.Response.Headers.CacheControl = "no-cache";
             },
         });

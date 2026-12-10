@@ -33,6 +33,7 @@ sqlcmd -S .\SQLEXPRESS -E -b -i TaskTracker.Api\Data\upgrade-to-v0.1.0.sql
 sqlcmd -S .\SQLEXPRESS -E -b -i TaskTracker.Api\Data\upgrade-to-v0.2.0.sql
 sqlcmd -S .\SQLEXPRESS -E -b -i TaskTracker.Api\Data\upgrade-to-v0.3.0.sql
 sqlcmd -S .\SQLEXPRESS -E -b -i TaskTracker.Api\Data\upgrade-to-v0.4.0.sql
+sqlcmd -S .\SQLEXPRESS -E -b -i TaskTracker.Api\Data\upgrade-to-v0.5.0.sql
 ```
 
 Each only adds what is missing and leaves your data as it is, so running one the database already has is harmless. They work on any database from V0.0.4 on. If a newer `sqlcmd` refuses the server's certificate, add `-C`.
@@ -187,6 +188,36 @@ dotnet run --project TaskTracker.Api -- create-user you@example.com --own-existi
 
 Sign-in is `POST /api/account/login?useCookies=true` with `{ "email", "password" }`, and `POST /api/account/logout` signs out. The session cookie is `tt_session` (`HttpOnly`, `Secure`, `SameSite=Strict`, 30 days, sliding), so use HTTPS: `dotnet run --project TaskTracker.Api --launch-profile https` serves `https://localhost:7025/`. A failed call is `401` `application/problem+json`, never a redirect. Only `login`, `logout` and `manage/info` exist under `/api/account`.
 
+## The phone app
+
+`TaskTracker.Phone` is an Android app (Capacitor) for the three things done on the phone: checking the week, updating progress and adding a task. It opens on the Week; Progress lists the open tasks with a target; All is the full web app. Adding works without the server: the task waits on the phone, is sent once the server answers, and is created only once however often that is retried (the `Idempotency-Key` header, see "Sending a task once"). The Week and Progress show the copy read last when the server can't be reached; changing progress needs the server. A long press on the app icon offers **Add task**.
+
+The screens are `TaskTracker.Web` built in phone mode (`npm run build:phone`, into `TaskTracker.Phone/www`); the code is under `TaskTracker.Web/src/phone/`.
+
+**What you need:** Node 24 or later (the Capacitor CLI asks for it), JDK 21 and Android Studio (for the Android SDK; `ANDROID_HOME`, or its default `%LOCALAPPDATA%\Android\Sdk`).
+
+**The signing key, once.** Android only installs an update signed with the same key as the app already on the phone. Make the key, and choose its password at the prompt:
+
+```powershell
+keytool -genkeypair -v -keystore TaskTracker.Phone\android\tasktracker-release.jks -alias tasktracker -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=TaskTracker"
+Set-Content TaskTracker.Phone\android\keystore.properties "storeFile=tasktracker-release.jks`nkeyAlias=tasktracker"
+```
+
+Both files are git-ignored, and the password is never written to a file: the build reads it from `TASKTRACKER_KEYSTORE_PASSWORD`. **Back up the `.jks` and its password somewhere other than this PC.** Without them a new APK can't be installed over the old one: the app has to be uninstalled first, which loses any task still waiting on the phone.
+
+**Building the APK:**
+
+```powershell
+$env:TASKTRACKER_KEYSTORE_PASSWORD = ConvertFrom-SecureString (Read-Host 'Keystore password' -AsSecureString) -AsPlainText
+.\scripts\build-phone.ps1
+```
+
+[`scripts/build-phone.ps1`](scripts/build-phone.ps1) builds the screens for `https://<CUSTOM_HOST>` (from `.env`; `-ApiBase` picks another address), copies them into the Android project, builds the signed release, checks the signature and puts it in `phone-release/TaskTracker.apk`. The server offers that file at `/app-update/apk/TaskTracker.apk`, straight from the folder, so a new APK needs no rebuild of the containers.
+
+**Installing it:** on the phone, with Tailscale on, open `https://tasks.beetlebeast.eu/app-update/apk/TaskTracker.apk` and allow the browser to install apps once. Installing a newer APK over it keeps the app's data.
+
+**Updates:** every `docker compose up -d --build` also builds the phone screens and publishes them at `/app-update/` (`latest.json` and a zip). The app looks there when it starts and when it comes back to the front, downloads newer screens in the background, and uses them from the next start; About in the All tab's app menu shows both versions and can look right away. Only a change to the native side (plugins, Android settings) needs a new APK: raise `versionName` in `TaskTracker.Phone/android/app/build.gradle` and `MIN_NATIVE` in `TaskTracker.Web/scripts/pack-phone-bundle.mjs` together, and an app that is too old says it needs installing instead of loading screens it can't run.
+
 ## The task
 
 | Field | Notes |
@@ -235,7 +266,7 @@ Enums are sent and returned by name (`"InProgress"`), never as numbers. Dates ar
 | `GET /api/tasks` | List. Returns `{ "items": [...], "total": n }`, where `total` is how many tasks match in all, ignoring `limit` and `offset`. Filters: `status` (repeatable), `tag` (repeatable: `tag=home&tag=urgent` needs both), `groupId` (repeatable, needs all; includes subgroups and subtasks, see "Groups"), `parentId`, `linkedTaskId`, `milestoneId`, `topLevel`, `dueFrom`, `dueTo`, `scheduledFrom`, `scheduledTo`, `followUpFrom`, `followUpTo` (all whole days, inclusive; tasks without that date never match, so the follow-up filters only find `Waiting` tasks), `minPriority`, `maxPriority` (1 to 10, inclusive; tasks without a priority never match), `overdue` (see below), `blocked` (`true`: tasks with an open blocker, `false`: tasks without one, see "Dependencies"), `remindFrom`, `remindTo` (wall-clock times, both ends inclusive, see "Reminders"), `assignee` (see "Assignee"), `search` (title or description), `searchIn` (`TitleAndDescription`, the default, or `Title`), `sort`, `order` (see below), `limit` (1 to 500, default 100), `offset`. Soonest due first; undated last, unless you sort. |
 | `GET /api/tags` | The tags in use, as `[{ "tag": "home", "count": 3 }]`: most used first, then alphabetical. Counts tasks (each once), and by default every task, `Done` and `Cancelled` included; `status` (repeatable) and `groupId` (repeatable, needs all, includes subgroups and subtasks) narrow it exactly as on the task list. Tags are matched ignoring case, so `Home` and `home` are one tag, returned in lower case; pass the returned tag as `tag=` on the list to get those tasks. A tag no task has any more is not listed. |
 | `GET /api/tasks/{id}` | One task (with an `ETag` header), or 404 |
-| `POST /api/tasks` | Create (201 with `Location` and `ETag` headers). A new task can start in any status, `ToDo` by default; `Done` records finished work, with its own `completedAt` and `createdAt` (see "Creating a Done task"). |
+| `POST /api/tasks` | Create (201 with `Location` and `ETag` headers). A new task can start in any status, `ToDo` by default; `Done` records finished work, with its own `completedAt` and `createdAt` (see "Creating a Done task"). Optional `Idempotency-Key` header (see "Sending a task once"). |
 | `POST /api/tasks/import` | Create a whole tree of tasks, **all or nothing** (see "Import"): groups and milestones by name, notes, nested subtasks, dependencies by key. 201 with `{ "items": [...], "keys": {...}, "tasksCreated": n, "groupsCreated": n, "milestonesCreated": n }`; one 400 listing every problem by its path in the body. No `If-Match`. |
 | `POST /api/tasks/{id}/copy` | Copy a task and its whole tree of subtasks as new tasks, **all or nothing**, with the dates moved to a new anchor (see "Templates (copying a task tree)"). Body (all optional): `{ "title": "...", "parentId": 3, "milestoneId": 4, "anchorDate": "...", "groupIds": [1], "includeSubtasks": true }`. 201 with the root's `Location` and `ETag` and `{ "root": {...}, "items": [...], "tasksCopied": n }`; 404 for an unknown task. No `If-Match`. |
 | `PUT /api/tasks/{id}` | Replace every editable field. Anything left out is cleared. Cannot set `Done`, and a task that is `Done` cannot be updated until it is reopened (409). Optional `If-Match`. |
@@ -271,6 +302,15 @@ Enums are sent and returned by name (`"InProgress"`), never as numbers. Dates ar
 **Sorting.** `sort` is one of `DueDate` (the default), `ScheduledDate`, `Priority`, `CreatedAt`, `UpdatedAt`, `Title`, `Rank`, and `order` is `Asc` (the default) or `Desc`; both ignore case (`sort=dueDate&order=desc` works). Without either, the list is soonest due first with undated tasks last, exactly as it always was. Tasks that lack the field you sort by (no due date, scheduled date or priority) come last in both directions, so `sort=priority&order=desc` is "most important first, unprioritised at the end". Ties are broken by `id`, in the same direction as `order`, so paging through a sorted list never repeats or skips a task. `Rank` is the manual order among siblings (see "Order"): every task has one, so none comes last, and it is most useful with `parentId=` (one task's subtasks) or `topLevel=true` (the top-level tasks), which is one sibling list. Without either it sorts by rank across all the lists, which mixes them (every list counts from the same start), so the result is rarely meaningful. `order=desc` reverses it, ids included. An unknown `sort` or `order` (including an empty one) is a 400 listing the allowed values, and the OpenAPI document lists them as enums.
 
 Invalid requests get a 400 listing each problem by field. A `parentId` must point at an existing task that is not `Done` (reopen it first), unless the subtask is `Cancelled` or itself `Done`, and cannot create a loop. `waitingOn` and `followUpDate` can only be set on a task that is (or with the same request becomes) `Waiting`: anything else is a 400 on that field, so a new task can have them only when it is created as `Waiting`. A `linkedTaskId` must point at an existing task other than the task itself. A `milestoneId` must point at an existing milestone. Every id in `groupIds` must be an existing group. Every id in `blockedBy` must be an existing task other than the task itself, and the dependencies cannot form a loop (see "Dependencies").
+
+## Sending a task once
+
+A client that can't tell whether its `POST /api/tasks` arrived (the connection dropped before the answer, as on a phone) can send it again safely with an `Idempotency-Key` header: a UUID the client makes once for that new task.
+
+- The first request with a key creates the task as usual: `201`.
+- Any later request with the same key creates nothing and answers `200` with the task the first one made, and its `ETag`, whatever its body says. Two requests racing with one key also make one task.
+- A key that isn't a UUID is a `400` on `Idempotency-Key`. Without the header nothing changes: every request makes a task.
+- The key is kept with the task for good and never appears in its JSON.
 
 ## Changing part of a task
 
