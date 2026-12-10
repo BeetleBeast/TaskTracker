@@ -1,5 +1,5 @@
 import {
-  FIT_PADDING,
+  fitPadding,
   FLIGHT_MS,
   coastStep,
   flightAt,
@@ -76,7 +76,7 @@ export class Camera {
   fit(rects: ReadonlyMap<number, Rect>): void {
     if (this.fitted || rects.size === 0 || this.width === 0 || this.height === 0) return
     this.fitted = true
-    this.viewport = fitRects([...rects.values()], { w: this.width, h: this.height }, FIT_PADDING)
+    this.viewport = fitRects([...rects.values()], { w: this.width, h: this.height }, fitPadding({ w: this.width, h: this.height }))
     this.ready = true
   }
 

@@ -198,7 +198,7 @@ button[aria-pressed='true'] {
   z-index: 20;
   box-sizing: border-box;
   width: min(24rem, 100% - 2rem);
-  max-height: calc(100dvh - var(--topbar-height, 3.5rem) - 1rem);
+  max-height: calc(100dvh - var(--topbar-height, 3.5rem) - var(--bottom-bar, 0px) - 1rem);
   overflow: auto;
   padding: 1rem;
   background: var(--surface);

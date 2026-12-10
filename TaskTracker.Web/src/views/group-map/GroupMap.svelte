@@ -6,7 +6,7 @@
   import GroupMark from '../../components/GroupMark.svelte'
   import TaskCard from '../../components/TaskCard.svelte'
   import { searchDebounce, toTaskQuery } from '../../lib/filter'
-  import { CARD_ZOOM, FADE_MS, FIT_PADDING, focusRect, overviewTarget } from '../../lib/group-map/camera'
+  import { CARD_ZOOM, FADE_MS, fitPadding, focusRect, overviewTarget } from '../../lib/group-map/camera'
   import { dragNote, isTextEntry, isUndoKey, landingSlots, previewDrop } from '../../lib/group-map/drag'
   import {
     aboveLabelWidth,
@@ -290,7 +290,7 @@
   async function onretidy() {
     seek.stop()
     // The rectangles may be anywhere afterwards, so all of them are shown.
-    if ((await retidy()) && !gone) camera.flyTo(fitRects([...map.rects.values()], camera.size, FIT_PADDING))
+    if ((await retidy()) && !gone) camera.flyTo(fitRects([...map.rects.values()], camera.size, fitPadding(camera.size)))
   }
 
   function remove(taskId: number, groupId: number) {
@@ -627,7 +627,7 @@
     flex: none;
     flex-direction: column;
     box-sizing: border-box;
-    height: calc(100dvh - var(--topbar-height, 3.5rem));
+    height: calc(100dvh - var(--topbar-height, 3.5rem) - var(--bottom-bar, 0px));
     padding: 0;
   }
 

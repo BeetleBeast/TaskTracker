@@ -9,6 +9,12 @@ type Point = { x: number; y: number }
 
 /** Screen pixels left free around what the camera fits: room for the names above the top groups, clear of the buttons. */
 export const FIT_PADDING = 72
+
+/** The margin around the whole map when it fits the window: FIT_PADDING, less on a narrow screen, where 72px a side
+ * would take a third of a phone's width and open the map far out. */
+export function fitPadding(size: Size): number {
+  return Math.min(FIT_PADDING, Math.round(size.w * 0.06))
+}
 /** How long a flight to a rectangle takes. */
 export const FLIGHT_MS = 220
 /** How long the overview and the card sizes take to fade into each other. */
@@ -67,7 +73,7 @@ export function wheelFactor(deltaY: number, mode: number, pinch: boolean): numbe
  */
 export function minScaleFor(rects: Rects, size: Size): number {
   if (rects.size === 0 || !(size.w > 0 && size.h > 0)) return MIN_SCALE
-  return Math.min(1, fitRects([...rects.values()], size, FIT_PADDING).scale)
+  return Math.min(1, fitRects([...rects.values()], size, fitPadding(size)).scale)
 }
 
 /**
@@ -105,7 +111,7 @@ export function keyViewport(v: Viewport, size: Size, key: string, rects: Readonl
     case '_':
       return zoomView(v, size, centre, 1 / KEY_ZOOM, rects)
     case '0':
-      return rects.size > 0 ? fitRects([...rects.values()], size, FIT_PADDING) : null
+      return rects.size > 0 ? fitRects([...rects.values()], size, fitPadding(size)) : null
     default:
       return null
   }

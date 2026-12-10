@@ -8,6 +8,7 @@ import {
   gesture,
   keyViewport,
   minScaleFor,
+  fitPadding,
   minimapBounds,
   minimapPoint,
   overviewTarget,
@@ -105,7 +106,7 @@ describe('keyViewport', () => {
   })
 
   it('fits everything with 0 and leaves other keys alone', () => {
-    expect(press('0')).toEqual(fitRects([...rects.values()], size, FIT_PADDING))
+    expect(press('0')).toEqual(fitRects([...rects.values()], size, fitPadding(size)))
     expect(press('a')).toBeNull()
     expect(press('Tab')).toBeNull()
     expect(keyViewport(view, size, '0', new Map())).toBeNull()
@@ -118,7 +119,7 @@ describe('keyViewport', () => {
 
   it('stops zooming out with minus where all the rectangles fit', () => {
     const wide = new Map([[1, { x: 0, y: 0, w: 4000, h: 300 }]])
-    const fit = fitRects([...wide.values()], size, FIT_PADDING).scale
+    const fit = fitRects([...wide.values()], size, fitPadding(size)).scale
     expect(keyViewport({ ...view, scale: fit * 1.1 }, size, '-', wide)!.scale).toBe(fit)
   })
 })
@@ -184,7 +185,7 @@ describe('minScaleFor', () => {
       [1, { x: 0, y: 0, w: 1000, h: 500 }],
       [2, { x: 3000, y: 0, w: 1000, h: 500 }],
     ])
-    expect(minScaleFor(rects, size)).toBe(fitRects([...rects.values()], size, FIT_PADDING).scale)
+    expect(minScaleFor(rects, size)).toBe(fitRects([...rects.values()], size, fitPadding(size)).scale)
   })
 
   it('never keeps a small map closer than full size', () => {
@@ -285,5 +286,15 @@ describe('zoomView', () => {
     expect(zoomView(start, size, corner, 1.2, rects)).toEqual(zoomAt(start, size, corner, 1.2))
     const out = { cx: 5, cy: 5, scale: 0.05 }
     expect(zoomView(out, size, corner, 0.5, rects)).toEqual(out)
+  })
+})
+
+describe('fitPadding', () => {
+  it('keeps the full margin on a big window', () => {
+    expect(fitPadding({ w: 1400, h: 900 })).toBe(FIT_PADDING)
+  })
+
+  it('shrinks the margin on a phone, so the map opens closer', () => {
+    expect(fitPadding({ w: 390, h: 650 })).toBe(23)
   })
 })

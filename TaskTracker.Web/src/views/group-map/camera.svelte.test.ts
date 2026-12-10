@@ -65,7 +65,8 @@ describe('the zoom limit', () => {
     for (let i = 0; i < 20; i++) send(out)
 
     expect(camera.viewport.scale).toBe(camera.minScale)
-    expect(camera.minScale).toBeCloseTo((800 - 144) / 4000)
+    // 48px a side: 6% of an 800px-wide window (fitPadding).
+    expect(camera.minScale).toBeCloseTo((800 - 2 * 48) / 4000)
   })
 })
 
