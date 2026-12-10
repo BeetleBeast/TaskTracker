@@ -120,6 +120,8 @@ if (!app.Environment.IsDevelopment())
 
 // The browser app's shell and files; before UseApiHardening, so the login screen loads without a key.
 app.UseWebAppFiles();
+// The phone app's update files (/app-update), also without a key: the app reads them before anything else.
+app.UseAppUpdateFiles();
 
 if (app.Environment.IsDevelopment())
 {

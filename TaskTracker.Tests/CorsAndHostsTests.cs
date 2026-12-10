@@ -138,3 +138,29 @@ public class AllowedHostsTests
         });
     }
 }
+
+/// <summary>The phone app runs at https://localhost (Capacitor's Android origin) and calls the API across origins.</summary>
+public class CorsPhoneOriginTests : IClassFixture<CorsPhoneOriginTests.Factory>
+{
+    public sealed class Factory() : HardenedApiFactory(new() { ["Cors:AllowedOrigins:0"] = "https://localhost" });
+
+    private readonly Factory _api;
+
+    public CorsPhoneOriginTests(Factory api) => _api = api;
+
+    [Fact]
+    public async Task The_phone_origin_can_send_a_task_with_an_idempotency_key()
+    {
+        var preflight = new HttpRequestMessage(HttpMethod.Options, "/api/tasks");
+        preflight.Headers.Add("Origin", "https://localhost");
+        preflight.Headers.Add("Access-Control-Request-Method", "POST");
+        preflight.Headers.Add("Access-Control-Request-Headers", "content-type,idempotency-key");
+
+        var response = await _api.CreateClient().SendAsync(preflight);
+
+        Assert.Equal("https://localhost", Assert.Single(response.Headers.GetValues("Access-Control-Allow-Origin")));
+        var allowed = string.Join(",", response.Headers.GetValues("Access-Control-Allow-Headers")).ToLowerInvariant();
+        Assert.Contains("idempotency-key", allowed);
+        Assert.Contains("content-type", allowed);
+    }
+}

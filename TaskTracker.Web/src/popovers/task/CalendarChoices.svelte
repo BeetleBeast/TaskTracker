@@ -2,6 +2,7 @@
   import type { Task } from '../../api/types'
   import { eventsOf, googleLink, outlookLink } from '../../lib/calendar'
   import { dayLabel } from '../../lib/day-picks'
+  import { apiBase } from '../../phone/config'
 
   // The calendars one task can be added to. Each choice makes a copy there.
 
@@ -22,7 +23,7 @@
     Outlook <span class="hint">work or school</span>
   </a>
 {/each}
-<a class="option file" href="/api/tasks/{task.id}/calendar.ics" download onclick={chosen}>Calendar file <span class="hint">.ics</span></a>
+<a class="option file" href="{apiBase}/api/tasks/{task.id}/calendar.ics" download onclick={chosen}>Calendar file <span class="hint">.ics</span></a>
 <p class="note">Copies the saved task. Later changes don’t follow.</p>
 
 <style>

@@ -69,6 +69,9 @@ public sealed class FakeTaskRepository : ITaskRepository
     public Task<TaskItem?> GetAsync(int id, CancellationToken ct = default) =>
         Task.FromResult(stored.GetValueOrDefault(id));
 
+    public Task<TaskItem?> GetByClientKeyAsync(Guid clientKey, CancellationToken ct = default) =>
+        Task.FromResult(stored.Values.FirstOrDefault(t => t.ClientKey == clientKey));
+
     public Task<TaskItem?> GetForUpdateAsync(int id, bool withGroups = false, bool withBlockers = false, CancellationToken ct = default) =>
         Task.FromResult(stored.GetValueOrDefault(id));
 

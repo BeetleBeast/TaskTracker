@@ -144,6 +144,8 @@ namespace TaskTracker.Api.Data
                 task.HasIndex(t => new { t.ParentId, t.Rank });
                 task.HasIndex(t => t.LinkedTaskId);
                 task.HasIndex(t => t.MilestoneId);
+                // One task per Idempotency-Key: two racing creates with one key can't both save.
+                task.HasIndex(t => t.ClientKey).IsUnique().HasFilter("[ClientKey] IS NOT NULL").HasDatabaseName("IX_Tasks_ClientKey");
 
                 // The creating account. No cascade: deleting an account never deletes data.
                 task.Property(x => x.OwnerId).HasMaxLength(450);

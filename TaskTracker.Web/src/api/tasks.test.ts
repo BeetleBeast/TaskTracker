@@ -4,6 +4,7 @@ import {
   completeTask,
   countTasks,
   createTask,
+  createTaskOnce,
   getTask,
   listTasks,
   patchTask,
@@ -115,5 +116,28 @@ describe('changing one task', () => {
     await setTaskMilestone(task, null, client)
     expect([seen[0].method, path(seen[0].url), seen[0].ifMatch]).toEqual(['PUT', '/api/Tasks/5/milestone', '"V1"'])
     expect(seen[0].body).toEqual({ milestoneId: null })
+  })
+})
+
+describe('createTaskOnce', () => {
+  function keyedStub(status: number) {
+    const keys: (string | null)[] = []
+    const stub = async (req: Request) => {
+      keys.push(req.headers.get('Idempotency-Key'))
+      return new Response(JSON.stringify({ id: 4, title: 'A' }), { status, headers: { 'Content-Type': 'application/json' } })
+    }
+    return { client: createApi(stub as unknown as typeof fetch, 'http://localhost'), keys }
+  }
+
+  it('sends the key as Idempotency-Key and returns a new task', async () => {
+    const { client, keys } = keyedStub(201)
+    const task = await createTaskOnce({ title: 'A' }, 'k-1', client)
+    expect(keys).toEqual(['k-1'])
+    expect(task.id).toBe(4)
+  })
+
+  it('takes the 200 of a key the server already had as the task', async () => {
+    const { client } = keyedStub(200)
+    expect((await createTaskOnce({ title: 'A' }, 'k-1', client)).id).toBe(4)
   })
 })

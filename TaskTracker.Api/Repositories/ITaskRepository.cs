@@ -122,6 +122,9 @@ namespace TaskTracker.Api.Repositories
         /// <summary>The task with this id and its group memberships, or null. Not tracked: use for read-only work.</summary>
         Task<TaskItem?> GetAsync(int id, CancellationToken ct = default);
 
+        /// <summary>The task created with this Idempotency-Key, read like <see cref="GetAsync"/>; null if none.</summary>
+        Task<TaskItem?> GetByClientKeyAsync(Guid clientKey, CancellationToken ct = default);
+
         /// <summary>
         /// The task with this id, or null. Tracked, so changes are saved by <see cref="SaveChangesAsync"/>.
         /// Pass <paramref name="withGroups"/> when the task's group memberships will be read or changed, and

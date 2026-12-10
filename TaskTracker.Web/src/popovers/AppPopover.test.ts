@@ -1,14 +1,12 @@
 import { render } from 'svelte/server'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { alerts } from '../state/alerts.svelte'
-import { install } from '../state/install.svelte'
 import AppPopover from './AppPopover.svelte'
 
 const html = () => render(AppPopover).body.replace(/<!--.*?-->/g, '').replace(/\s+/g, ' ')
 
 beforeEach(() => {
   Object.assign(alerts, { on: false, permission: 'default', problem: '' })
-  Object.assign(install, { canPrompt: false, installed: false })
 })
 
 describe('AppPopover alerts', () => {
@@ -36,18 +34,12 @@ describe('AppPopover alerts', () => {
 })
 
 describe('AppPopover install', () => {
-  it('has a button where the browser can ask', () => {
-    install.canPrompt = true
-    expect(html()).toContain('>Install TaskTracker<')
+  // Installing from the browser is kept but no longer offered: the phone app is the way onto a phone.
+  it('the app menu has no install section', () => {
+    expect(html()).not.toContain('Install')
   })
 
-  it('says how to do it where the browser cannot', () => {
-    expect(html()).toContain('Home Screen')
-    expect(html()).not.toContain('>Install TaskTracker<')
-  })
-
-  it('says when it is installed', () => {
-    install.installed = true
-    expect(html()).toContain('Installed')
+  it('the web app has no About line: that is for the phone app', () => {
+    expect(html()).not.toContain('>About<')
   })
 })

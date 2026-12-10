@@ -204,6 +204,9 @@ namespace TaskTracker.Api.Repositories
         public Task<TaskItem?> GetAsync(int id, CancellationToken ct = default) =>
             db.Tasks.AsNoTracking().Include(t => t.Memberships).FirstOrDefaultAsync(t => t.Id == id, ct);
 
+        public Task<TaskItem?> GetByClientKeyAsync(Guid clientKey, CancellationToken ct = default) =>
+            db.Tasks.AsNoTracking().Include(t => t.Memberships).FirstOrDefaultAsync(t => t.ClientKey == clientKey, ct);
+
         public Task<TaskItem?> GetForUpdateAsync(int id, bool withGroups = false, bool withBlockers = false, CancellationToken ct = default)
         {
             IQueryable<TaskItem> query = db.Tasks;

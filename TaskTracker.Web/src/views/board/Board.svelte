@@ -107,20 +107,21 @@
     border-color: var(--accent);
   }
 
-  /* The board fills the window below the top bar, so that each column scrolls by itself. */
+  /* The board fills the window below the top bar (and above the phone app's tab bar, --bottom-bar), so that each
+     column scrolls by itself and the page has nothing left to scroll. */
   .board {
     display: grid;
     grid-auto-flow: column;
     grid-auto-columns: minmax(14rem, 1fr);
     grid-template-rows: minmax(0, 1fr);
     gap: 0.75rem;
-    height: calc(100dvh - var(--topbar-height, 3.5rem) - 2rem);
+    height: calc(100dvh - var(--topbar-height, 3.5rem) - var(--bottom-bar, 0px) - 2rem);
     min-height: 16rem;
     overflow-x: auto;
   }
 
   .board.with-bar {
-    height: calc(100dvh - var(--topbar-height, 3.5rem) - 5.5rem);
+    height: calc(100dvh - var(--topbar-height, 3.5rem) - var(--bottom-bar, 0px) - 5.5rem);
   }
 
   /* On a phone one column fills most of the screen, with the next one's edge showing, and stops there. */
@@ -141,7 +142,7 @@
     }
 
     .board.with-bar {
-      height: calc(100dvh - var(--topbar-height, 3.5rem) - 8rem);
+      height: calc(100dvh - var(--topbar-height, 3.5rem) - var(--bottom-bar, 0px) - 8rem);
     }
   }
 </style>

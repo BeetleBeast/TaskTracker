@@ -1,5 +1,7 @@
 import createClient, { type Middleware } from 'openapi-fetch'
 import { requestCached, requestFailed, requestWorked } from '../state/health.svelte'
+import { apiBase, isPhone } from '../phone/config'
+import { REQUEST_TIMEOUT_MS, withTimeout } from '../phone/timeout'
 import { CACHED_HEADER } from '../sw/offline'
 import type { paths } from './schema'
 
@@ -71,4 +73,5 @@ export const appWatch: Watch = {
   },
 }
 
-export const api = createApi(undefined, undefined, appWatch)
+// The phone app has no service worker to give up on a silent server: its requests carry their own time limit.
+export const api = createApi(isPhone ? withTimeout(REQUEST_TIMEOUT_MS) : undefined, apiBase || undefined, appWatch)

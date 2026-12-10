@@ -1,4 +1,5 @@
 import { UnauthorizedError } from '../api/client'
+import { apiBase } from '../phone/config'
 import { DATA_CACHE } from '../sw/offline'
 import { reloadForNextUser } from './view.svelte'
 
@@ -33,7 +34,7 @@ export function handleApiError(e: unknown): boolean {
 
 export async function checkSignedIn(fetchFn: typeof fetch = fetch): Promise<void> {
   try {
-    const response = await fetchFn('/api/account/manage/info', { credentials: 'same-origin' })
+    const response = await fetchFn(`${apiBase}/api/account/manage/info`, { credentials: 'same-origin' })
     if (!response.ok) return
     session.accountsOn = true
     const { email } = (await response.json()) as { email?: unknown }
@@ -46,7 +47,7 @@ export async function checkSignedIn(fetchFn: typeof fetch = fetch): Promise<void
 /** Returns false when the sign-out did not go through, so the caller can say so. */
 export async function signOut(fetchFn: typeof fetch = fetch): Promise<boolean> {
   try {
-    const response = await fetchFn('/api/account/logout', { method: 'POST', credentials: 'same-origin' })
+    const response = await fetchFn(`${apiBase}/api/account/logout`, { method: 'POST', credentials: 'same-origin' })
     if (!response.ok) return false
   } catch {
     return false

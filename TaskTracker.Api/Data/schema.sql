@@ -109,6 +109,7 @@ CREATE TABLE [dbo].[Tasks] (
     [RepeatFrom]          NVARCHAR(20)   NOT NULL,   -- Schedule, Completion
     [CompletionCount]     INT            NOT NULL,
     [OwnerId]             NVARCHAR(450)  NULL,       -- the account that created it (AspNetUsers.Id); null for the API key or accounts off
+    [ClientKey]           UNIQUEIDENTIFIER NULL,     -- the Idempotency-Key it was created with, if any; never sent in a response
     [History_CreatedAt]   DATETIME2      NOT NULL,
     [History_UpdatedAt]   DATETIME2      NOT NULL,
     [History_CompletedAt] DATETIME2      NULL,
@@ -144,6 +145,12 @@ CREATE INDEX [IX_Tasks_ParentId]      ON [dbo].[Tasks] ([ParentId]);
 CREATE INDEX [IX_Tasks_ParentId_Rank] ON [dbo].[Tasks] ([ParentId], [Rank]);
 CREATE INDEX [IX_Tasks_LinkedTaskId]  ON [dbo].[Tasks] ([LinkedTaskId]);
 CREATE INDEX [IX_Tasks_MilestoneId]   ON [dbo].[Tasks] ([MilestoneId]);
+GO
+
+-- One task per Idempotency-Key. A filtered index needs QUOTED_IDENTIFIER ON, which sqlcmd leaves off unless started with -I.
+SET QUOTED_IDENTIFIER ON;
+GO
+CREATE UNIQUE INDEX [IX_Tasks_ClientKey] ON [dbo].[Tasks] ([ClientKey]) WHERE [ClientKey] IS NOT NULL;
 GO
 
 -- A milestone's finish task. Deleting the task only clears the link.

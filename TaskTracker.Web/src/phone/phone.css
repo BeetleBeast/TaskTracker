@@ -1,0 +1,528 @@
+/* The phone app's screens (src/phone). The colours and type are the web app's own, from app.css.
+   Rules for the screens' parts sit under .screen or .sheet: the All tab puts the whole web app inside .phone-app,
+   and a plain ".phone-app .scroll" also restyled the Board's columns. */
+
+.phone-app {
+  --tabbar: calc(3.75rem + env(safe-area-inset-bottom));
+  min-height: 100dvh;
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: var(--tabbar);
+  box-sizing: border-box;
+}
+
+.phone-app .screen {
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - var(--tabbar) - env(safe-area-inset-top));
+}
+
+.phone-app .screen > header {
+  padding: 0.75rem 1rem 0.5rem;
+}
+
+.phone-app .screen h1 {
+  margin: 0;
+  font-size: 1.2rem;
+  font-weight: 650;
+}
+
+.phone-app .screen .sub {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.phone-app .screen .arrows {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.phone-app .screen .arrows button {
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: var(--surface);
+  color: var(--fg);
+  font-size: 1.25rem;
+}
+
+.phone-app .screen .arrows button:disabled {
+  opacity: 0.4;
+}
+
+.phone-app .screen .scroll {
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  padding: 0 0.75rem 5rem;
+}
+
+.phone-app .screen .scroll ul {
+  margin: 0;
+  padding: 0;
+}
+
+.phone-app .screen .scroll h2 {
+  margin: 0.75rem 0.25rem 0.25rem;
+  font-size: 0.75rem;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.phone-app .screen .scroll h2.overdue {
+  color: var(--overdue);
+}
+
+.phone-app :is(.screen, .sheet) .quiet {
+  margin: 0.125rem 0.375rem 0.375rem;
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.phone-app .screen .pull {
+  display: grid;
+  place-items: end center;
+  margin: 0;
+  padding-bottom: 0.5rem;
+  font-size: 0.8125rem;
+  color: var(--muted);
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.phone-app .screen .empty-state {
+  display: grid;
+  gap: 0.75rem;
+  justify-items: start;
+  padding: 1rem 0.5rem;
+}
+
+.phone-app .screen .fold {
+  display: flex;
+  gap: 0.375rem;
+  align-items: center;
+  width: 100%;
+  min-height: 3rem;
+  margin-top: 0.5rem;
+  padding: 0 0.25rem;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.phone-app .screen .fold .count {
+  font-weight: 400;
+}
+
+.phone-app .screen .status-lines {
+  display: grid;
+  gap: 0.375rem;
+  margin: 0 0.75rem 0.375rem;
+}
+
+.phone-app .screen .status-lines .line {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  min-height: 2.25rem;
+  margin: 0;
+  padding: 0.375rem 0.625rem;
+  border: 0;
+  border-radius: 0.625rem;
+  background: var(--surface);
+  color: var(--fg);
+  font: inherit;
+  font-size: 0.8125rem;
+  text-align: left;
+}
+
+.phone-app .screen .status-lines .dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--muted);
+  flex: none;
+}
+
+.phone-app .screen .status-lines .out {
+  background: color-mix(in oklab, var(--accent) 12%, var(--bg));
+}
+
+.phone-app .screen .status-lines .out .dot {
+  background: var(--accent);
+}
+
+.phone-app .screen .status-lines .out.problem .dot {
+  background: var(--error);
+}
+
+/* The tab bar. */
+.tabbar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 30;
+  display: flex;
+  height: var(--tabbar, 3.75rem);
+  padding-bottom: env(safe-area-inset-bottom);
+  box-sizing: border-box;
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.tabbar button {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.125rem;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.75rem;
+}
+
+.tabbar button.on {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.tabbar svg {
+  width: 1.375rem;
+  height: 1.375rem;
+}
+
+/* The message at the bottom sits above the tab bar. */
+.phone-notice {
+  position: fixed;
+  left: 0.75rem;
+  /* Room for the + button beside it. */
+  right: 5.25rem;
+  bottom: calc(var(--tabbar) + 0.75rem);
+  z-index: 35;
+}
+
+/* The full web app above the tab bar. Views that fill the window (Board, Map) leave room for it, or the page
+   could scroll by the tab bar's height and keep that scroll when switching view, hiding the column titles. */
+.phone-app.full {
+  --bottom-bar: var(--tabbar);
+}
+
+.phone-app.full .notice {
+  bottom: calc(var(--tabbar) + 0.5rem);
+}
+
+/* Sheets: shared parts. */
+.sheet-title {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.sheet-hint {
+  margin: 0.125rem 0 0.75rem;
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.outbox {
+  margin: 0 0 0.75rem;
+  padding: 0;
+  list-style: none;
+}
+
+.outbox li {
+  display: flex;
+  align-items: stretch;
+  gap: 0.25rem;
+  margin-bottom: 0.375rem;
+  border-radius: 0.75rem;
+  background: var(--surface);
+}
+
+.outbox .what {
+  flex: 1;
+  display: grid;
+  min-height: 3rem;
+  padding: 0.5rem 0.75rem;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+}
+
+.outbox .what .quiet,
+.outbox .what .problem {
+  margin: 0;
+  font-size: 0.75rem;
+}
+
+.outbox .problem {
+  color: var(--error);
+}
+
+.outbox .drop {
+  width: 3rem;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 1rem;
+}
+
+.sheet button.wide {
+  width: 100%;
+  min-height: 3rem;
+}
+
+/* The progress sheet: − and + either side of the big number, the bar, then Save. */
+.progress-sheet .stepper {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin: 1.125rem 0 0.5rem;
+}
+
+.progress-sheet .step {
+  width: 3.5rem;
+  height: 3.5rem;
+  flex: none;
+  border: 0;
+  border-radius: 1rem;
+  background: var(--surface);
+  font-size: 1.75rem;
+  line-height: 1;
+  touch-action: manipulation;
+  user-select: none;
+}
+
+.progress-sheet .big {
+  flex: 1;
+  min-width: 0;
+  font-size: 2.75rem;
+  font-weight: 650;
+  line-height: 1;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.progress-sheet .big small {
+  display: block;
+  margin-top: 0.25rem;
+  font-size: 0.8125rem;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.progress-sheet .big input {
+  width: 100%;
+  box-sizing: border-box;
+  border: 2px solid var(--accent);
+  border-radius: 0.75rem;
+  background: var(--bg);
+  color: var(--fg);
+  font-size: 2rem;
+  font-weight: 650;
+  text-align: center;
+}
+
+.progress-sheet .big input[aria-invalid='true'] {
+  border-color: var(--error);
+}
+
+.progress-sheet .bar {
+  height: 0.5rem;
+  border-radius: 4px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.progress-sheet .bar i {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--accent);
+}
+
+.progress-sheet .link {
+  display: block;
+  min-height: 2.75rem;
+  margin: 0.25rem auto 0.5rem;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: 0.875rem;
+}
+
+.progress-sheet .note {
+  margin: 0.75rem 0;
+  font-size: 0.875rem;
+  color: var(--muted);
+  text-align: center;
+}
+
+.progress-sheet .note[role='alert'] {
+  color: var(--error);
+}
+
+.progress-sheet .conflict {
+  margin: 0.5rem 0 0.75rem;
+  padding: 0.75rem;
+  border-radius: 0.75rem;
+  background: var(--surface);
+  font-size: 0.875rem;
+}
+
+.progress-sheet .conflict p {
+  margin: 0 0 0.5rem;
+}
+
+.progress-sheet .primary,
+.progress-sheet .ghost,
+.add-sheet .primary,
+.add-sheet .ghost {
+  width: 100%;
+  min-height: 3rem;
+  border-radius: 0.875rem;
+  font-weight: 600;
+}
+
+.progress-sheet .primary,
+.add-sheet .primary {
+  border: 0;
+  background: var(--accent);
+  color: var(--bg);
+}
+
+.progress-sheet .primary:disabled,
+.add-sheet .primary:disabled {
+  opacity: 0.5;
+  color: var(--bg);
+}
+
+.progress-sheet .ghost {
+  border: 0;
+  background: var(--bg);
+}
+
+.add-sheet .ghost {
+  border: 0;
+  background: var(--surface);
+  color: var(--fg);
+}
+
+/* The Add sheet: the title, then chips for the day, groups and High, then Add. */
+.add-sheet .title {
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0.25rem 0 0.75rem;
+  padding: 0.6875rem 0.75rem;
+  border: 2px solid var(--accent);
+  border-radius: 0.75rem;
+  background: var(--bg);
+  color: var(--fg);
+  font-size: 1rem;
+}
+
+.add-sheet .chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin-bottom: 0.75rem;
+}
+
+.add-sheet .chips.more {
+  max-height: 9rem;
+  overflow-y: auto;
+}
+
+.add-sheet .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 2.25rem;
+  padding: 0.375rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--fg);
+  font-size: 0.8125rem;
+}
+
+.add-sheet .chip[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: color-mix(in oklab, var(--accent) 12%, var(--bg));
+  color: var(--accent);
+  font-weight: 600;
+  box-shadow: none;
+}
+
+.add-sheet .date-picker {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.add-sheet .problem {
+  margin: 0 0 0.75rem;
+  font-size: 0.875rem;
+  color: var(--error);
+}
+
+.add-sheet .two {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 0.5rem;
+}
+
+/* Add, above the tab bar on Week and Progress. */
+.phone-app .fab {
+  position: fixed;
+  right: 1rem;
+  bottom: calc(var(--tabbar) + 0.75rem);
+  z-index: 30;
+  width: 3.5rem;
+  height: 3.5rem;
+  border: 0;
+  border-radius: 1.125rem;
+  background: var(--accent);
+  color: var(--bg);
+  font-size: 1.875rem;
+  line-height: 1;
+  box-shadow: 0 6px 16px rgb(0 0 0 / 0.25);
+}
+
+/* Above the screens when a newer APK is needed. */
+.update-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin: 0.5rem 0.75rem 0;
+  padding: 0.625rem 0.75rem;
+  border-radius: 0.75rem;
+  background: color-mix(in oklab, var(--accent) 14%, var(--bg));
+  font-size: 0.875rem;
+}
+
+.update-banner a {
+  flex: none;
+  color: var(--accent);
+  font-weight: 600;
+}

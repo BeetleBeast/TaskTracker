@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { apiBase } from '../phone/config'
   import { requestFailed, requestWorked } from '../state/health.svelte'
 
   let { onsignedin }: { onsignedin: (email: string) => void } = $props()
@@ -14,7 +15,7 @@
     error = ''
     try {
       // Plain fetch: the api client turns every 401 into UnauthorizedError.
-      const response = await fetch('/api/account/login?useCookies=true', {
+      const response = await fetch(`${apiBase}/api/account/login?useCookies=true`, {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },

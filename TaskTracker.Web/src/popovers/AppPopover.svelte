@@ -1,11 +1,11 @@
 <script lang="ts">
   import { tick } from 'svelte'
+  import { about } from '../phone/about.svelte'
+  import { bundleVersion, isPhone } from '../phone/config'
   import { alerts, switchAlertsOff, switchAlertsOn, testAlert } from '../state/alerts.svelte'
-  import { install, promptInstall } from '../state/install.svelte'
 
-  // Reminder alerts, and putting the app on this device.
+  // Reminder alerts.
 
-  const secure = globalThis.isSecureContext !== false
   const on = $derived(alerts.on && alerts.permission === 'granted')
 
   let root: HTMLElement
@@ -26,6 +26,15 @@
     sent = false
     switchAlertsOff()
     await focus('.switch-on')
+  }
+
+  /** Phone app only: look for newer screens now. Loaded on demand, so the web app never loads the native side. */
+  async function checkForUpdates() {
+    // MODE is written in at build time: the web build drops the import below.
+    if (import.meta.env.MODE !== 'phone') return
+    const { checkNow } = await import('../phone/native')
+    const result = await checkNow()
+    if (result === 'unavailable') about.result = 'Updates only work in the installed app.'
   }
 
   async function test() {
@@ -61,27 +70,14 @@
       task, under Reminders.
     </p>
   </section>
-
-  <section>
-    <h3>Install</h3>
-    {#if install.installed}
-      <p>Installed: you are using it as an app.</p>
-    {:else if install.canPrompt}
-      <p>Open it from its own icon, in its own window.</p>
-      <button type="button" class="primary" onclick={promptInstall}>Install TaskTracker</button>
-    {:else if !secure}
-      <p class="warn">Installing needs https, or localhost on this computer.</p>
-    {:else}
-      <p>
-        Use the browser’s menu: “Install app” in Chrome and Edge, or Share → Add to Home Screen on iPhone and iPad. Firefox on a
-        computer can’t install web apps.
-      </p>
-    {/if}
-    <p class="hint">
-      Away from the server it still opens, showing what you had last looked at, without changes. That stays on this device until
-      you sign out.
-    </p>
-  </section>
+  {#if isPhone}
+    <section>
+      <h3>About</h3>
+      <p class="hint">{about.shell ? `App ${about.shell} · ` : ''}Screens {bundleVersion}</p>
+      <button type="button" disabled={about.checking} onclick={checkForUpdates}>{about.checking ? 'Checking…' : 'Check for updates'}</button>
+      <p class="hint" role="status">{about.result}</p>
+    </section>
+  {/if}
 </div>
 
 <style>

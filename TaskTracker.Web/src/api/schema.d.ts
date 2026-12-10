@@ -119,7 +119,7 @@ export interface paths {
             parameters: {
                 query?: {
                     /** @description Which dates to include: Both (default), Due or Scheduled. */
-                    dates?: "Both" | "Due" | "Scheduled";
+                    dates?: components["schemas"]["CalendarDates"];
                 };
                 header?: never;
                 path: {
@@ -1212,11 +1212,11 @@ export interface paths {
                     /** @description Only tasks whose title or description contains this text, e.g. plants. Use searchIn to look in the title only. */
                     search?: string;
                     /** @description Where search looks: TitleAndDescription (default) or Title. Has no effect without search. */
-                    searchIn?: "TitleAndDescription" | "Title";
+                    searchIn?: components["schemas"]["SearchScope"];
                     /** @description What to sort by: DueDate (default), ScheduledDate, Priority, CreatedAt, UpdatedAt, Title or Rank (not case sensitive). Tasks without a due date, scheduled date or priority always come last. Rank is the manual order among siblings (see POST /api/tasks/{id}/move): use it with parentId=<id> for a task's subtasks or topLevel=true for the top-level tasks; without either it sorts by rank across all the lists. Ties are ordered by id. */
-                    sort?: "DueDate" | "ScheduledDate" | "Priority" | "CreatedAt" | "UpdatedAt" | "Title" | "Rank";
+                    sort?: components["schemas"]["TaskSort"];
                     /** @description Asc (default) or Desc. With sort left out, order applies to the due date. */
-                    order?: "Asc" | "Desc";
+                    order?: components["schemas"]["SortOrder"];
                     /** @description How many tasks to return at most (1 to 500). Default 100. */
                     limit?: number;
                     /** @description How many tasks to skip before returning results. Use with limit to page through a long list. Default 0. */
@@ -1255,12 +1255,15 @@ export interface paths {
         put?: never;
         /**
          * Create a task
-         * @description Creates a task and returns it, with its new id, in the response body, its URL in the Location header and its version in the ETag header. Only title is required. status can be any status: ToDo (the default), Backlog, InProgress (a 400 while a task in blockedBy is open, as starting it would be refused), Waiting (with waitingOn and followUpDate), InReview, Cancelled or Done. Done records finished work: completionCount is 1, completedAt is the one you send or stays empty (it is never set to now), the completion log gets an entry only when completedAt is given, and the task is locked like any Done task; a repeating task can't be created as Done (400). createdAt may be sent for older work (not in the future, not after completedAt); left out it is now, or completedAt for a Done task that has one. To make a repeating task, fill in recurrence together with dueDate or scheduledDate. To make a subtask, set parentId. To follow up on an earlier task (e.g. one marked Done that led to more work), set linkedTaskId to its id. To file it under projects or areas, set groupIds to the ids of existing groups. To aim it at a release, event day or deadline, set milestoneId to the id of an existing milestone. To make it wait for other tasks, set blockedBy to their ids: it can't be started or completed while any of them is open. To be reminded before its dates, set reminders (up to 5 of { minutesBefore, of }). To measure it, set progress with progressTarget and progressUnit. To record who it is for or who did it, set assignee.
+         * @description Creates a task and returns it, with its new id, in the response body, its URL in the Location header and its version in the ETag header. Only title is required. status can be any status: ToDo (the default), Backlog, InProgress (a 400 while a task in blockedBy is open, as starting it would be refused), Waiting (with waitingOn and followUpDate), InReview, Cancelled or Done. Done records finished work: completionCount is 1, completedAt is the one you send or stays empty (it is never set to now), the completion log gets an entry only when completedAt is given, and the task is locked like any Done task; a repeating task can't be created as Done (400). createdAt may be sent for older work (not in the future, not after completedAt); left out it is now, or completedAt for a Done task that has one. To make a repeating task, fill in recurrence together with dueDate or scheduledDate. To make a subtask, set parentId. To follow up on an earlier task (e.g. one marked Done that led to more work), set linkedTaskId to its id. To file it under projects or areas, set groupIds to the ids of existing groups. To aim it at a release, event day or deadline, set milestoneId to the id of an existing milestone. To make it wait for other tasks, set blockedBy to their ids: it can't be started or completed while any of them is open. To be reminded before its dates, set reminders (up to 5 of { minutesBefore, of }). To measure it, set progress with progressTarget and progressUnit. To record who it is for or who did it, set assignee. To make a retry safe, send an Idempotency-Key header: a second request with the same key returns the first task (200) and creates nothing.
          */
         post: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description Optional, a UUID the client makes for this new task. Sending the same key again creates nothing and returns the task the first request made (200), so a client that can't tell whether its request arrived can safely retry. */
+                    "Idempotency-Key"?: string;
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -1272,6 +1275,17 @@ export interface paths {
                 };
             };
             responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["TaskResponse"];
+                        "application/json": components["schemas"]["TaskResponse"];
+                        "text/json": components["schemas"]["TaskResponse"];
+                    };
+                };
                 /** @description Created */
                 201: {
                     headers: {
@@ -3177,6 +3191,12 @@ export interface components {
             /** @description The tasks as they are after the change, in the order their ids were sent (a repeated id counts at its first place). A task that repeats comes back already moved on to its next occurrence. */
             items: components["schemas"]["TaskResponse"][];
         };
+        /**
+         * @description Which of a task's dates go in a calendar: Both, Due or Scheduled.
+         * @default Both
+         * @enum {string}
+         */
+        CalendarDates: "Both" | "Due" | "Scheduled";
         CalendarFeedResponse: {
             /** @description True when a feed address exists. */
             enabled: boolean;
@@ -3789,6 +3809,12 @@ export interface components {
          * @enum {string}
          */
         RepeatFrom: "Schedule" | "Completion";
+        /**
+         * @description Where the search text is looked for. TitleAndDescription: in the title or the description (the default). Title: in the title only.
+         * @default TitleAndDescription
+         * @enum {string}
+         */
+        SearchScope: "TitleAndDescription" | "Title";
         SetTaskAssigneeRequest: {
             /** @description Who the task is for, or who did it, e.g. Sam: up to 100 characters after trimming. Blank or null clears it. Required (send null to clear it). */
             assignee: string | null;
@@ -3812,6 +3838,12 @@ export interface components {
              */
             milestoneId: number | null;
         };
+        /**
+         * @description Sort direction. Asc: smallest, earliest or A first (the default). Desc: largest, latest or Z first.
+         * @default Asc
+         * @enum {string}
+         */
+        SortOrder: "Asc" | "Desc";
         /**
          * @description Where a task stands. Backlog: an idea not yet committed to. ToDo: committed, not started. InProgress: being worked on. Waiting: blocked by someone or something outside (a client, a reply, a delivery); waitingOn and followUpDate say on whom and when to chase it up (POST /api/tasks/{id}/wait). InReview: done by you, being checked by someone else (POST /api/tasks/{id}/review). Done: finished (set by completing the task); locked against edits until it is reopened with POST /api/tasks/{id}/reopen, which makes it ToDo again. Cancelled: dropped. Backlog, ToDo, InProgress, Waiting and InReview are the open statuses. A new task can start in any status (Done records finished work, see POST /api/tasks). After that, Done can only be reached through POST /api/tasks/{id}/complete (or /skip, on the last occurrence of a repeating task).
          * @enum {string}
@@ -4161,6 +4193,12 @@ export interface components {
             /** @description The task's current version, e.g. 00000000000007D1. It changes every time the task is written (group changes included) and is the same value as the ETag header, without the quotes. Send it back as If-Match: "<version>" to make a change only if nobody has changed the task since you read it. */
             version: string;
         };
+        /**
+         * @description What the task list is sorted by. DueDate (the default), ScheduledDate and Priority: tasks that don't have the field always come last, in either direction. CreatedAt, UpdatedAt and Title: every task has them. Rank: the manual order among siblings (use it with parentId or topLevel=true; without either it sorts by rank across all the lists). Ties are broken by id.
+         * @default DueDate
+         * @enum {string}
+         */
+        TaskSort: "DueDate" | "ScheduledDate" | "Priority" | "CreatedAt" | "UpdatedAt" | "Title" | "Rank";
         UpdateTaskRequest: {
             /** @description The task's new status. Required. Done can't be set here: use the complete endpoint. Any status other than Waiting clears waitingOn and followUpDate, and sending either with another status is a 400. A task that is Done is locked: it cannot be updated at all until it is reopened (POST /api/tasks/{id}/reopen). */
             status: components["schemas"]["StatusType"];
