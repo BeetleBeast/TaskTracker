@@ -7,6 +7,11 @@
     <UserSecretsId>dd85da89-ed09-47ce-8dd4-ed49776d3659</UserSecretsId>
   </PropertyGroup>
 
+  <!-- So the schema check can name the script a database still needs (Infrastructure/DatabaseSchema.cs). -->
+  <ItemGroup>
+    <EmbeddedResource Include="Data\upgrade-to-v*.sql" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="Ical.Net" Version="5.2.4" />
     <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="9.0.23" />

@@ -71,7 +71,7 @@ Or run `npm run build` once and restart the API, which then serves the app itsel
 |---|---|
 | "TaskTracker can't reach its database" (or `/health` says `Unhealthy`) | SQL Server is running, the server name in the connection string, and that the database exists (step 2). Restart the API after changing the connection string. After starting SQL Server, the API can take up to a minute to notice. |
 | "Can't reach the TaskTracker server" | The API is running (step 4). |
-| Tasks fail to load although `/health` says `Healthy` | The database is probably a version behind: the API's window says `Invalid column name`. Run the upgrade scripts (step 2). `/health` only checks that the database can be reached. |
+| Tasks fail to load and `/health` says `schema` is `Unhealthy` | The database is a version behind. The API's window says which tables or columns are missing and which upgrade script to run (step 2). |
 
 ### Running it in Docker, over HTTPS with Tailscale
 
@@ -433,12 +433,12 @@ A 500 never says what went wrong: no message, no stack trace, no connection stri
 | | |
 |---|---|
 | `GET /health/live` | 200 whenever the process is running. Checks nothing else, so a database outage does not make the process look dead (use it for a liveness probe). |
-| `GET /health` | Also checks that SQL Server can be reached: 200 when it can, 503 when it cannot (use it for readiness and monitoring). |
+| `GET /health` | Also checks that SQL Server can be reached (`database`) and that it has every table and column the code expects (`schema`): 200 when both pass, 503 when not (use it for readiness and monitoring). A schema that is behind is also logged when the API starts, with the upgrade script to run. |
 
 Both return only names, statuses and timings, never the reason a check failed (that is in the server log):
 
 ```json
-{ "status": "Healthy", "totalDurationMs": 12, "checks": [ { "name": "database", "status": "Healthy", "durationMs": 11 } ] }
+{ "status": "Healthy", "totalDurationMs": 12, "checks": [ { "name": "database", "status": "Healthy", "durationMs": 11 }, { "name": "schema", "status": "Healthy", "durationMs": 9 } ] }
 ```
 
 The error handling and health checks are set up in [`TaskTracker.Api/Infrastructure`](TaskTracker.Api/Infrastructure), and `Program.cs` only calls them.

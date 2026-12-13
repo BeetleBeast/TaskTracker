@@ -178,9 +178,9 @@ public class OperabilityApiTests : IClassFixture<ApiFixture>
         Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
         var report = await response.Content.ReadFromJsonAsync<JsonElement>(Json);
         Assert.Equal("Healthy", report.GetProperty("status").GetString());
-        var check = Assert.Single(report.GetProperty("checks").EnumerateArray());
-        Assert.Equal("database", check.GetProperty("name").GetString());
-        Assert.Equal("Healthy", check.GetProperty("status").GetString());
+        var checks = report.GetProperty("checks").EnumerateArray().ToList();
+        Assert.Equal(["database", "schema"], checks.Select(c => c.GetProperty("name").GetString()));
+        Assert.All(checks, c => Assert.Equal("Healthy", c.GetProperty("status").GetString()));
     }
 
     [Fact]

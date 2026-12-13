@@ -6,7 +6,7 @@ namespace TaskTracker.Api.Infrastructure;
 
 /// <summary>
 /// <c>/health/live</c>: the process is up and answering (no dependencies are checked).
-/// <c>/health</c>: also whether the database can be reached.
+/// <c>/health</c>: also whether the database can be reached and has the tables and columns the code expects.
 /// </summary>
 public static class HealthExtensions
 {
@@ -14,7 +14,10 @@ public static class HealthExtensions
 
     public static IServiceCollection AddApiHealthChecks(this IServiceCollection services)
     {
-        services.AddHealthChecks().AddDbContextCheck<Data.TaskDbContext>("database");
+        services.AddHealthChecks()
+            .AddDbContextCheck<Data.TaskDbContext>("database")
+            .AddCheck<SchemaHealthCheck>("schema");
+        services.AddHostedService<SchemaStartupCheck>();
         return services;
     }
 
