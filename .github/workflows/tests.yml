@@ -1,0 +1,44 @@
+name: Tests
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  api:
+    # Windows: the tests sign in to SQL Server with the Windows account, and LocalDB comes with the image.
+    runs-on: windows-latest
+    env:
+      TASKTRACKER_SQL_SERVER: (localdb)\MSSQLLocalDB
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 9.0.x
+      - run: sqllocaldb start MSSQLLocalDB
+      - run: dotnet test TaskTracker.sln
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: TaskTracker.Web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: TaskTracker.Web/package-lock.json
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: npm run build
+      # The phone build insists on an API address; nothing here calls it.
+      - run: npm run build:phone
+        env:
+          VITE_API_BASE: https://tasks.example.com
