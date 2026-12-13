@@ -117,8 +117,29 @@ It only reads the source, and refuses if the Docker database already has anythin
 - `docker compose down -v` deletes every task. Without `-v` the data stays.
 - The containers start again whenever Docker starts. To keep the app off, use `docker compose down`.
 - After moving your tasks, `dotnet run` still uses the old database on this PC. The two drift apart: use the Docker one.
-- There are no backups yet.
+- Set up [backups](#backups). Without them the database volume is the only copy.
 - Keep `.env`. The database keeps the password it was first started with.
+
+### Backups
+
+```powershell
+.\scripts\backup-db.ps1              # one backup now, into S:\TaskTracker-backups (-Folder changes it)
+.\scripts\backup-db.ps1 -Install     # schedule it
+```
+
+The schedule runs daily at 12:00 (`-At` changes it) and 5 minutes after you sign in; a run missed while the PC was off happens later. A backup is made only when something in the database changed since the last one. The newest 30 are kept (`-Keep`), and only files named `TaskTracker-auto-*` are ever removed. `-CopyTo <folder>` also keeps a second copy; if that disk is away, the backup is still made and gets copied next time. A failed run shows a Windows notification, and every run is noted in `backup.log` next to the backups.
+
+The task runs this script from this folder, so run `-Install` again if you move the repository. To stop it: `Unregister-ScheduledTask 'TaskTracker backup'`.
+
+**Restoring** replaces everything in the database with the backup:
+
+```powershell
+docker compose stop app
+docker compose cp S:\TaskTracker-backups\TaskTracker-auto-<date>.bak db:/var/opt/mssql/data/restore.bak
+docker compose exec -u 0 db chmod 644 /var/opt/mssql/data/restore.bak
+docker compose exec db bash -c 'SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b -Q "RESTORE DATABASE TaskTracker FROM DISK = N''/var/opt/mssql/data/restore.bak'' WITH REPLACE, CHECKSUM"'
+docker compose up -d
+```
 
 ### Your own domain
 
