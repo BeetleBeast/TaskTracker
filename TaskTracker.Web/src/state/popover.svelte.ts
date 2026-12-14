@@ -1,6 +1,6 @@
 import { emptyGroupDraft, emptyMilestoneDraft, emptyTaskDraft } from '../lib/forms'
 
-export type PopoverKind = 'task' | 'group' | 'milestone' | 'addToGroup' | 'view' | 'edit' | 'editGroup' | 'editMilestone' | 'waiting' | 'shortcuts' | 'calendar' | 'app' | 'finishGate' | 'password'
+export type PopoverKind = 'task' | 'group' | 'milestone' | 'addToGroup' | 'view' | 'edit' | 'editGroup' | 'editMilestone' | 'waiting' | 'shortcuts' | 'calendar' | 'app' | 'finishGate' | 'password' | 'username'
 
 export const popover = $state<{ open: PopoverKind | null; opener: HTMLElement | null }>({ open: null, opener: null })
 

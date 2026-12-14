@@ -20,7 +20,7 @@ var builder = WebApplication.CreateBuilder(args);
 // Enums travel as names ("InProgress"), never as numbers. MVC (the controllers) and the OpenAPI
 // generator read separate JSON settings, so both get the same rule: without the second one the
 // OpenAPI document would describe enums as plain integers with no values.
-builder.Services.AddControllers()
+builder.Services.AddControllers(options => options.Filters.Add<AccessResultFilter>())
     .AddJsonOptions(options =>
         options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter(allowIntegerValues: false)));
 builder.Services.ConfigureHttpJsonOptions(options =>
@@ -87,6 +87,11 @@ builder.Services.AddScoped<INoteRepository, NoteRepository>();
 builder.Services.AddScoped<IMilestoneRepository, MilestoneRepository>();
 builder.Services.AddScoped<ICalendarRepository, CalendarRepository>();
 builder.Services.AddScoped<TaskService>();
+builder.Services.AddScoped<TaskNames>();
+builder.Services.AddScoped<ITaskNames>(services => services.GetRequiredService<TaskNames>());
+builder.Services.AddScoped<SharedAccess>();
+builder.Services.AddScoped<SharingService>();
+builder.Services.AddScoped<Handover>();
 builder.Services.AddScoped<TaskWorkflow>();
 builder.Services.AddScoped<GroupWorkflow>();
 builder.Services.AddScoped<NoteWorkflow>();
@@ -143,6 +148,9 @@ app.UseApiHardening();
 app.UseWebAppFallback();
 
 app.UseAuthorization();
+
+// What is shared with the caller, read once per request.
+app.UseAccessScope();
 
 app.MapControllers();
 app.MapApiHealthChecks(); // /health, /health/live

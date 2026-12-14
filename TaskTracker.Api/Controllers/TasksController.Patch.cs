@@ -31,7 +31,8 @@ public partial class TasksController
         [FromHeader(Name = IfMatchHeader), Description(IfMatchDescription)] string? ifMatch,
         CancellationToken ct)
     {
-        var result = await workflow.PatchAsync(id, patch, ifMatch, ct);
+        var result = await access.ChangeTaskAsync(id, target => access.AdaptAsync(target, id, patch, ct),
+            () => workflow.PatchAsync(id, patch, ifMatch, ct), ct);
         return await RespondAsync(result, ct);
     }
 }

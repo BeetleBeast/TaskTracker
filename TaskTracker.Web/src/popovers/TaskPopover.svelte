@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte'
   import { buttonsFor, canSkip, type MoveButton } from '../lib/status-moves'
+  import { canDelete } from '../lib/sharing'
   import { patchOf } from '../lib/task-edit'
   import { data } from '../state/data.svelte'
   import { popover } from '../state/popover.svelte'
@@ -99,6 +100,8 @@
       <div class="main">
         {#if parent}
           <button type="button" class="back link" onclick={() => show(parent.id)}>← {parent.title}</button>
+        {:else if task.hiddenParent}
+          <p class="locked">Part of a private task</p>
         {/if}
         <input
           class="title"
@@ -193,7 +196,9 @@
                   Duplicate <span class="hint">without subtasks</span>
                 </button>
               {/if}
-              <button type="button" class="option danger" onclick={() => (confirmingDelete = true)}>Delete…</button>
+              {#if canDelete(task)}
+                <button type="button" class="option danger" onclick={() => (confirmingDelete = true)}>Delete…</button>
+              {/if}
             {/if}
           {/snippet}
         </Dropdown>

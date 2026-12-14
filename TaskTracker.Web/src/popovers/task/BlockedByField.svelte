@@ -2,6 +2,7 @@
   import { getTask, listTasks } from '../../api/tasks'
   import type { Task } from '../../api/types'
   import { SEARCH_DEBOUNCE_MS } from '../../lib/filter'
+  import { privateTasks } from '../../lib/sharing'
 
   // The tasks this one waits for: shown by title, found by typing part of one.
 
@@ -9,7 +10,17 @@
     ids = $bindable(),
     selfId = null,
     disabled = false,
-  }: { ids: number[]; selfId?: number | null; disabled?: boolean } = $props()
+    hidden = 0,
+    offer = () => true,
+  }: {
+    ids: number[]
+    selfId?: number | null
+    disabled?: boolean
+    /** How many more it waits for that you may not see; they stay whatever is changed here. */
+    hidden?: number
+    /** Which of the tasks found may be added. */
+    offer?: (task: Task) => boolean
+  } = $props()
 
   const MAX = 20
   let titles = $state<Record<number, string>>({})
@@ -47,7 +58,7 @@
     return () => clearTimeout(timer)
   })
 
-  const choices = $derived(results.filter((t) => !ids.includes(t.id)))
+  const choices = $derived(results.filter((t) => !ids.includes(t.id) && offer(t)))
 
   function add(task: Task) {
     titles[task.id] = task.title
@@ -65,6 +76,7 @@
 </script>
 
 <div class="blocked">
+  {#if hidden > 0}<p class="hidden">And {privateTasks(hidden)}.</p>{/if}
   {#if ids.length > 0}
     <ul>
       {#each ids as id (id)}
@@ -90,6 +102,11 @@
 </div>
 
 <style>
+  .hidden {
+    margin: 0;
+    color: var(--muted);
+  }
+
   .blocked {
     display: grid;
     gap: 0.25rem;

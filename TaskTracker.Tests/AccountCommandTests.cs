@@ -169,6 +169,50 @@ public class AccountCommandTests
 
     private sealed record Counts(int Tasks, int Groups, int Milestones, int Feeds, int Tokens, int Users, int Dependencies, int Notes);
 
+    [Fact]
+    public async Task delete_user_is_refused_while_they_own_a_project_others_are_in()
+    {
+        await using var s = await SharedSetup.StartAsync();
+
+        foreach (var args in new[] { new[] { "delete-user", SharedSetup.EmailA }, ["delete-user", SharedSetup.EmailA, "--yes"] })
+        {
+            var output = new StringWriter();
+            Assert.Equal(1, await AccountTool.RunAsync(args, new StringReader(""), output, s.Factory.Services));
+            Assert.Contains("Project", output.ToString());
+            Assert.Contains("hand-over", output.ToString());
+        }
+
+        Assert.Equal(["in project", "in subgroup", "private", "subtask"], await SharedSetup.TitlesAsync(s.A));
+    }
+
+    [Fact]
+    public async Task delete_user_of_a_member_leaves_the_project_whole()
+    {
+        await using var s = await SharedSetup.StartAsync();
+        await CreateAsync(s.B, "/api/tasks", new { title = "by the member", groupIds = new[] { s.Project } });
+        var mine = await CreateAsync(s.B, "/api/groups", new { name = "Friday plans" });
+        await s.FileAsync(s.InProject, mine);
+
+        await RunAsync(s.Factory, "", "delete-user", SharedSetup.EmailB, "--yes");
+
+        Assert.Equal(["by the member", "in project", "in subgroup", "private", "subtask"], await SharedSetup.TitlesAsync(s.A));
+        Assert.Equal(0, await WithDbAsync(s.Factory, async db => await db.GroupMembers.CountAsync() + await db.Filings.CountAsync()));
+    }
+
+    [Fact]
+    public async Task hand_over_works_for_a_disabled_owner()
+    {
+        await using var s = await SharedSetup.StartAsync();
+        var listed = await RunAsync(s.Factory, "", "list-projects", SharedSetup.EmailA);
+        Assert.Contains($"{s.Project}  Project", listed);
+        await RunAsync(s.Factory, "", "disable-user", SharedSetup.EmailA);
+
+        await RunAsync(s.Factory, "", "hand-over", SharedSetup.EmailA, s.Project.ToString(), SharedSetup.EmailB);
+
+        Assert.Equal(s.BId, await WithDbAsync(s.Factory, db => db.Groups.Where(g => g.Id == s.Project).Select(g => g.OwnerId).SingleAsync()));
+        Assert.Equal(["in project", "in subgroup", "subtask"], await SharedSetup.TitlesAsync(s.B));
+    }
+
     private static Task<Counts> CountAsync(HardenedApiFactory factory) => WithDbAsync(factory, async db => new Counts(
         await db.Tasks.CountAsync(), await db.Groups.CountAsync(), await db.Milestones.CountAsync(),
         await db.CalendarFeeds.CountAsync(), await db.DeviceTokens.CountAsync(), await db.Users.CountAsync(),

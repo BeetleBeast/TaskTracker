@@ -123,7 +123,7 @@ It only reads the source, and refuses if the Docker database already has anythin
 
 ### Accounts in Docker
 
-With accounts on, everyone signs in and has a list of their own: tasks, groups, milestones and calendar feed. Nobody sees another account's, and two people can use the same names. `.env` takes two settings:
+With accounts on, everyone signs in and has a list of their own: tasks, groups, milestones and calendar feed. Nobody sees another account's unless a group is shared with them (see "Shared projects"), and two people can use the same names. `.env` takes two settings:
 
 ```
 ACCOUNTS_ENABLED=true
@@ -161,13 +161,51 @@ What you add while off has no owner. After switching on again, take it back with
 | `create-user <email> --own-existing` | A new account that gets everything that has no owner |
 | `adopt-rows <email>` | Gives an existing account everything that has no owner |
 | `reset-password <email>` | A new password; the account is signed out everywhere |
-| `disable-user <email>` | Browsers, phones, API keys and the calendar address stop at once; nothing is deleted |
+| `disable-user <email>` | Browsers, phones, API keys and the calendar address stop at once; nothing is deleted. The people in projects it owns keep working in them |
 | `enable-user <email>` | Lets it back in |
-| `delete-user <email>` | Says what would be deleted; add `--yes` to delete the account with all its tasks, for good |
+| `delete-user <email>` | Says what would be deleted; add `--yes` to delete the account with all its tasks, for good. Refused while it owns a project that others are in |
+| `list-projects <email>` | The shared projects the account owns, with their ids and members |
+| `hand-over <owner-email> <group-id> <new-owner-email>` | Gives a shared project to one of its members, also when the owner is disabled |
 
 Anyone you invite also needs to reach the server: share the `tasks` device with them from the Tailscale admin console. They can change their own password under the account icon.
 
 The keys that sign the session cookies are kept in the `app-keys` volume, so a rebuild signs nobody out.
+
+### Shared projects
+
+With accounts on, you can share a group with other people who have an account on your server. What is shared is the group, its subgroups, the tasks in them with their subtasks, their milestones, notes and links. Everything else stays yours.
+
+**Sharing.** Everyone who shares needs a username (account icon → Username): 3 to 30 letters, digits, dot, dash or underscore. It is what others see; your email is never shown, and you still sign in with it. Then open the group, and under **People** add someone by their username.
+
+| | Owner | Co-owner | Member |
+|---|---|---|---|
+| Add, edit, move, complete, cancel tasks and subtasks; notes and links | yes | yes | yes |
+| Move a task between the project's groups and milestones | yes | yes | yes |
+| File a shared task in a private group of their own | yes | yes | yes |
+| Delete a task | yes | yes | no |
+| Create, edit, delete groups and milestones inside the project | yes | yes | no |
+| Add or remove members | yes | yes | no |
+| Add or remove co-owners | yes | no | no |
+| Delete the project itself, or hand it over | yes | no | no |
+
+A co-owner can rename and recolour the shared group itself, but not move or delete it.
+
+**What stays private.** A shared task can depend on things of yours that are not shared: a blocker, a parent, a linked task, a milestone, another group. Others see that there is something and nothing about what ("a private task"), and saving the task leaves it in place. A milestone with private open tasks can only be reached by the project's owner.
+
+**Filing.** You can put a shared task in a private group of your own, one that you share with nobody. Only you see that. Moving the task inside the project does not undo it.
+
+**Rules.**
+
+- A group cannot be shared while it is inside a shared project or has one inside it.
+- A shared task stays in its project, and your own tasks cannot be moved into someone else's. To bring one over, add it anew in the project.
+- Manual order places a task only next to tasks of the same owner.
+- A copy of a shared task is made in the same project. Import always goes into your own list.
+
+**Seeing changes.** Nothing is pushed to the screen. The web app and the phone read again every minute while visible, and when you come back to them, but not while you are typing, dragging or have a window open.
+
+**Leaving and removing.** Anyone but the owner can leave from the group's window; the owner and co-owners can remove people. The project is gone for them at the next read, with what they filed its tasks under. A task still waiting on their phone for that project is not sent: it is listed for them to deal with.
+
+**Handing over.** The owner can make a member the owner (**Make owner**), and stays on as co-owner. The group, its subgroups, tasks and milestones become the new owner's, and every connection to the old owner's other things is cut: other groups, blockers, links, parents and milestones outside the project. Nothing is deleted. It is refused while the new owner has a top-level group of the same name, or while one of its tasks is also in another shared project of yours.
 
 ### Backups
 
@@ -372,6 +410,11 @@ Enums are sent and returned by name (`"InProgress"`), never as numbers. Dates ar
 | `POST /api/calendar/token` | Make a new feed address: `{ "token", "url", "createdAt" }`. Shown only here; the earlier one stops working |
 | `DELETE /api/calendar/token` | Switch the feed off (204) |
 | `GET /api/calendar/feed/{token}.ics` | The feed, with no key or sign-in; 404 for a wrong or replaced token. `dates=Both` (default), `Due` or `Scheduled` |
+| `GET /api/account/username`, `PUT /api/account/username` | Read or choose your username (see "Shared projects"). These and the four below answer 404 with accounts off |
+| `GET /api/groups/{id}/members` | Who is in the project the group belongs to |
+| `PUT /api/groups/{id}/members` | Add a person by username, or change whether they are a co-owner |
+| `DELETE /api/groups/{id}/members/{memberId}` | Remove a person, or leave |
+| `POST /api/groups/{id}/owner` | Hand the project to a member |
 
 `overdue=true` returns the tasks whose `dueDate` is before right now (the server's clock, time of day included: a task due at 09:00 is overdue from 09:01) and that are still open (any status but `Done` and `Cancelled`, so `Waiting` and `InReview` tasks count). `overdue=false` is the same as leaving it out. It combines with the other filters like any of them, so `overdue=true&minPriority=8` is the urgent backlog.
 

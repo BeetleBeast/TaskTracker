@@ -56,7 +56,7 @@ export interface paths {
         put?: never;
         /**
          * Make a new calendar feed address
-         * @description Switches the feed on and returns its address, to give to a calendar app (Google, Outlook, Apple and others can subscribe to it). The address is shown only in this answer and works like a password: whoever has it can read the dated tasks. An earlier address stops working. There is one feed for the whole task list.
+         * @description Switches the feed on and returns its address, to give to a calendar app (Google, Outlook, Apple and others can subscribe to it). The address is shown only in this answer and works like a password: whoever has it can read the dated tasks. An earlier address stops working. With accounts on, each account has a feed of its own tasks; without, there is one feed for the whole list.
          */
         post: {
             parameters: {
@@ -1092,6 +1092,239 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/account/username": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Your username
+         * @description The name other people find and see you by, or null before you choose one. Needs accounts.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["UsernameResponse"];
+                        "application/json": components["schemas"]["UsernameResponse"];
+                        "text/json": components["schemas"]["UsernameResponse"];
+                    };
+                };
+            };
+        };
+        /**
+         * Choose or change your username
+         * @description 3 to 30 letters, digits, dot, dash or underscore, unique ignoring case (409 when somebody has it). You sign in with your email as before.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["UsernameRequest"];
+                    "text/json": components["schemas"]["UsernameRequest"];
+                    "application/*+json": components["schemas"]["UsernameRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["UsernameResponse"];
+                        "application/json": components["schemas"]["UsernameResponse"];
+                        "text/json": components["schemas"]["UsernameResponse"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/groups/{id}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Who is in a shared group
+         * @description The owner and the members of the project this group is in, by username. Anyone in the project can ask. 404 for a group you can't see.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["MembersResponse"];
+                        "application/json": components["schemas"]["MembersResponse"];
+                        "text/json": components["schemas"]["MembersResponse"];
+                    };
+                };
+            };
+        };
+        /**
+         * Add or change a person in a shared group
+         * @description Adds the person with that username to the group and everything below it, or changes whether they are a co-owner. The owner and co-owners can; only the owner makes or changes a co-owner. You need a username yourself (409). A group inside a shared project, or with one inside it, can't be shared (409). Returns who is in it now.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["MemberRequest"];
+                    "text/json": components["schemas"]["MemberRequest"];
+                    "application/*+json": components["schemas"]["MemberRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["MembersResponse"];
+                        "application/json": components["schemas"]["MembersResponse"];
+                        "text/json": components["schemas"]["MembersResponse"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/groups/{id}/members/{memberId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a person, or leave
+         * @description The owner and co-owners remove people (only the owner removes a co-owner); anyone but the owner removes themselves to leave. What you filed the project's tasks in goes with you; your own tasks and groups stay. The owner hands the project over first (409).
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: number;
+                    memberId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/groups/{id}/owner": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Hand a shared project over
+         * @description Gives the group, with its subgroups, tasks and milestones, to one of its members; you stay on as a co-owner. Only the owner can. What connects it to your other things is cut: groups of yours outside it, blockers, links, parents and milestones outside it. Refused (409) while the new owner has a top-level group of the same name, or a task of it is in another shared project of yours.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["HandoverRequest"];
+                    "text/json": components["schemas"]["HandoverRequest"];
+                    "application/*+json": components["schemas"]["HandoverRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -3417,11 +3650,6 @@ export interface components {
             color: string | null;
             /** @description true if the group is archived (hidden from the everyday view, but not deleted). */
             archived: boolean;
-            /**
-             * Format: int32
-             * @description Id of the group this one is nested inside, or null for a top-level group.
-             */
-            parentId: number | null;
             /** @description Web links, in the order they were set: { url, label, thumbnailUrl }. */
             links: components["schemas"]["LinkDto"][];
             /**
@@ -3446,6 +3674,23 @@ export interface components {
             lastReachedMilestoneId: number | null;
             /** @description The group's current version, e.g. 00000000000007D1. It changes every time the group's own fields are written (not when tasks join or leave it) and is the same value as the ETag header, without the quotes. Send it back as If-Match: "<version>" to make a change only if nobody has changed the group since you read it. */
             version: string;
+            /**
+             * Format: int32
+             * @description Id of the group this one is nested inside, or null for a top-level group.
+             */
+            parentId: number | null;
+            shared?: components["schemas"]["GroupShare"];
+        };
+        /** @description For a group in a shared project: your role there and the owner's username. Null for any other group. */
+        GroupShare: {
+            /** @description Your role: owner, coOwner or member. */
+            role: string;
+            /** @description The owner's username. */
+            ownerName: string | null;
+        } | null;
+        HandoverRequest: {
+            /** @description Id of the member who becomes the owner (from the members list). */
+            memberId: string;
         };
         HistoryRequest: {
             /**
@@ -3595,6 +3840,22 @@ export interface components {
             /** @description Absolute http or https URL of a preview image, up to 2000 characters. Optional. */
             thumbnailUrl?: string | null;
         };
+        MemberRequest: {
+            /** @description The username of the person to add or change. */
+            username: string;
+            /** @description Whether they are a co-owner. Only the owner can make or unmake one. */
+            coOwner?: boolean;
+        };
+        MemberResponse: {
+            id: string;
+            username: string | null;
+            /** @description A co-owner also manages the project's groups, milestones and members. */
+            coOwner: boolean;
+        };
+        MembersResponse: {
+            owner: components["schemas"]["PersonResponse"];
+            members: components["schemas"]["MemberResponse"][];
+        };
         MilestoneRequest: {
             /** @description The milestone's name, e.g. v0.29.1. Required, up to 100 characters, and it can't contain '/' (an import reads Group/name as a group and a milestone). Must be unique among the milestones of the same group (ignoring upper/lower case). */
             name: string;
@@ -3655,13 +3916,6 @@ export interface components {
              */
             progressOverride: number | null;
             /**
-             * Format: int32
-             * @description Id of the task whose completion reaches the milestone, or null.
-             */
-            finishTaskId: number | null;
-            /** @description The title of the finish task, or null without one. */
-            finishTaskTitle: string | null;
-            /**
              * Format: date-time
              * @description When the target date was last set or changed (server time), or null without a target date. Where the pace line starts.
              */
@@ -3703,6 +3957,15 @@ export interface components {
             forecastDate: string | null;
             /** @description The milestone's current version, e.g. 00000000000007D1. It changes every time the milestone's own row is written (not when tasks are assigned to it) and is the same value as the ETag header, without the quotes. Send it back as If-Match: "<version>" to make a change only if nobody has changed the milestone since you read it. */
             version: string;
+            /**
+             * Format: int32
+             * @description Id of the task whose completion reaches the milestone, or null.
+             */
+            finishTaskId: number | null;
+            /** @description The title of the finish task, or null without one. */
+            finishTaskTitle: string | null;
+            /** @description True when a task you may not see finishes this milestone; finishTaskId and finishTaskTitle are then null. */
+            hiddenFinishTask?: boolean;
         };
         /**
          * @description Where a milestone stands. Planned: a target that is not being worked towards yet. Active: the one being worked towards now (at most one per group). Reached: it has been reached (set by POST /api/milestones/{id}/reach, never by a plain update); a Reached milestone can go back to Planned or Active with an update.
@@ -3746,7 +4009,6 @@ export interface components {
              * @description Id of the task the note belongs to.
              */
             taskId: number;
-            body: string;
             /** @description Feedback, Decision or Log, or null for a note without a kind. */
             kind: components["schemas"]["NullableOfNoteKind"];
             /**
@@ -3754,6 +4016,7 @@ export interface components {
              * @description When the note was added (server time, no offset). Notes are never edited, so this is also when its text was written.
              */
             createdAt: string;
+            body: string;
         };
         /**
          * @description Where to put a task among its siblings: first or last.
@@ -3780,6 +4043,11 @@ export interface components {
          * @enum {string|null}
          */
         NullableOfStatusType: "Backlog" | "ToDo" | "InProgress" | "Done" | "Cancelled" | "Waiting" | "InReview" | null;
+        PersonResponse: {
+            id: string;
+            /** @description Their username, or null if they have not chosen one. */
+            username: string | null;
+        };
         ProblemDetails: {
             type?: string | null;
             title?: string | null;
@@ -3971,10 +4239,6 @@ export interface components {
             tags: string[];
             /** @description Web links, in the order they were set: { url, label, thumbnailUrl }. */
             links: components["schemas"]["LinkDto"][];
-            /** @description Ids of the groups the task was put in directly, lowest first. Groups it is only in through a subgroup or through its parent task are not listed; use the groupId filter on the list endpoint to include those. */
-            groupIds: number[];
-            /** Format: int32 */
-            parentId: number | null;
             /**
              * Format: int32
              * @description How many direct subtasks the task has, Cancelled ones not counted. Read-only.
@@ -3990,18 +4254,6 @@ export interface components {
              * @description The task's manual position among its siblings (the tasks with the same parentId; all top-level tasks are one list). Lower comes first; ties are broken by id. Read-only: place a task with POST /api/tasks/{id}/move. Only the order matters: the numbers have gaps and may be renumbered, so don't treat them as positions.
              */
             rank: number;
-            /**
-             * Format: int32
-             * @description Id of the earlier task this one links back to (a follow-up or related task), or null.
-             */
-            linkedTaskId: number | null;
-            /**
-             * Format: int32
-             * @description Id of the milestone (a release, an event day, a deadline) the task is aimed at, or null.
-             */
-            milestoneId: number | null;
-            /** @description Ids of the tasks that block this one, lowest first. Any of them being open (neither Done nor Cancelled) stops this task being started or completed; see blocked. */
-            blockedBy: number[];
             /** @description True when at least one task in blockedBy is open (neither Done nor Cancelled). Read-only, worked out whenever the task is read, whatever the task's own status. A Cancelled or Done blocker does not block. */
             blocked: boolean;
             /** @description Ids of the tasks this one blocks, lowest first (the other side of blockedBy). Read-only: change it by changing those tasks' blockedBy. */
@@ -4071,6 +4323,35 @@ export interface components {
             completedAt: string | null;
             /** @description The task's current version, e.g. 00000000000007D1. It changes every time the task is written (group changes included) and is the same value as the ETag header, without the quotes. Send it back as If-Match: "<version>" to make a change only if nobody has changed the task since you read it. */
             version: string;
+            /** @description Ids of the groups the task was put in directly, lowest first. Groups it is only in through a subgroup or through its parent task are not listed; use the groupId filter on the list endpoint to include those. */
+            groupIds: number[];
+            /** Format: int32 */
+            parentId: number | null;
+            /**
+             * Format: int32
+             * @description Id of the earlier task this one links back to (a follow-up or related task), or null.
+             */
+            linkedTaskId: number | null;
+            /**
+             * Format: int32
+             * @description Id of the milestone (a release, an event day, a deadline) the task is aimed at, or null.
+             */
+            milestoneId: number | null;
+            /** @description Ids of the tasks that block this one, lowest first. Any of them being open (neither Done nor Cancelled) stops this task being started or completed; see blocked. */
+            blockedBy: number[];
+            /** @description What you may do with a task in a shared project: owner, coOwner or member. Null for a task that is not in one. */
+            access?: string | null;
+            /**
+             * Format: int32
+             * @description How many tasks in this task's blockers you may not see. They are left out of blockedBy and still count towards blocked.
+             */
+            hiddenBlockers?: number;
+            /** @description True when the task has a parent you may not see; parentId is then null. */
+            hiddenParent?: boolean;
+            /** @description True when the task links back to a task you may not see; linkedTaskId is then null. */
+            hiddenLink?: boolean;
+            /** @description True when the task has a milestone you may not see; milestoneId is then null. */
+            hiddenMilestone?: boolean;
         };
         /** @description The copy of the task itself, as it is now. Its Location and ETag are in the response headers. */
         TaskResponse2: {
@@ -4092,10 +4373,6 @@ export interface components {
             tags: string[];
             /** @description Web links, in the order they were set: { url, label, thumbnailUrl }. */
             links: components["schemas"]["LinkDto"][];
-            /** @description Ids of the groups the task was put in directly, lowest first. Groups it is only in through a subgroup or through its parent task are not listed; use the groupId filter on the list endpoint to include those. */
-            groupIds: number[];
-            /** Format: int32 */
-            parentId: number | null;
             /**
              * Format: int32
              * @description How many direct subtasks the task has, Cancelled ones not counted. Read-only.
@@ -4111,18 +4388,6 @@ export interface components {
              * @description The task's manual position among its siblings (the tasks with the same parentId; all top-level tasks are one list). Lower comes first; ties are broken by id. Read-only: place a task with POST /api/tasks/{id}/move. Only the order matters: the numbers have gaps and may be renumbered, so don't treat them as positions.
              */
             rank: number;
-            /**
-             * Format: int32
-             * @description Id of the earlier task this one links back to (a follow-up or related task), or null.
-             */
-            linkedTaskId: number | null;
-            /**
-             * Format: int32
-             * @description Id of the milestone (a release, an event day, a deadline) the task is aimed at, or null.
-             */
-            milestoneId: number | null;
-            /** @description Ids of the tasks that block this one, lowest first. Any of them being open (neither Done nor Cancelled) stops this task being started or completed; see blocked. */
-            blockedBy: number[];
             /** @description True when at least one task in blockedBy is open (neither Done nor Cancelled). Read-only, worked out whenever the task is read, whatever the task's own status. A Cancelled or Done blocker does not block. */
             blocked: boolean;
             /** @description Ids of the tasks this one blocks, lowest first (the other side of blockedBy). Read-only: change it by changing those tasks' blockedBy. */
@@ -4192,6 +4457,35 @@ export interface components {
             completedAt: string | null;
             /** @description The task's current version, e.g. 00000000000007D1. It changes every time the task is written (group changes included) and is the same value as the ETag header, without the quotes. Send it back as If-Match: "<version>" to make a change only if nobody has changed the task since you read it. */
             version: string;
+            /** @description Ids of the groups the task was put in directly, lowest first. Groups it is only in through a subgroup or through its parent task are not listed; use the groupId filter on the list endpoint to include those. */
+            groupIds: number[];
+            /** Format: int32 */
+            parentId: number | null;
+            /**
+             * Format: int32
+             * @description Id of the earlier task this one links back to (a follow-up or related task), or null.
+             */
+            linkedTaskId: number | null;
+            /**
+             * Format: int32
+             * @description Id of the milestone (a release, an event day, a deadline) the task is aimed at, or null.
+             */
+            milestoneId: number | null;
+            /** @description Ids of the tasks that block this one, lowest first. Any of them being open (neither Done nor Cancelled) stops this task being started or completed; see blocked. */
+            blockedBy: number[];
+            /** @description What you may do with a task in a shared project: owner, coOwner or member. Null for a task that is not in one. */
+            access?: string | null;
+            /**
+             * Format: int32
+             * @description How many tasks in this task's blockers you may not see. They are left out of blockedBy and still count towards blocked.
+             */
+            hiddenBlockers?: number;
+            /** @description True when the task has a parent you may not see; parentId is then null. */
+            hiddenParent?: boolean;
+            /** @description True when the task links back to a task you may not see; linkedTaskId is then null. */
+            hiddenLink?: boolean;
+            /** @description True when the task has a milestone you may not see; milestoneId is then null. */
+            hiddenMilestone?: boolean;
         };
         /**
          * @description What the task list is sorted by. DueDate (the default), ScheduledDate and Priority: tasks that don't have the field always come last, in either direction. CreatedAt, UpdatedAt and Title: every task has them. Rank: the manual order among siblings (use it with parentId or topLevel=true; without either it sorts by rank across all the lists). Ties are broken by id.
@@ -4283,6 +4577,14 @@ export interface components {
              * @description Only for a Waiting task: when to chase it up, in the same format as dueDate (no timezone offset). Setting it on a task that isn't (or isn't becoming) Waiting is a 400. Cleared when the task leaves Waiting. Optional.
              */
             followUpDate?: string | null;
+        };
+        UsernameRequest: {
+            /** @description 3 to 30 letters, digits, dot, dash or underscore. Unique, ignoring case. */
+            username: string;
+        };
+        UsernameResponse: {
+            /** @description Your username, or null before you choose one. */
+            username: string | null;
         };
         ValidationProblemDetails: {
             type?: string | null;

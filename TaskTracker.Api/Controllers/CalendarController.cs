@@ -4,6 +4,7 @@ using System.Text;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using TaskTracker.Api.Data;
 using TaskTracker.Api.Dtos;
 using TaskTracker.Api.Hardening;
 using TaskTracker.Api.Infrastructure;
@@ -19,7 +20,7 @@ namespace TaskTracker.Api.Controllers
     [ApiController]
     [Route("api/calendar")]
     public class CalendarController(
-        ICalendarRepository calendar, ICurrentUser currentUser, UserManager<AppUser> users, TimeProvider time) : ControllerBase
+        ICalendarRepository calendar, ICurrentUser currentUser, TaskDbContext db, UserManager<AppUser> users, TimeProvider time) : ControllerBase
     {
         private const string ContentType = "text/calendar; charset=utf-8";
 
@@ -74,6 +75,7 @@ namespace TaskTracker.Api.Controllers
             if (feed is null || (currentUser.Restricted && !await MayServeAsync(feed.OwnerId)))
                 return NotFound();
             currentUser.ActAs(feed.OwnerId);
+            await db.LoadAccessAsync(ct); // the feed lists the projects shared with its owner too
 
             // Binding refuses names that aren't in the enum, but accepts any number.
             if (!Enum.IsDefined(dates))

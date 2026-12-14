@@ -5,6 +5,23 @@ import { dueDay, menuTargets, taskMenu, type MenuItem } from './task-menu'
 const task = (id: number, status: Status = 'ToDo', more: Partial<Task> = {}) =>
   ({ id, title: `t${id}`, status, priority: null, dueDate: null, groupIds: [], subtaskCount: 0, recurrence: null, ...more }) as Task
 
+describe('a shared task', () => {
+  const labels = (sections: MenuItem[][]) => sections.flat().map((item) => item.label)
+
+  it('A_member_gets_no_delete_or_group_edit_controls', () => {
+    const shared = { role: 'member', ownerName: 'anna' }
+    const all = [
+      { id: 1, name: 'Project', parentId: null, shared },
+      { id: 2, name: 'Elsewhere', parentId: null, shared },
+      { id: 3, name: 'Mine', parentId: null },
+    ] as unknown as Parameters<typeof taskMenu>[1]
+    const theirs = taskMenu([task(1, 'ToDo', { access: 'member', groupIds: [1] })], all, all, new Date(2026, 6, 1))
+    expect(labels(theirs)).not.toContain('Delete…')
+    expect(find(theirs, 'Groups')!.items!.map((i) => i.label).sort()).toEqual(['Mine', 'Project'])
+    expect(labels(taskMenu([task(1, 'ToDo', { access: 'coOwner' })], [], [], new Date(2026, 6, 1)))).toContain('Delete…')
+  })
+})
+
 const groups = [
   { id: 1, name: 'work', parentId: null },
   { id: 2, name: 'coding', parentId: 1 },

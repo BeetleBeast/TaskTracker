@@ -256,11 +256,13 @@ CREATE TABLE [dbo].[AspNetUsers] (
     [LockoutEnd]           DATETIMEOFFSET NULL,
     [LockoutEnabled]       BIT            NOT NULL,
     [AccessFailedCount]    INT            NOT NULL,
+    [Handle]               NVARCHAR(30)   NULL,   -- the username other accounts see and share with
 
     CONSTRAINT [PK_AspNetUsers] PRIMARY KEY ([Id])
 );
 GO
 
+CREATE UNIQUE INDEX [IX_AspNetUsers_Handle] ON [dbo].[AspNetUsers] ([Handle]) WHERE [Handle] IS NOT NULL;
 CREATE INDEX [EmailIndex] ON [dbo].[AspNetUsers] ([NormalizedEmail]);
 GO
 
@@ -354,4 +356,37 @@ GO
 
 CREATE UNIQUE INDEX [IX_DeviceTokens_TokenHash] ON [dbo].[DeviceTokens] ([TokenHash]);
 CREATE INDEX [IX_DeviceTokens_UserId] ON [dbo].[DeviceTokens] ([UserId]);
+GO
+
+-- Who a group is shared with. The shared group and everything below it is one project.
+CREATE TABLE [dbo].[GroupMembers] (
+    [GroupId] INT           NOT NULL,
+    [UserId]  NVARCHAR(450) NOT NULL,
+    [CoOwner] BIT           NOT NULL,
+
+    CONSTRAINT [PK_GroupMembers] PRIMARY KEY ([GroupId], [UserId]),
+    CONSTRAINT [FK_GroupMembers_Groups_GroupId] FOREIGN KEY ([GroupId])
+        REFERENCES [dbo].[Groups] ([Id]) ON DELETE CASCADE,
+    CONSTRAINT [FK_GroupMembers_AspNetUsers_UserId] FOREIGN KEY ([UserId])
+        REFERENCES [dbo].[AspNetUsers] ([Id]) ON DELETE CASCADE
+);
+GO
+
+CREATE INDEX [IX_GroupMembers_UserId] ON [dbo].[GroupMembers] ([UserId]);
+GO
+
+-- A member's private filing of a shared task in a group of their own.
+CREATE TABLE [dbo].[TaskFilings] (
+    [TaskId]  INT NOT NULL,
+    [GroupId] INT NOT NULL,
+
+    CONSTRAINT [PK_TaskFilings] PRIMARY KEY ([TaskId], [GroupId]),
+    CONSTRAINT [FK_TaskFilings_Tasks_TaskId] FOREIGN KEY ([TaskId])
+        REFERENCES [dbo].[Tasks] ([Id]) ON DELETE CASCADE,
+    CONSTRAINT [FK_TaskFilings_Groups_GroupId] FOREIGN KEY ([GroupId])
+        REFERENCES [dbo].[Groups] ([Id]) ON DELETE CASCADE
+);
+GO
+
+CREATE INDEX [IX_TaskFilings_GroupId] ON [dbo].[TaskFilings] ([GroupId]);
 GO

@@ -31,6 +31,7 @@
   import FormProblems from './FormProblems.svelte'
   import HoldingTasks from './HoldingTasks.svelte'
   import Dropdown from './task/Dropdown.svelte'
+  import { canManage, offeredGroups } from '../lib/sharing'
 
   const picks = dayPicks(new Date())
   const milestone = $derived(editor.item)
@@ -38,6 +39,13 @@
   const holding = $derived(editor.holding)
   const allGroups = $derived([...data.groups, ...data.archivedGroups])
   const groupName = $derived(groupOptions(allGroups).find((g) => g.id === form?.groupId)?.label ?? '')
+  const group = $derived(allGroups.find((g) => g.id === milestone?.groupId))
+  /** In a project of another account, it stays among that project's groups. */
+  const theirs = $derived(!!group?.shared && group.shared.role !== 'owner')
+  const groups = $derived.by(() => {
+    const offered = offeredGroups({ access: theirs ? 'coOwner' : null, groupIds: group ? [group.id] : [] }, data.groups)
+    return theirs ? offered.filter((g) => g.shared) : offered
+  })
   const unsaved = $derived(milestone && form ? changedFields(milestoneFormOf(milestone), form).length : 0)
   /** The milestone as it will be once what is typed is saved, which reaching does first. */
   const typed = $derived(
@@ -165,6 +173,20 @@
 {#if !milestone || !form}
   {#if editor.loading}<p>Loading…</p>{/if}
   <FormProblems problems={editor.problems} />
+{:else if !canManage(group)}
+  <div class="manage">
+    <h3 class="title">{milestone.name}</h3>
+    {#if milestone.description}<p>{milestone.description}</p>{/if}
+    <p class="note">
+      {[groupName, milestone.targetDate ? dayLabel(milestone.targetDate.slice(0, 10)) : '', milestone.status === 'Reached' ? 'Reached' : ''].filter(Boolean).join(' · ')}
+    </p>
+    {@render taskList()}
+    <div class="row actions">
+      <button type="button" class="link" onclick={showOnBoard}>Show on the Board ›</button>
+      <span class="spacer"></span>
+      <button type="button" class="quiet" onclick={closeMilestone}>Close</button>
+    </div>
+  </div>
 {:else}
   <form class="manage" {onsubmit}>
     {#if editor.changedElsewhere}
@@ -196,8 +218,10 @@
       <Dropdown class="chip" filled={form.groupId !== null} title="Group">
         {#snippet label()}<span aria-hidden="true">◼</span> {groupName || 'No group'}{/snippet}
         {#snippet children(close)}
-          <button type="button" class="option" role="menuitemradio" aria-checked={form.groupId === null} onclick={() => ((editor.form!.groupId = null), close())}>No group</button>
-          {#each groupOptions(data.groups) as { id, label } (id)}
+          {#if !theirs}
+            <button type="button" class="option" role="menuitemradio" aria-checked={form.groupId === null} onclick={() => ((editor.form!.groupId = null), close())}>No group</button>
+          {/if}
+          {#each groupOptions(groups) as { id, label } (id)}
             <button type="button" class="option" role="menuitemradio" aria-checked={form.groupId === id} onclick={() => ((editor.form!.groupId = id), close())}>{label}</button>
           {/each}
         {/snippet}
@@ -240,7 +264,7 @@
             }
           }
         >
-          <option value={null}>No finish task: reach it by hand</option>
+          <option value={null}>{milestone.hiddenFinishTask ? 'A private task finishes it' : 'No finish task: reach it by hand'}</option>
           {#each finishers as task (task.id)}
             <option value={task.id}>⚑ {task.title}</option>
           {/each}
@@ -410,7 +434,7 @@
     <div class="row actions">
       {#if milestone.status !== 'Reached' && finishTask}
         <button type="button" disabled={editor.busy || unsaved > 0} title={unsaved > 0 ? 'Save first' : 'Mark it Done, which reaches the milestone'} onclick={finish}>Finish “{finishTask.title}”</button>
-      {:else if milestone.status !== 'Reached' && milestone.finishTaskId === null}
+      {:else if milestone.status !== 'Reached' && milestone.finishTaskId === null && !milestone.hiddenFinishTask}
         <button type="button" aria-expanded={asking === 'reach'} disabled={editor.busy} onclick={() => (asking = asking === 'reach' ? null : 'reach')}>Reach ✓</button>
       {/if}
       <button type="button" class="quiet danger" aria-expanded={asking === 'delete'} onclick={() => (asking = asking === 'delete' ? null : 'delete')}>Delete…</button>

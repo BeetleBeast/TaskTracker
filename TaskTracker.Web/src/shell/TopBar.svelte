@@ -166,6 +166,16 @@
                 openPopover('password', opener ?? event.currentTarget)
               }}>Change password</button
             >
+            <button
+              type="button"
+              class="option"
+              data-popover="username"
+              onclick={(event) => {
+                const opener = bar.querySelector<HTMLElement>('.account')
+                close()
+                openPopover('username', opener ?? event.currentTarget)
+              }}>Username</button
+            >
             <button type="button" class="option" onclick={onsignout}>Sign out</button>
           {/snippet}
         </Dropdown>

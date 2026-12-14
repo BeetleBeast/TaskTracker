@@ -10,8 +10,11 @@ namespace TaskTracker.Api.Service;
 /// milestone may be deleted. Each operation either saves its changes or saves nothing and returns
 /// the <see cref="ServiceProblem"/> that stopped it.
 /// </summary>
-public class MilestoneWorkflow(IMilestoneRepository milestones, TimeProvider time)
+public class MilestoneWorkflow(IMilestoneRepository milestones, TimeProvider time, ITaskNames? names = null)
 {
+    // How messages name tasks: all of them, unless this is a write into another account's project.
+    private readonly ITaskNames shown = names ?? new TaskNames();
+
     private const string What = "Milestone";
 
     private DateTime Now => time.GetLocalNow().DateTime;
@@ -118,14 +121,20 @@ public class MilestoneWorkflow(IMilestoneRepository milestones, TimeProvider tim
         if (milestone.FinishTaskId is { } finishId && await milestones.GetTaskAsync(finishId, ct) is { } finish && StatusMoves.IsOpen(finish.Status))
             return ServiceProblem.Conflict(
                 "Complete its finish task instead",
-                $"Milestone {id} is reached by completing its finish task, task {finishId}: POST /api/tasks/{finishId}/complete " +
-                "(with moveOpenTasksTo when other tasks of the milestone are still open).");
+                shown.SeesTask(finishId)
+                    ? $"Milestone {id} is reached by completing its finish task, task {finishId}: POST /api/tasks/{finishId}/complete " +
+                        "(with moveOpenTasksTo when other tasks of the milestone are still open)."
+                    : $"Milestone {id} is reached by completing its finish task, which is private: ask the project's owner.");
 
         if (moveOpenTasksTo is { } wanted && await CheckTargetAsync(id, wanted, ct) is { } badTarget)
             return badTarget;
 
         var now = Now;
         var open = await milestones.GetOpenTasksForUpdateAsync(id, ct);
+        // Reaching moves the open tasks on, and a task someone may not see is not theirs to move.
+        if (open.Any(t => !shown.SeesTask(t.Id)))
+            return ServiceProblem.Conflict("Milestone has open tasks",
+                $"Milestone {id} has open private tasks, so only the project's owner can reach it.");
         if (open.Count > 0)
         {
             var targetId = moveOpenTasksTo;
@@ -156,7 +165,7 @@ public class MilestoneWorkflow(IMilestoneRepository milestones, TimeProvider tim
                 milestones.AddNote(new TaskNote
                 {
                     TaskId = task.Id,
-                    Body = $"Moved from milestone '{milestone.Name}' when it was reached.",
+                    Body = MovedNote.For(milestone.Name),
                     Kind = NoteKind.Log,
                     CreatedAt = now,
                 });

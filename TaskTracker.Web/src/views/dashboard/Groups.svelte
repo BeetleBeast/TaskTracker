@@ -18,10 +18,13 @@
     {#each options as { id, label } (id)}
       {@const group = groupsById.get(id)!}
       <li>
-        <button type="button" aria-haspopup="dialog" title="Edit, archive or delete" onclick={(event) => void openGroup(id, event.currentTarget)}>
+        <button type="button" aria-haspopup="dialog" title={group.shared?.role === 'member' ? `Shared by ${group.shared.ownerName}` : 'Edit, archive or delete'} onclick={(event) => void openGroup(id, event.currentTarget)}>
           <!-- The name is written next to the mark, so screen readers need it only once. -->
           <span aria-hidden="true"><GroupMark groups={[group]} /></span>
           <span>{label}</span>
+          {#if group.shared}
+            <span class="whose">{group.shared.role === 'owner' ? 'shared' : `by ${group.shared.ownerName}`}</span>
+          {/if}
           <span class="empty">{taskCounts?.get(id) ?? group.taskCount}</span>
         </button>
       </li>
@@ -63,6 +66,11 @@
     justify-content: space-between;
     gap: 0.5rem;
     margin-bottom: 0.75rem;
+  }
+
+  .whose {
+    color: var(--muted);
+    font-size: 0.75rem;
   }
 
   h2 {

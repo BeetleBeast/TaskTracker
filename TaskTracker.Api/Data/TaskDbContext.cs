@@ -18,6 +18,24 @@ namespace TaskTracker.Api.Data
         private bool Unrestricted => currentUser is not { Restricted: true };
         private string? CurrentId => currentUser?.Id;
 
+        /// <summary>What is shared with the current account, once <see cref="LoadAccessAsync"/> has read it.</summary>
+        public AccessScope? Access { get; private set; }
+
+        // Only ever for the account it was read for: after ActAs it counts for nothing until it is read again.
+        private int[] SharedGroupIds => Access is { } access && access.UserId == CurrentId ? access.GroupIds : [];
+        private int[] SharedTaskIds => Access is { } access && access.UserId == CurrentId ? access.TaskIds : [];
+
+        /// <summary>Reads what is shared with the current account. Without one, or with accounts off, there is nothing to read.</summary>
+        public async Task LoadAccessAsync(CancellationToken ct = default)
+        {
+            Access = null;
+            if (!Unrestricted && CurrentId is { } id)
+                Access = await AccessScope.LoadAsync(this, id, ct);
+        }
+
+        /// <summary>From here on only the current account's own rows are seen.</summary>
+        public void ClearAccess() => Access = null;
+
         public DbSet<TaskItem> Tasks => Set<TaskItem>();
         public DbSet<Group> Groups => Set<Group>();
         public DbSet<TaskGroup> TaskGroups => Set<TaskGroup>();
@@ -27,6 +45,8 @@ namespace TaskTracker.Api.Data
         public DbSet<TaskDependency> Dependencies => Set<TaskDependency>();
         public DbSet<CalendarFeed> CalendarFeeds => Set<CalendarFeed>();
         public DbSet<DeviceToken> DeviceTokens => Set<DeviceToken>();
+        public DbSet<GroupMember> GroupMembers => Set<GroupMember>();
+        public DbSet<TaskFiling> Filings => Set<TaskFiling>();
 
         // Reminders are written with the anchor as its name ("Due"), so the database can read it (see TaskRepository).
         private static readonly JsonSerializerOptions ReminderJson = new() { Converters = { new JsonStringEnumConverter() } };
@@ -45,30 +65,73 @@ namespace TaskTracker.Api.Data
                 .HasColumnType("nvarchar(max)")
                 .IsRequired();
 
-        // With accounts on, a request reads, changes and deletes only its own account's rows: another account's
+        // With accounts on, a request reads its own account's rows and those of the projects shared with it: any other
         // row is as absent as one that was never there. Child rows follow the task they belong to. Raw SQL is not
         // filtered, so it may only be used as part of a query over one of these sets.
         private void FilterByAccount(ModelBuilder modelBuilder)
         {
-            modelBuilder.Entity<TaskItem>().HasQueryFilter(t => Unrestricted || (CurrentId != null && t.OwnerId == CurrentId));
-            modelBuilder.Entity<Group>().HasQueryFilter(g => Unrestricted || (CurrentId != null && g.OwnerId == CurrentId));
-            modelBuilder.Entity<Milestone>().HasQueryFilter(m => Unrestricted || (CurrentId != null && m.OwnerId == CurrentId));
+            modelBuilder.Entity<TaskItem>().HasQueryFilter(t =>
+                Unrestricted || (CurrentId != null && (t.OwnerId == CurrentId || SharedTaskIds.Contains(t.Id))));
+            modelBuilder.Entity<Group>().HasQueryFilter(g =>
+                Unrestricted || (CurrentId != null && (g.OwnerId == CurrentId || SharedGroupIds.Contains(g.Id))));
+            modelBuilder.Entity<Milestone>().HasQueryFilter(m => Unrestricted
+                || (CurrentId != null && (m.OwnerId == CurrentId || (m.GroupId != null && SharedGroupIds.Contains(m.GroupId.Value)))));
             modelBuilder.Entity<CalendarFeed>().HasQueryFilter(f => Unrestricted || (CurrentId != null && f.OwnerId == CurrentId));
 
             modelBuilder.Entity<TaskNote>().HasQueryFilter(n => Unrestricted
-                || Set<TaskItem>().Any(t => t.Id == n.TaskId && CurrentId != null && t.OwnerId == CurrentId));
+                || Set<TaskItem>().Any(t => t.Id == n.TaskId && CurrentId != null && (t.OwnerId == CurrentId || SharedTaskIds.Contains(t.Id))));
             modelBuilder.Entity<TaskCompletion>().HasQueryFilter(c => Unrestricted
-                || Set<TaskItem>().Any(t => t.Id == c.TaskId && CurrentId != null && t.OwnerId == CurrentId));
-            modelBuilder.Entity<TaskGroup>().HasQueryFilter(m => Unrestricted
-                || Set<TaskItem>().Any(t => t.Id == m.TaskId && CurrentId != null && t.OwnerId == CurrentId));
+                || Set<TaskItem>().Any(t => t.Id == c.TaskId && CurrentId != null && (t.OwnerId == CurrentId || SharedTaskIds.Contains(t.Id))));
             modelBuilder.Entity<TaskDependency>().HasQueryFilter(d => Unrestricted
-                || Set<TaskItem>().Any(t => t.Id == d.TaskId && CurrentId != null && t.OwnerId == CurrentId));
+                || Set<TaskItem>().Any(t => t.Id == d.TaskId && CurrentId != null && (t.OwnerId == CurrentId || SharedTaskIds.Contains(t.Id))));
+
+            // A membership is seen only with both ends in sight: the owner may have put a shared task in a private group.
+            modelBuilder.Entity<TaskGroup>().HasQueryFilter(m => Unrestricted
+                || (Set<TaskItem>().Any(t => t.Id == m.TaskId && CurrentId != null && (t.OwnerId == CurrentId || SharedTaskIds.Contains(t.Id)))
+                    && Set<Group>().Any(g => g.Id == m.GroupId && (g.OwnerId == CurrentId || SharedGroupIds.Contains(g.Id)))));
+            // A filing is its filer's alone, and lasts only while they can see the task.
+            modelBuilder.Entity<TaskFiling>().HasQueryFilter(f => Unrestricted
+                || (Set<Group>().Any(g => g.Id == f.GroupId && CurrentId != null && g.OwnerId == CurrentId)
+                    && Set<TaskItem>().Any(t => t.Id == f.TaskId && (t.OwnerId == CurrentId || SharedTaskIds.Contains(t.Id)))));
+            // Who a project is shared with, for the people in it.
+            modelBuilder.Entity<GroupMember>().HasQueryFilter(m => Unrestricted
+                || (CurrentId != null && (m.UserId == CurrentId
+                    || Set<Group>().Any(g => g.Id == m.GroupId && (g.OwnerId == CurrentId || SharedGroupIds.Contains(g.Id))))));
+        }
+
+        private static void MapSharing(ModelBuilder modelBuilder)
+        {
+            modelBuilder.Entity<AppUser>(user =>
+            {
+                user.Property(u => u.Handle).HasMaxLength(30);
+                user.HasIndex(u => u.Handle).IsUnique().HasDatabaseName("IX_AspNetUsers_Handle").HasFilter("[Handle] IS NOT NULL");
+            });
+
+            modelBuilder.Entity<GroupMember>(member =>
+            {
+                member.ToTable("GroupMembers");
+                member.HasKey(m => new { m.GroupId, m.UserId });
+                member.Property(m => m.UserId).HasMaxLength(450);
+                member.HasOne<Group>().WithMany().HasForeignKey(m => m.GroupId).OnDelete(DeleteBehavior.Cascade);
+                member.HasOne<AppUser>().WithMany().HasForeignKey(m => m.UserId).OnDelete(DeleteBehavior.Cascade);
+                member.HasIndex(m => m.UserId);
+            });
+
+            modelBuilder.Entity<TaskFiling>(filing =>
+            {
+                filing.ToTable("TaskFilings");
+                filing.HasKey(f => new { f.TaskId, f.GroupId });
+                filing.HasOne<TaskItem>().WithMany().HasForeignKey(f => f.TaskId).OnDelete(DeleteBehavior.Cascade);
+                filing.HasOne<Group>().WithMany().HasForeignKey(f => f.GroupId).OnDelete(DeleteBehavior.Cascade);
+                filing.HasIndex(f => f.GroupId);
+            });
         }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);
             FilterByAccount(modelBuilder);
+            MapSharing(modelBuilder);
 
             // The secret address of a calendar feed: at most one per account (the filter is off, so accounts off has one too).
             modelBuilder.Entity<CalendarFeed>(feed =>
@@ -388,6 +451,7 @@ namespace TaskTracker.Api.Data
             var clear = StampMilestoneChanges();
             if (clear.Count > 0)
                 ClearFinishLinks(Milestones.Where(m => m.FinishTaskId != null && clear.Keys.Contains(m.FinishTaskId.Value)).ToList(), clear);
+            RefuseOthersRows();
             return base.SaveChanges(acceptAllChangesOnSuccess);
         }
 
@@ -396,7 +460,23 @@ namespace TaskTracker.Api.Data
             var clear = StampMilestoneChanges();
             if (clear.Count > 0)
                 ClearFinishLinks(await Milestones.Where(m => m.FinishTaskId != null && clear.Keys.Contains(m.FinishTaskId.Value)).ToListAsync(cancellationToken), clear);
+            RefuseOthersRows();
             return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        }
+
+        // A request only ever writes rows of the account it is working as. A write into a shared project goes through
+        // SharedAccess, which works as the owner; anything that gets here another way is a mistake, not a permission.
+        private void RefuseOthersRows()
+        {
+            if (Unrestricted) return;
+
+            var others = ChangeTracker.Entries()
+                .Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted
+                    && e.Entity is TaskItem or Group or Milestone or CalendarFeed)
+                .Any(e => (string?)e.Property("OwnerId").CurrentValue != CurrentId
+                    || (e.State != EntityState.Added && (string?)e.Property("OwnerId").OriginalValue != CurrentId));
+            if (others)
+                throw new InvalidOperationException("A request may only write rows of the account it is working as.");
         }
 
         // Keeps TaskItem.MilestoneSetAt, and works out which tasks stop being a finish task: one that moves to another

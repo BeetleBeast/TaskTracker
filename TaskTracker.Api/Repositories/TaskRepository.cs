@@ -21,19 +21,23 @@ namespace TaskTracker.Api.Repositories
                 query = query.Where(t => t.Tags.Contains(wanted));
 
             if (filter.ParentId is { } parent)
-                query = query.Where(t => t.ParentId == parent);
+                query = query.Where(t => t.ParentId == parent && db.Tasks.Any(p => p.Id == parent));
 
+            // Filtering by something you may not see finds nothing, as filtering by something that does not exist does.
             if (filter.LinkedTaskId is { } linked)
-                query = query.Where(t => t.LinkedTaskId == linked);
+                query = query.Where(t => t.LinkedTaskId == linked && db.Tasks.Any(l => l.Id == linked));
 
             if (filter.MilestoneId is { } milestone)
-                query = query.Where(t => t.MilestoneId == milestone);
+                query = query.Where(t => t.MilestoneId == milestone && db.Milestones.Any(m => m.Id == milestone));
 
             // Blocked: at least one blocker is open (neither Done nor Cancelled), whatever the task's own status.
             if (filter.Blocked is { } blocked)
+            {
+                var unseen = await OpenSharedBlockersAsync(ct);
                 query = blocked
-                    ? query.Where(t => db.Dependencies.Any(d => d.TaskId == t.Id && db.Tasks.Any(b => b.Id == d.BlockedById && b.Status != StatusType.Done && b.Status != StatusType.Cancelled)))
-                    : query.Where(t => !db.Dependencies.Any(d => d.TaskId == t.Id && db.Tasks.Any(b => b.Id == d.BlockedById && b.Status != StatusType.Done && b.Status != StatusType.Cancelled)));
+                    ? query.Where(t => db.Dependencies.Any(d => d.TaskId == t.Id && (unseen.Contains(d.BlockedById) || db.Tasks.Any(b => b.Id == d.BlockedById && b.Status != StatusType.Done && b.Status != StatusType.Cancelled))))
+                    : query.Where(t => !db.Dependencies.Any(d => d.TaskId == t.Id && (unseen.Contains(d.BlockedById) || db.Tasks.Any(b => b.Id == d.BlockedById && b.Status != StatusType.Done && b.Status != StatusType.Cancelled))));
+            }
 
             // Reminded: a task with a reminder time in the range. The times are worked out in SQL (see RemindedIds), so the
             // rest of the query, its paging and its total, apply to them as to any other filter.
@@ -388,16 +392,39 @@ namespace TaskTracker.Api.Repositories
             return seen;
         }
 
+        // The open tasks that block a shared task, read without the account filter: one the reader may not see blocks
+        // it all the same. Empty, and no query, when nothing is shared.
+        private async Task<int[]> OpenSharedBlockersAsync(CancellationToken ct)
+        {
+            if (db.Access is not { TaskIds.Length: > 0 } access) return [];
+            var shared = access.TaskIds;
+            return await db.Tasks.IgnoreQueryFilters()
+                .Where(t => t.Status != StatusType.Done && t.Status != StatusType.Cancelled
+                    && db.Dependencies.Any(d => d.BlockedById == t.Id && shared.Contains(d.TaskId)))
+                .Select(t => t.Id)
+                .ToArrayAsync(ct);
+        }
+
         public async Task<Dictionary<int, TaskDependencyView>> GetDependencyViewsAsync(IReadOnlyCollection<int> taskIds, CancellationToken ct = default)
         {
             var ids = taskIds.Distinct().ToList();
             if (ids.Count == 0) return [];
 
-            // What blocks them, with the blocker's status, so "still open" is known without a query per task.
-            var blockedBy = await db.Dependencies.AsNoTracking()
-                .Where(d => ids.Contains(d.TaskId))
-                .Join(db.Tasks, d => d.BlockedById, t => t.Id, (d, t) => new { d.TaskId, d.BlockedById, t.Status })
+            // What blocks them, with the blocker's status, so "still open" is known without a query per task. A blocker
+            // the reader may not see still blocks, so its status is read without the account filter.
+            var waits = await (
+                    from d in db.Dependencies
+                    where ids.Contains(d.TaskId)
+                    join blocker in db.Tasks on d.BlockedById equals blocker.Id into visible
+                    from blocker in visible.DefaultIfEmpty()
+                    select new { d.TaskId, d.BlockedById, Status = (StatusType?)blocker.Status })
+                .AsNoTracking()
                 .ToListAsync(ct);
+            var hidden = waits.Where(d => d.Status is null).Select(d => d.BlockedById).Distinct().ToList();
+            var statuses = hidden.Count == 0 ? [] : await db.Tasks.IgnoreQueryFilters().AsNoTracking()
+                .Where(t => hidden.Contains(t.Id))
+                .ToDictionaryAsync(t => t.Id, t => t.Status, ct);
+            var blockedBy = waits.Select(d => new { d.TaskId, d.BlockedById, Status = d.Status ?? statuses[d.BlockedById] }).ToList();
 
             // What they block.
             var blocking = await db.Dependencies.AsNoTracking()

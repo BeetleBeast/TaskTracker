@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Mvc;
 using TaskTracker.Api.Dtos;
+using TaskTracker.Api.Infrastructure;
 using TaskTracker.Api.Repositories;
 using TaskTracker.Api.Service;
 
@@ -11,7 +12,7 @@ namespace TaskTracker.Api.Controllers;
 // repository; adding goes through NoteWorkflow. There is no edit and no delete: notes are append-only.
 [ApiController]
 [Route("api/tasks/{taskId:int}/notes")]
-public class NotesController(INoteRepository notes, NoteWorkflow workflow) : ControllerBase
+public class NotesController(INoteRepository notes, NoteWorkflow workflow, SharedAccess access) : ControllerBase
 {
     // GET /api/tasks/5/notes?limit=100&offset=0
     [HttpGet]
@@ -56,7 +57,7 @@ public class NotesController(INoteRepository notes, NoteWorkflow workflow) : Con
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<NoteResponse>> Create(int taskId, NoteRequest request, CancellationToken ct)
     {
-        var result = await workflow.AddAsync(taskId, request, ct);
+        var result = await access.OnTaskAsync(taskId, Need.Edit, [], () => workflow.AddAsync(taskId, request, ct), ct);
         if (result.Problem is { } problem) return this.ToActionResult(problem);
 
         var note = result.Value!;

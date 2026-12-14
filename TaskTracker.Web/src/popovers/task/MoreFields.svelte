@@ -1,7 +1,9 @@
 <script lang="ts">
+  import type { Task } from '../../api/types'
   import { LOCATION_MAX, mapLink } from '../../lib/location'
   import { reminderDtos, reminderLabel, validateReminders } from '../../lib/reminders'
   import { anchorIn, repeatSummary } from '../../lib/repeat'
+  import { isMine } from '../../lib/sharing'
   import type { TaskForm } from '../../lib/task-edit'
   import BlockedByField from './BlockedByField.svelte'
   import Dropdown from './Dropdown.svelte'
@@ -15,7 +17,8 @@
     form = $bindable(),
     locked = false,
     selfId = null,
-  }: { form: TaskForm; locked?: boolean; selfId?: number | null } = $props()
+    task,
+  }: { form: TaskForm; locked?: boolean; selfId?: number | null; task?: Task } = $props()
 
   const map = $derived(mapLink(form.location, form.coordinates))
 
@@ -80,7 +83,12 @@
 {/if}
 <div class="prop">
   <span>Blocked by</span>
-  <BlockedByField bind:ids={form.blockedBy} {selfId} />
+  <BlockedByField
+    bind:ids={form.blockedBy}
+    {selfId}
+    hidden={Number(task?.hiddenBlockers ?? 0)}
+    offer={task && ((other) => isMine(other) === isMine(task))}
+  />
 </div>
 
 <style>

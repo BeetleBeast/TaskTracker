@@ -287,8 +287,8 @@ export const openMilestone = milestones.open
 export const closeMilestone = milestones.close
 export const discardMilestone = milestones.discard
 
-/** A group that is archived or deleted is no longer offered, so it must not stay chosen anywhere. */
-function forgetGroup(id: number): void {
+/** A group that is archived, deleted or left is no longer offered, so it must not stay chosen anywhere. */
+export function forgetGroup(id: number): void {
   if (filter.groupIds.includes(id)) filter.groupIds = filter.groupIds.filter((g) => g !== id)
   if (drafts.task.groupIds.includes(id)) drafts.task.groupIds = drafts.task.groupIds.filter((g) => g !== id)
   if (drafts.group.parentId === id) drafts.group.parentId = null

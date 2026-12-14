@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte'
   import { changedFields, groupBlockers, groupFormOf, parentChoices } from '../lib/manage'
+  import { canManage, parentsFor, projectOf } from '../lib/sharing'
   import { data } from '../state/data.svelte'
   import { filter } from '../state/filter.svelte'
   import {
@@ -14,15 +15,22 @@
     setGroupArchived,
   } from '../state/manage.svelte'
   import { popover } from '../state/popover.svelte'
+  import { session } from '../state/session.svelte'
   import { goTo } from '../state/view.svelte'
   import ColorPicker from './ColorPicker.svelte'
   import FormProblems from './FormProblems.svelte'
   import HoldingTasks from './HoldingTasks.svelte'
+  import Sharing from './Sharing.svelte'
   import Dropdown from './task/Dropdown.svelte'
 
   const group = $derived(editor.item)
   const all = $derived([...data.groups, ...data.archivedGroups])
-  const parents = $derived(group ? parentChoices(group, all) : [])
+  /** The group as it was last read: sharing changes it while this window is open. */
+  const live = $derived(group ? (all.find((g) => g.id === group.id) ?? group) : null)
+  const shared = $derived(live?.shared)
+  /** A co-owner renames and recolours the shared group itself, but neither moves nor deletes it. */
+  const fixed = $derived(!!live && shared?.role === 'coOwner' && projectOf(live, all).id === live.id)
+  const parents = $derived(live ? parentsFor(live, parentChoices(live, all), all) : [])
   const parentName = $derived(parents.find((p) => p.id === editor.form?.parentId)?.label ?? '')
   const subgroups = $derived(all.filter((g) => g.parentId === group?.id))
   const milestones = $derived(data.milestones.filter((m) => m.groupId === group?.id))
@@ -63,6 +71,18 @@
 {#if !group || !editor.form}
   {#if editor.loading}<p>Loading…</p>{/if}
   <FormProblems problems={editor.problems} />
+{:else if !canManage(live ?? undefined)}
+  <div class="manage">
+    <h3 class="title">{group.name}</h3>
+    {#if group.description}<p>{group.description}</p>{/if}
+    <p class="note">Shared by {shared?.ownerName ?? 'someone'}</p>
+    {#if session.accountsOn && live}<Sharing group={live} />{/if}
+    <div class="row actions">
+      <button type="button" class="link" onclick={showOnBoard}>Show on the Board ›</button>
+      <span class="spacer"></span>
+      <button type="button" class="quiet" onclick={closeGroup}>Close</button>
+    </div>
+  </div>
 {:else}
   <form class="manage" {onsubmit}>
     {#if editor.changedElsewhere}
@@ -74,17 +94,22 @@
     <input class="big-input" type="text" autocomplete="off" aria-label="Group name" aria-required="true" bind:value={editor.form.name} />
     <textarea rows="2" maxlength="500" aria-label="Description" placeholder="What is it for?" bind:value={editor.form.description}></textarea>
     <ColorPicker bind:value={editor.form.color} except={group.id} />
+    {#if shared && shared.role !== 'owner'}<p class="note">Shared by {shared.ownerName}</p>{/if}
+    {#if !fixed}
     <div class="chip-row">
       <Dropdown class="chip" filled={editor.form.parentId !== null} title="Put it inside another group">
         {#snippet label()}↳ {parentName ? `Inside: ${parentName}` : 'Top level'}{/snippet}
         {#snippet children(close)}
-          <button type="button" class="option" role="menuitemradio" aria-checked={editor.form?.parentId === null} onclick={() => ((editor.form!.parentId = null), close())}>Top level</button>
+          {#if shared?.role !== 'coOwner'}
+            <button type="button" class="option" role="menuitemradio" aria-checked={editor.form?.parentId === null} onclick={() => ((editor.form!.parentId = null), close())}>Top level</button>
+          {/if}
           {#each parents as { id, label } (id)}
             <button type="button" class="option" role="menuitemradio" aria-checked={editor.form?.parentId === id} onclick={() => ((editor.form!.parentId = id), close())}>{label}</button>
           {/each}
         {/snippet}
       </Dropdown>
     </div>
+    {/if}
 
     <FormProblems problems={editor.problems} />
 
@@ -142,7 +167,9 @@
       <button type="button" disabled={editor.busy} onclick={() => void setGroupArchived(!group.archived)}>
         {group.archived ? 'Unarchive' : 'Archive'}
       </button>
-      <button type="button" class="quiet danger" aria-expanded={askingDelete} onclick={() => (askingDelete = !askingDelete)}>Delete…</button>
+      {#if !fixed}
+        <button type="button" class="quiet danger" aria-expanded={askingDelete} onclick={() => (askingDelete = !askingDelete)}>Delete…</button>
+      {/if}
       <span class="spacer"></span>
       {#if unsaved > 0}
         <button type="button" class="quiet" onclick={discardGroup}>Discard</button>
@@ -152,4 +179,6 @@
       {/if}
     </div>
   </form>
+  <!-- Outside the group's form: adding a person is its own. -->
+  {#if session.accountsOn && live}<Sharing group={live} />{/if}
 {/if}

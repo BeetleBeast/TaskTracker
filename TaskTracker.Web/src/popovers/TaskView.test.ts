@@ -41,6 +41,16 @@ describe('TaskView', () => {
     expect(body).not.toContain('>Reopen<')
   })
 
+  it('Hidden_blockers_show_as_a_private_task', () => {
+    const body = show({ hiddenBlockers: 1, hiddenParent: true, hiddenMilestone: true, hiddenLink: true, access: 'member' })
+    expect(body).toMatch(/Blocked by<\/dt>[\s\S]{0,60}a private task/)
+    expect(body).toMatch(/Milestone<\/dt>[\s\S]{0,60}A private milestone/)
+    expect(body).toContain('Part of a private task')
+    expect(body).toMatch(/Linked to<\/dt>[\s\S]{0,60}a private task/)
+    expect(show({ hiddenBlockers: 2 })).toContain('2 private tasks')
+    expect(show()).not.toContain('private')
+  })
+
   it('offers Reopen on a finished task', () => {
     for (const status of ['Done', 'Cancelled'] as const) {
       const body = show({ status })

@@ -2,6 +2,7 @@ using System.ComponentModel;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using TaskTracker.Api.Dtos;
+using TaskTracker.Api.Infrastructure;
 using TaskTracker.Api.Model;
 using TaskTracker.Api.Repositories;
 using TaskTracker.Api.Service;
@@ -13,7 +14,7 @@ namespace TaskTracker.Api.Controllers;
 // rules, and this class only turns its result into an HTTP response.
 [ApiController]
 [Route("api/[controller]")]
-public class MilestonesController(IMilestoneRepository milestones, MilestoneWorkflow workflow, TimeProvider time) : ApiControllerBase
+public class MilestonesController(IMilestoneRepository milestones, MilestoneWorkflow workflow, TimeProvider time, SharedAccess access) : ApiControllerBase
 {
     // GET /api/milestones?groupId=2&status=Planned&status=Active
     [HttpGet]
@@ -58,7 +59,8 @@ public class MilestonesController(IMilestoneRepository milestones, MilestoneWork
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<MilestoneResponse>> Create(MilestoneRequest request, CancellationToken ct)
     {
-        var result = await workflow.CreateAsync(request, ct);
+        var target = await access.OfPlaceAsync(request.GroupId, ct);
+        var result = await access.RunAsync(target, Need.Manage, Refs(request), () => workflow.CreateAsync(request, ct), ct);
         return await RespondAsync(result, ct, created: true);
     }
 
@@ -77,7 +79,10 @@ public class MilestonesController(IMilestoneRepository milestones, MilestoneWork
         [FromHeader(Name = IfMatchHeader), Description(IfMatchDescription)] string? ifMatch,
         CancellationToken ct)
     {
-        var result = await workflow.UpdateAsync(id, request, ifMatch, ct);
+        if (await access.OfMilestoneAsync(id, ct) is not { } target) return NotFound();
+        var refs = Refs(request);
+        if (await access.AdaptMilestoneAsync(target, id, request, ct) is { } refused) return this.ToActionResult(refused);
+        var result = await access.RunAsync(target, Need.Manage, refs, () => workflow.UpdateAsync(id, request, ifMatch, ct), ct);
         return await RespondAsync(result, ct);
     }
 
@@ -96,7 +101,14 @@ public class MilestonesController(IMilestoneRepository milestones, MilestoneWork
         [FromHeader(Name = IfMatchHeader), Description(IfMatchDescription)] string? ifMatch,
         CancellationToken ct)
     {
-        var result = await workflow.ReachAsync(id, request?.MoveOpenTasksTo, ifMatch, ct);
+        if (await access.OfMilestoneAsync(id, ct) is not { } target) return NotFound();
+        List<Ref> refs = request?.MoveOpenTasksTo is { } moveTo
+            ? [new(nameof(ReachMilestoneRequest.MoveOpenTasksTo), RefKind.Milestone, moveTo)]
+            : [];
+        if (await access.KeepOpenTasksInProjectAsync(target, request?.MoveOpenTasksTo, null, id, ct) is { } outside)
+            return this.ToActionResult(outside);
+        var result = await access.RunAsync(target, Need.Manage, refs,
+            () => workflow.ReachAsync(id, request?.MoveOpenTasksTo, ifMatch, ct), ct);
         return await RespondAsync(result, ct);
     }
 
@@ -113,12 +125,21 @@ public class MilestonesController(IMilestoneRepository milestones, MilestoneWork
         [FromHeader(Name = IfMatchHeader), Description(IfMatchDescription)] string? ifMatch,
         CancellationToken ct)
     {
-        var result = await workflow.DeleteAsync(id, ifMatch, ct);
+        if (await access.OfMilestoneAsync(id, ct) is not { } target) return NotFound();
+        var result = await access.RunAsync(target, Need.Manage, () => workflow.DeleteAsync(id, ifMatch, ct), ct);
         return this.ToActionResult(result);
     }
 
     // The milestone as a response, with its version in the ETag header (and, for a create, its
     // Location), or the problem as an HTTP answer.
+    private static List<Ref> Refs(MilestoneRequest request)
+    {
+        var refs = new List<Ref>();
+        if (request.GroupId is { } group) refs.Add(new(nameof(MilestoneRequest.GroupId), RefKind.Group, group));
+        if (request.FinishTaskId is { } finish) refs.Add(new(nameof(MilestoneRequest.FinishTaskId), RefKind.Task, finish));
+        return refs;
+    }
+
     private async Task<ActionResult<MilestoneResponse>> RespondAsync(ServiceResult<Milestone> result, CancellationToken ct, bool created = false)
     {
         if (result.Problem is { } problem) return this.ToActionResult(problem);
