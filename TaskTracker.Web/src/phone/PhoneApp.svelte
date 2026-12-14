@@ -7,6 +7,7 @@
   import ConnectionProblem from '../shell/ConnectionProblem.svelte'
   import PopoverHost from '../shell/PopoverHost.svelte'
   import { bump, data, loadReference } from '../state/data.svelte'
+  import { live } from '../state/live'
   import { startRefresh, uiBusy } from '../state/refresh.svelte'
   import { checkSignedIn, rememberUser, session, signedIn } from '../state/session.svelte'
   import { preferences } from './storage'
@@ -76,6 +77,7 @@
     }, 60_000)
     // What others changed in a shared project. The All tab is the web app, which does this itself.
     const stopRefresh = startRefresh({
+      changes: live.subscribe,
       reload: () => loadGroups().then(bump),
       busy: () => !ready || phone.tab === 'all' || phone.adding || !!phone.progressTask || phone.outboxOpen || session.needsLogin || uiBusy(),
     })

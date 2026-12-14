@@ -15,6 +15,7 @@
   import { changes, undoChange } from './state/group-changes.svelte'
   import { health } from './state/health.svelte'
   import { clearOnEscape } from './state/selection.svelte'
+  import { live } from './state/live'
   import { reloadShared } from './state/sharing.svelte'
   import { checkSignedIn, session, signedIn } from './state/session.svelte'
   import { statusNotice, undoMove } from './state/status-changes.svelte'
@@ -64,6 +65,7 @@
     const stopAlerts = startAlerts()
     const stopRefresh = startRefresh({
       // What others changed in a shared project. A failure waits for the next minute.
+      changes: live.subscribe,
       reload: () => reloadShared().catch((e) => console.warn('Could not read everything again.', e)),
       busy: () => session.needsLogin || uiBusy(),
     })

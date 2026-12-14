@@ -202,7 +202,7 @@ A co-owner can rename and recolour the shared group itself, but not move or dele
 - Manual order places a task only next to tasks of the same owner.
 - A copy of a shared task is made in the same project. Import always goes into your own list.
 
-**Seeing changes.** Nothing is pushed to the screen. The web app and the phone read again every minute while visible, and when you come back to them, but not while you are typing, dragging or have a window open.
+**Seeing changes.** A change shows on the other screens within a second or two: each open app keeps a connection on which the server says that something it can see changed, and the app reads again, but not while you are typing, dragging or have a window open (then as soon as you are done). Somebody who cannot see the change is told nothing. The apps also read again every minute while visible and when you come back to them, which is how changes made by the account commands show.
 
 **Leaving and removing.** Anyone but the owner can leave from the group's window; the owner and co-owners can remove people. The project is gone for them at the next read, with what they filed its tasks under. A task still waiting on their phone for that project is not sent: it is listed for them to deal with.
 
@@ -418,6 +418,7 @@ Enums are sent and returned by name (`"InProgress"`), never as numbers. Dates ar
 | `PUT /api/groups/{id}/members` | Add a person by username, or change whether they are a co-owner |
 | `DELETE /api/groups/{id}/members/{memberId}` | Remove a person, or leave |
 | `POST /api/groups/{id}/owner` | Hand the project to a member |
+| `GET /api/events` | Server-sent events: `data: changed` when something you can see changed, holding nothing else. A comment line every 25 seconds; ends after 10 minutes or when the account's sign-in does. Send `X-TaskTracker-Client` here and on writes, and a client is not told of its own |
 
 `overdue=true` returns the tasks whose `dueDate` is before right now (the server's clock, time of day included: a task due at 09:00 is overdue from 09:01) and that are still open (any status but `Done` and `Cancelled`, so `Waiting` and `InReview` tasks count). `overdue=false` is the same as leaving it out. It combines with the other filters like any of them, so `overdue=true&minPriority=8` is the urgent backlog.
 

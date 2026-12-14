@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { REFRESH_MS, startRefresh } from './refresh.svelte'
+import { REFRESH_MS, RETRY_MS, startRefresh } from './refresh.svelte'
 
 /** A page that only knows whether it is visible and who listens. */
 function fakePage() {
@@ -69,6 +69,68 @@ describe('startRefresh', () => {
 
     vi.advanceTimersByTime(REFRESH_MS)
     expect(reload).toHaveBeenCalledTimes(1)
+    stop()
+  })
+})
+
+describe('startRefresh told of changes', () => {
+  /** Stands for the server's stream: `tell` is what it does on a change. */
+  function changes() {
+    let heard: (() => void) | null = null
+    return {
+      subscribe: (listener: () => void) => {
+        heard = listener
+        return () => (heard = null)
+      },
+      tell: () => heard?.(),
+    }
+  }
+
+  it('reads at once, and stops listening when stopped', () => {
+    const server = changes()
+    const reload = vi.fn()
+    const stop = startRefresh({ reload, busy: () => false, changes: server.subscribe }, fakePage())
+
+    server.tell()
+    expect(reload).toHaveBeenCalledTimes(1)
+
+    stop()
+    server.tell()
+    expect(reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('waits while you are busy, and reads as soon as you are done', () => {
+    const server = changes()
+    const reload = vi.fn()
+    let busy = true
+    const stop = startRefresh({ reload, busy: () => busy, changes: server.subscribe }, fakePage())
+
+    server.tell()
+    vi.advanceTimersByTime(RETRY_MS * 3)
+    expect(reload).not.toHaveBeenCalled()
+
+    busy = false
+    vi.advanceTimersByTime(RETRY_MS)
+    expect(reload).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(RETRY_MS * 3)
+    expect(reload).toHaveBeenCalledTimes(1)
+    stop()
+  })
+
+  it('reads once more after a read that was under way', async () => {
+    const server = changes()
+    const finish: (() => void)[] = []
+    const reload = vi.fn(() => new Promise<void>((done) => finish.push(done)))
+    const stop = startRefresh({ reload, busy: () => false, changes: server.subscribe }, fakePage())
+
+    server.tell()
+    server.tell()
+    server.tell()
+    expect(reload).toHaveBeenCalledTimes(1)
+
+    finish[0]()
+    await vi.advanceTimersByTimeAsync(RETRY_MS)
+    expect(reload).toHaveBeenCalledTimes(2)
     stop()
   })
 })
