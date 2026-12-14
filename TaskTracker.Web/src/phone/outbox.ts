@@ -7,6 +7,7 @@
 //   reason, and the entries after it are still sent. Parked entries go again only after `resend`.
 // - A waiting entry can't be changed: its send may have reached the server already, and a resend with the same key
 //   is answered with the task as first sent. It can only be removed.
+// - An entry belongs to the account that added it: while another is signed in it is neither sent nor shown.
 
 import { ChangedElsewhereError } from '../api/client'
 import type { NewTask, Task } from '../api/types'
@@ -22,6 +23,8 @@ export type OutboxEntry = {
   state: 'waiting' | 'needs-look'
   /** Why the server refused it, for a parked entry. */
   problem: string | null
+  /** Whose task it is (the email signed in when it was added); null when nobody was. Never sent as another's. */
+  account: string | null
 }
 
 export type Outbox = {
@@ -37,6 +40,8 @@ export type Outbox = {
   remove(key: string): Promise<void>
   /** Fixes a parked task, puts it back to waiting and sends it, as `add` does. Leaves a waiting entry as it is. */
   resend(key: string, task: NewTask): Promise<{ sent: Task | null }>
+  /** Gives the entries that belong to nobody to this account. */
+  claim(account: string): Promise<void>
 }
 
 const STORAGE_KEY = 'tasktracker.outbox'
@@ -54,6 +59,8 @@ export function createOutbox(deps: {
   send: (task: NewTask, key: string) => Promise<Task>
   now: () => Date
   newKey: () => string
+  /** Who is signed in, or null when that is not known. */
+  account: () => string | null
   /** How long `add` and `resend` wait for the server before answering "still waiting". */
   waitMs?: number
 }): Outbox {
@@ -76,6 +83,9 @@ export function createOutbox(deps: {
       // As it is now: removed or parked while an earlier one was being sent means it is not sent.
       const entry = list.find((e) => e.key === key)
       if (!entry || entry.state !== 'waiting') continue
+      // Someone else's: it waits until they sign in again.
+      const me = deps.account()
+      if (me && entry.account && entry.account !== me) continue
       try {
         const task = await deps.send(entry.task, entry.key)
         created.set(entry.key, task)
@@ -122,7 +132,7 @@ export function createOutbox(deps: {
     async load() {
       try {
         const stored = JSON.parse((await deps.store.get(STORAGE_KEY)) ?? '[]') as unknown
-        list = Array.isArray(stored) ? (stored as OutboxEntry[]) : []
+        list = Array.isArray(stored) ? (stored as OutboxEntry[]).map((e) => ({ ...e, account: e.account ?? null })) : []
       } catch {
         list = []
       }
@@ -130,13 +140,15 @@ export function createOutbox(deps: {
     },
     async add(task) {
       const key = deps.newKey()
-      await save([...list, { key, task, queuedAt: deps.now().toISOString(), attempts: 0, state: 'waiting', problem: null }])
+      const queuedAt = deps.now().toISOString()
+      await save([...list, { key, task, queuedAt, attempts: 0, state: 'waiting', problem: null, account: deps.account() }])
       return sendKey(key)
     },
     async flush() {
       await flushOnce()
     },
     remove: (key) => save(list.filter((e) => e.key !== key)),
+    claim: (account) => save(list.map((e) => (e.account ? e : { ...e, account }))),
     async resend(key, task) {
       // A parked entry was refused, so the server never kept its key: the same key is safe with the fix.
       if (list.find((e) => e.key === key)?.state !== 'needs-look') return { sent: null }

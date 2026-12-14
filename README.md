@@ -34,6 +34,7 @@ sqlcmd -S .\SQLEXPRESS -E -b -i TaskTracker.Api\Data\upgrade-to-v0.2.0.sql
 sqlcmd -S .\SQLEXPRESS -E -b -i TaskTracker.Api\Data\upgrade-to-v0.3.0.sql
 sqlcmd -S .\SQLEXPRESS -E -b -i TaskTracker.Api\Data\upgrade-to-v0.4.0.sql
 sqlcmd -S .\SQLEXPRESS -E -b -i TaskTracker.Api\Data\upgrade-to-v0.5.0.sql
+sqlcmd -S .\SQLEXPRESS -E -b -i TaskTracker.Api\Data\upgrade-to-v0.6.0.sql
 ```
 
 Each only adds what is missing and leaves your data as it is, so running one the database already has is harmless. They work on any database from V0.0.4 on. If a newer `sqlcmd` refuses the server's certificate, add `-C`.
@@ -75,7 +76,7 @@ Or run `npm run build` once and restart the API, which then serves the app itsel
 
 ### Running it in Docker, over HTTPS with Tailscale
 
-[`docker-compose.yml`](docker-compose.yml) runs SQL Server, the API with the built web app, Caddy (the HTTPS front) and a Tailscale device named `tasks`. The app is then at `https://tasks.<your-tailnet>.ts.net` and at your own domain (see "Your own domain" below), reachable only by devices on your tailnet. No port is opened, and sign-in stays off.
+[`docker-compose.yml`](docker-compose.yml) runs SQL Server, the API with the built web app, Caddy (the HTTPS front) and a Tailscale device named `tasks`. The app is then at `https://tasks.<your-tailnet>.ts.net` and at your own domain (see "Your own domain" below), reachable only by devices on your tailnet. No port is opened, and sign-in is off until you turn it on (see "Accounts in Docker").
 
 You need Docker Desktop, Tailscale signed in on this PC, and an x86-64 machine (the SQL Server image has no ARM build).
 
@@ -119,6 +120,54 @@ It only reads the source, and refuses if the Docker database already has anythin
 - After moving your tasks, `dotnet run` still uses the old database on this PC. The two drift apart: use the Docker one.
 - Set up [backups](#backups). Without them the database volume is the only copy.
 - Keep `.env`. The database keeps the password it was first started with.
+
+### Accounts in Docker
+
+With accounts on, everyone signs in and has a list of their own: tasks, groups, milestones and calendar feed. Nobody sees another account's, and two people can use the same names. `.env` takes two settings:
+
+```
+ACCOUNTS_ENABLED=true
+API_KEYS=you@example.com=<a long random key>
+```
+
+`API_KEYS` is only for scripts. Each entry names the account the key works for (`email=key`, several separated by commas); with accounts on, a key without an email is refused. Leave it out if nothing uses a key.
+
+**Switching on, the first time.** Everything you have becomes your account's, with no moment in which the app runs without an owner for new tasks:
+
+```powershell
+.\scripts\backup-db.ps1
+docker compose up -d --build                 # the new version, accounts still off
+# add ACCOUNTS_ENABLED=true (and API_KEYS) to .env
+docker compose stop app
+Read-Host -MaskInput 'Password (12 characters or more)' | docker compose run --rm -T app create-user you@example.com --own-existing
+docker compose up -d
+```
+
+Then sign in on the web and on the phone.
+
+**Switching back off** is meant for a problem while switching on, before anyone else has an account. With accounts off there is no sign-in: whoever reaches the server sees and changes every account's tasks together, and every calendar address shows all of them.
+
+1. If others have accounts, first remove their access to the server: take away the share of the `tasks` device in the Tailscale admin console. That also stops their calendar subscription.
+2. Set `ACCOUNTS_ENABLED=false`, empty `API_KEYS`, and `docker compose up -d`.
+3. While off, leave other people's tasks and groups alone: whatever you link to them stays linked. Making or deleting a calendar address removes everyone's.
+
+What you add while off has no owner. After switching on again, take it back with `docker compose run --rm -T app adopt-rows you@example.com`.
+
+**Managing accounts.** Run these with `docker compose run --rm -T app <command>`; a password is read from standard input, as above.
+
+| Command | What it does |
+|---|---|
+| `create-user <email>` | A new account with an empty list |
+| `create-user <email> --own-existing` | A new account that gets everything that has no owner |
+| `adopt-rows <email>` | Gives an existing account everything that has no owner |
+| `reset-password <email>` | A new password; the account is signed out everywhere |
+| `disable-user <email>` | Browsers, phones, API keys and the calendar address stop at once; nothing is deleted |
+| `enable-user <email>` | Lets it back in |
+| `delete-user <email>` | Says what would be deleted; add `--yes` to delete the account with all its tasks, for good |
+
+Anyone you invite also needs to reach the server: share the `tasks` device with them from the Tailscale admin console. They can change their own password under the account icon.
+
+The keys that sign the session cookies are kept in the `app-keys` volume, so a rebuild signs nobody out.
 
 ### Backups
 
@@ -204,14 +253,20 @@ Accounts are off until you set `Auth:Accounts:Enabled=true`, and the API stays o
 
 ```powershell
 dotnet run --project TaskTracker.Api -- create-user you@example.com
-dotnet run --project TaskTracker.Api -- create-user you@example.com --own-existing   # also give this account the tasks, groups and milestones that have no owner yet
+dotnet run --project TaskTracker.Api -- create-user you@example.com --own-existing   # also give this account everything that has no owner yet
 ```
 
-Sign-in is `POST /api/account/login?useCookies=true` with `{ "email", "password" }`, and `POST /api/account/logout` signs out. The session cookie is `tt_session` (`HttpOnly`, `Secure`, `SameSite=Strict`, 30 days, sliding), so use HTTPS: `dotnet run --project TaskTracker.Api --launch-profile https` serves `https://localhost:7025/`. A failed call is `401` `application/problem+json`, never a redirect. Only `login`, `logout` and `manage/info` exist under `/api/account`.
+The other account commands (`reset-password`, `disable-user`, `enable-user`, `delete-user`) are listed under "Accounts in Docker". Each account has a list of its own, and tasks, groups and milestones without an owner are seen by nobody while accounts are on; the log says at start how many there are. Five wrong passwords lock an account for 5 minutes.
+
+Sign-in is `POST /api/account/login?useCookies=true` with `{ "email", "password" }`, and `POST /api/account/logout` signs out. `POST /api/account/manage/info` with `{ "oldPassword", "newPassword" }` changes the password, as "Change password" in the account menu does. The session cookie is `tt_session` (`HttpOnly`, `Secure`, `SameSite=Strict`, 30 days, sliding), so use HTTPS: `dotnet run --project TaskTracker.Api --launch-profile https` serves `https://localhost:7025/`. A failed call is `401` `application/problem+json`, never a redirect. Only `login`, `logout`, `manage/info` and `device` exist under `/api/account`.
+
+The phone app can't use that cookie, so it signs in with `POST /api/account/device` `{ "email", "password" }`, gets a token and sends it as `Authorization: Bearer <token>`; `DELETE /api/account/device` ends that one sign-in. Only the token's hash is stored. It stops working when unused for 90 days, or when the account's password changes or the account is disabled.
 
 ## The phone app
 
 `TaskTracker.Phone` is an Android app (Capacitor) for the three things done on the phone: checking the week, updating progress and adding a task. It opens on the Week; Progress lists the open tasks with a target; All is the full web app. Adding works without the server: the task waits on the phone, is sent once the server answers, and is created only once however often that is retried (the `Idempotency-Key` header, see "Sending a task once"). The Week and Progress show the copy read last when the server can't be reached; changing progress needs the server. A long press on the app icon offers **Add task**.
+
+With accounts on, the app asks you to sign in once. A task still waiting to be sent belongs to the account that added it: it is not sent or shown while someone else is signed in, and signing out with tasks waiting asks first.
 
 The screens are `TaskTracker.Web` built in phone mode (`npm run build:phone`, into `TaskTracker.Phone/www`); the code is under `TaskTracker.Web/src/phone/`.
 
@@ -727,7 +782,7 @@ Tasks with a date can show up in Google Calendar, Outlook, Apple Calendar or any
 - The feed has the open tasks (subtasks included) that have a due or scheduled date. A due date is the event `Due: <title>`, a scheduled date the event `<title>`; the description, location and coordinates go along.
 - Times are wall-clock values without a time zone, like the tasks' own. A time of `00:00` or `23:59` makes an all-day event; any other time lasts 30 minutes.
 - A repeating task shows its current occurrence only.
-- There is one feed for the whole task list, not one per account.
+- With accounts on, each account has a feed of its own tasks, and switching one on or off leaves the others alone.
 - **The address is a password.** Anyone who has it can read the dated tasks, and it is part of the request path, so a proxy that logs paths logs it.
 - An online calendar can only read the feed if it can reach the server, and the name it uses must be in `AllowedHosts` (see "Deployment / security"). Calendar apps refresh subscriptions on their own schedule, sometimes hours apart.
 
@@ -1009,8 +1064,9 @@ Out of the box the API is meant for one person on their own machine: open to any
 
 | Setting | Default | What it does |
 |---|---|---|
-| `Auth:ApiKeys` | none (API open) | API keys accepted in the `X-Api-Key` header |
-| `Auth:Accounts:Enabled` | `false` | Turns on accounts and cookie sign-in for the web app (see "Web app") |
+| `Auth:ApiKeys` | none (API open) | API keys accepted in the `X-Api-Key` header; with accounts on each entry is `email=key` |
+| `Auth:Accounts:Enabled` | `false` | Turns on accounts, sign-in and a separate list per account (see "Web app") |
+| `DataProtection:KeysPath` | the framework's default | Folder for the keys that sign session cookies; set it where the disk does not survive a rebuild |
 | `Auth:LoginAttemptsPerMinute` | `5` | Sign-in attempts per client address per minute, while accounts are enabled |
 | `Cors:AllowedOrigins` | none (no cross-origin) | Browser origins allowed to call the API |
 | `AllowedHosts` | `localhost` (`*` in Development) | Host names the server answers to |
@@ -1039,7 +1095,7 @@ curl -H "X-Api-Key: a-long-random-key" http://localhost:5167/api/tasks
 - A missing or wrong key gets `401` (`application/problem+json`). Keys are compared in constant time and held only as hashes.
 - With no key configured the API stays open and logs a warning at startup, so it is hard to expose one by accident without noticing.
 - It is an authentication handler plus a fallback authorization policy, so a new endpoint is protected by default. `/health` and `/openapi` stay reachable without a key. Swagger UI (Development only) is served without one too, and when keys are configured the OpenAPI document declares an `ApiKey` security scheme, so the **Authorize** button in Swagger UI sends the header for you.
-- An API key identifies a deployment or client, not a person. It is not per-user authentication.
+- With accounts off, an API key identifies a deployment or client, not a person. With accounts on it is written `email=key` and reads and writes that account's list; a key with no email, an unknown one or a disabled one gets `401`.
 
 ### CORS and hosts
 
@@ -1066,8 +1122,7 @@ A rejected request gets `429` as `application/problem+json` with a `Retry-After`
 - Set `Auth__Accounts__Enabled=true` and create the accounts with `create-user`.
 - Set `AllowedHosts` to the host name people use, and `RateLimiting__Enabled=true`.
 - Behind a reverse proxy set `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` (and let only the proxy reach the app), so the sign-in throttle and the rate limit see each client's address.
-- Persist the ASP.NET Core data-protection keys (a shared folder or volume). Without that, every restart invalidates the session cookies.
-- Every account sees everything: there is one pool of tasks, groups and milestones until per-person lists exist.
+- Persist the ASP.NET Core data-protection keys (`DataProtection__KeysPath` on a shared folder or volume). Without that, every rebuild of a container invalidates the session cookies.
 
 ### Recurrence limits
 

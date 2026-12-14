@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { UnauthorizedError } from '../api/client'
 import type { TaskQuery } from '../api/tasks'
 import type { Task } from '../api/types'
 import { arrangeWeek } from '../lib/week'
@@ -38,6 +39,18 @@ describe('loadWeek', () => {
     expect(result.readAt).toBeNull()
     expect(result.week.days[1].tasks.map((t) => t.id)).toEqual([1])
     expect((await snapshots.load('week'))?.value).toEqual(result.week)
+  })
+
+  it('does not show the kept copy when the sign-in has ended', async () => {
+    const snapshots = createSnapshots(memoryStore())
+    await snapshots.save('week', arrangeWeek([task(2, { scheduledDate: '2026-12-10T00:00:00' })], now, 0), now)
+    const signedOut = {
+      list: async (): Promise<{ items: Task[]; total: number }> => {
+        throw new UnauthorizedError()
+      },
+      count: async () => 0,
+    }
+    await expect(loadWeek({ ...signedOut, snapshots, now, offset: 0 })).rejects.toBeInstanceOf(UnauthorizedError)
   })
 
   it('Week shows the snapshot when loading fails', async () => {
@@ -82,6 +95,7 @@ describe('withOutbox', () => {
     attempts: 1,
     state,
     problem: null,
+    account: null,
   })
 
   it('puts an entry on its day and an undated one under undated', () => {

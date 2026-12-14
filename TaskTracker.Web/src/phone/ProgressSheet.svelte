@@ -3,6 +3,7 @@
   import { getTask, patchTask } from '../api/tasks'
   import type { Task } from '../api/types'
   import { bump } from '../state/data.svelte'
+  import { handleApiError } from '../state/session.svelte'
   import { phone, say } from './app-state.svelte'
   import BottomSheet from './BottomSheet.svelte'
   import { holdStep, step } from './progress'
@@ -16,13 +17,12 @@
   // svelte-ignore state_referenced_locally
   let base = $state.raw(task)
   // svelte-ignore state_referenced_locally
-  let value = $state(task.progress ?? 0)
-  let typing = $state(false)
-  let draft = $state('')
+  if (phone.progressDraft?.id !== task.id) phone.progressDraft = { id: task.id, value: task.progress ?? 0, typing: false, text: '' }
+  const form = phone.progressDraft!
   let field = $state<HTMLInputElement>()
   // The button that opened the input is gone: move focus into it (autofocus is ignored once something has focus).
   $effect(() => {
-    if (typing && field) {
+    if (form.typing && field) {
       field.focus()
       field.select()
     }
@@ -33,9 +33,9 @@
 
   const target = $derived(base.progressTarget ?? null)
   const unit = $derived(base.progressUnit ?? '')
-  const typed = $derived(typing ? Number(draft.trim().replace(',', '.')) : value)
-  const valid = $derived(draft.trim() === '' && typing ? false : Number.isFinite(typed) && typed >= 0)
-  const shown = $derived(valid ? typed : value)
+  const typed = $derived(form.typing ? Number(form.text.trim().replace(',', '.')) : form.value)
+  const valid = $derived(form.text.trim() === '' && form.typing ? false : Number.isFinite(typed) && typed >= 0)
+  const shown = $derived(valid ? typed : form.value)
   const percent = $derived(target ? Math.round((shown / target) * 100) : null)
 
   // Holding − or + repeats, faster the longer it is held.
@@ -43,12 +43,12 @@
   let heldSince = 0
 
   function press(by: 1 | -1) {
-    if (typing) stopTyping()
+    if (form.typing) stopTyping()
     heldSince = performance.now()
-    value = step(value, by)
+    form.value = step(form.value, by)
     clearTimeout(timer)
     const repeat = () => {
-      value = step(value, by * holdStep(performance.now() - heldSince))
+      form.value = step(form.value, by * holdStep(performance.now() - heldSince))
       timer = setTimeout(repeat, 100)
     }
     timer = setTimeout(repeat, 400)
@@ -63,19 +63,19 @@
   /** A click without a pointer (Enter or Space on the button) steps once; pointers step on press. */
   function keyStep(event: MouseEvent, by: 1 | -1) {
     if (event.detail === 0) {
-      if (typing) stopTyping()
-      value = step(value, by)
+      if (form.typing) stopTyping()
+      form.value = step(form.value, by)
     }
   }
 
   function startTyping() {
-    draft = String(value)
-    typing = true
+    form.text = String(form.value)
+    form.typing = true
   }
 
   function stopTyping() {
-    if (valid) value = typed
-    typing = false
+    if (valid) form.value = typed
+    form.typing = false
   }
 
   async function save(progress: number) {
@@ -90,11 +90,12 @@
       say('Saved', () => void undo(saved, before))
       onclose()
     } catch (error) {
+      if (handleApiError(error)) return
       if (error instanceof ChangedElsewhereError) {
         try {
           base = await getTask(base.id)
           conflict = { server: base.progress ?? 0, mine: progress }
-          value = progress
+          form.value = progress
         } catch {
           problem = 'Changed on another device, and reading it again failed. Try again.'
         }
@@ -114,15 +115,16 @@
       await patchTask(saved, { progress: before })
       bump()
       say(`Back to ${before}`)
-    } catch {
+    } catch (error) {
+      if (handleApiError(error)) return
       say('Couldn’t undo: the task changed again, or the server can’t be reached.')
     }
   }
 
   function onsubmit(event: SubmitEvent) {
     event.preventDefault()
-    if (typing) stopTyping()
-    if (valid) void save(value)
+    if (form.typing) stopTyping()
+    if (valid) void save(form.value)
   }
 </script>
 
@@ -143,15 +145,15 @@
         onpointercancel={release}
         onclick={(e) => keyStep(e, -1)}>−</button
       >
-      {#if typing}
+      {#if form.typing}
         <label class="big">
           <span class="sr-only">New progress</span>
-          <input type="text" inputmode="decimal" autocomplete="off" bind:this={field} bind:value={draft} aria-invalid={!valid} />
+          <input type="text" inputmode="decimal" autocomplete="off" bind:this={field} bind:value={form.text} aria-invalid={!valid} />
           <small>{unit}{percent != null && valid ? ` · ${percent}%` : ''}</small>
         </label>
       {:else}
         <div class="big" aria-live="polite">
-          {value}<small>{unit}{percent != null ? `${unit ? ' · ' : ''}${percent}%` : ''}</small>
+          {form.value}<small>{unit}{percent != null ? `${unit ? ' · ' : ''}${percent}%` : ''}</small>
         </div>
       {/if}
       <button
@@ -174,7 +176,7 @@
     {#if !online}
       <p class="note">Needs the server. Try again when you’re connected.</p>
     {:else}
-      {#if !typing}
+      {#if !form.typing}
         <button type="button" class="link" onclick={startTyping}>Type a number</button>
       {:else if !valid}
         <p class="note" role="alert">A number of 0 or more.</p>

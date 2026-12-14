@@ -101,8 +101,8 @@ builder.Services.AddApiHardening();
 
 var app = builder.Build();
 
-// `create-user <email>` makes an account (password on standard input) and exits instead of serving.
-if (args is ["create-user", ..])
+// `create-user <email>` and the other account commands do their work and exit instead of serving.
+if (args is [var command, ..] && AccountTool.IsCommand(command))
     return await AccountTool.RunAsync(args, Console.In, Console.Out, app.Services);
 
 // Configure the HTTP request pipeline.

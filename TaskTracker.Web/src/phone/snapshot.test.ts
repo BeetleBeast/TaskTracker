@@ -25,6 +25,15 @@ describe('snapshots', () => {
     expect(await createSnapshots(store).load('groups')).toBeNull()
   })
 
+  it('clear removes every kept copy', async () => {
+    const snapshots = createSnapshots(memoryStore())
+    for (const name of ['week', 'progress', 'groups'] as const) await snapshots.save(name, name, new Date())
+
+    await snapshots.clear()
+
+    for (const name of ['week', 'progress', 'groups'] as const) expect(await snapshots.load(name)).toBeNull()
+  })
+
   it('keeps each name apart', async () => {
     const snapshots = createSnapshots(memoryStore())
     await snapshots.save('week', 'w', new Date())

@@ -8,6 +8,7 @@
   import EditGroupPopover from '../popovers/EditGroupPopover.svelte'
   import EditMilestonePopover from '../popovers/EditMilestonePopover.svelte'
   import FinishGatePopover from '../popovers/FinishGatePopover.svelte'
+  import PasswordPopover from '../popovers/PasswordPopover.svelte'
   import Popover from '../popovers/Popover.svelte'
   import ShortcutsPopover from '../popovers/ShortcutsPopover.svelte'
   import TaskPopover from '../popovers/TaskPopover.svelte'
@@ -31,6 +32,7 @@
     calendar: 'Calendar feed',
     app: 'Alerts and app',
     finishGate: 'Can’t finish yet',
+    password: 'Change password',
   }
 
   /** Closing an open task, group or milestone keeps what was typed about it. */
@@ -73,6 +75,8 @@
           <AppPopover />
         {:else if popover.open === 'finishGate'}
           <FinishGatePopover />
+        {:else if popover.open === 'password'}
+          <PasswordPopover />
         {/if}
       {/snippet}
     </Popover>

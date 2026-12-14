@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.Extensions.Options;
 using Microsoft.OpenApi.Models;
+using TaskTracker.Api.Model;
 
 namespace TaskTracker.Api.Hardening;
 
@@ -26,19 +27,31 @@ public static class ApiKeyDefaults
 }
 
 /// <summary>
-/// The configured API keys, kept only as SHA-256 hashes. A key is checked by hashing the candidate and comparing
+/// The configured API keys, kept only as SHA-256 hashes. An entry is <c>key</c> or <c>email=key</c>, naming the account
+/// the key works for (needed with accounts on). A key is checked by hashing the candidate and comparing
 /// it against every stored hash in fixed time, so neither the key's length nor where it differs leaks through timing.
 /// </summary>
 public sealed class ApiKeyStore
 {
     private readonly byte[][] _hashes;
+    private readonly string?[] _emails;
 
     public ApiKeyStore(IConfiguration configuration)
     {
-        _hashes = ConfigList.Read(configuration, ApiKeyDefaults.ConfigKey)
-            .Select(key => SHA256.HashData(Encoding.UTF8.GetBytes(key)))
-            .ToArray();
+        var entries = ConfigList.Read(configuration, ApiKeyDefaults.ConfigKey).Select(Split).ToArray();
+        _hashes = entries.Select(e => SHA256.HashData(Encoding.UTF8.GetBytes(e.Key))).ToArray();
+        _emails = entries.Select(e => e.Email).ToArray();
     }
+
+    // Split only when what is before the first '=' is an email: a base64 key ends in '=' and is a key as a whole.
+    private static (string? Email, string Key) Split(string entry)
+    {
+        var at = entry.IndexOf('=');
+        return at > 0 && entry.AsSpan(0, at).Contains('@') ? (entry[..at].Trim(), entry[(at + 1)..].Trim()) : (null, entry);
+    }
+
+    /// <summary>The email of the account the key at <paramref name="index"/> works for, or null when none is named.</summary>
+    public string? OwnerEmail(int index) => _emails[index];
 
     /// <summary>True when at least one key is configured. Otherwise the API is open.</summary>
     public bool Enabled => _hashes.Length > 0;
@@ -65,20 +78,31 @@ public sealed class ApiKeyAuthenticationHandler(
     ApiKeyStore keys,
     IConfiguration configuration) : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
 {
-    protected override Task<AuthenticateResult> HandleAuthenticateAsync()
+    protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {
         if (!keys.Enabled || !Request.Headers.TryGetValue(ApiKeyDefaults.HeaderName, out var header))
-            return Task.FromResult(AuthenticateResult.NoResult());
+            return AuthenticateResult.NoResult();
 
         var index = keys.Match(header.ToString());
         if (index < 0)
-            return Task.FromResult(AuthenticateResult.Fail("Invalid API key."));
+            return AuthenticateResult.Fail("Invalid API key.");
 
         var identity = new ClaimsIdentity(
             [new Claim(ClaimTypes.NameIdentifier, $"api-key-{index}")],
             ApiKeyDefaults.Scheme);
-        return Task.FromResult(AuthenticateResult.Success(
-            new AuthenticationTicket(new ClaimsPrincipal(identity), ApiKeyDefaults.Scheme)));
+
+        // With accounts on every list belongs to someone, so a key has to say whose it works for.
+        if (AccountDefaults.IsEnabled(configuration))
+        {
+            var users = Context.RequestServices.GetRequiredService<UserManager<AppUser>>();
+            if (keys.OwnerEmail(index) is not { } email
+                || await users.FindByEmailAsync(email) is not { } account
+                || AccountStatus.IsDisabled(account))
+                return AuthenticateResult.Fail("This API key works for no account.");
+            identity.AddClaim(new Claim(AccountDefaults.AccountIdClaim, account.Id));
+        }
+
+        return AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), ApiKeyDefaults.Scheme));
     }
 
     protected override Task HandleChallengeAsync(AuthenticationProperties properties)
@@ -133,9 +157,11 @@ internal static class ApiKeyExtensions
             var accounts = AccountDefaults.IsEnabled(configuration);
             if (!store.Enabled && !accounts) return; // no keys and no accounts: the API stays open
 
-            // A session cookie or an API key. The cookie comes first, so on a challenge it only sets the status
+            // A session cookie, a phone's token or an API key. The first two only set the status on a challenge,
             // and the API-key handler, last, writes the single problem+json body.
-            string[] schemes = accounts ? [IdentityConstants.ApplicationScheme, ApiKeyDefaults.Scheme] : [ApiKeyDefaults.Scheme];
+            string[] schemes = accounts
+                ? [IdentityConstants.ApplicationScheme, DeviceTokenDefaults.Scheme, ApiKeyDefaults.Scheme]
+                : [ApiKeyDefaults.Scheme];
 
             // Everything needs a caller unless it opts out, so a newly added endpoint is protected by default.
             authorization.FallbackPolicy = new AuthorizationPolicyBuilder(schemes)

@@ -1,5 +1,10 @@
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.DataProtection.KeyManagement;
+using Microsoft.AspNetCore.DataProtection.Repositories;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using TaskTracker.Api.Data;
 using TaskTracker.Api.Model;
@@ -10,6 +15,9 @@ namespace TaskTracker.Api.Hardening;
 public static class AccountDefaults
 {
     public const string EnabledKey = "Auth:Accounts:Enabled";
+
+    /// <summary>The claim naming the account on a credential that is not the session cookie.</summary>
+    public const string AccountIdClaim = "tt_account";
 
     /// <summary>Where Identity's endpoints and <c>logout</c> are mapped.</summary>
     public const string Prefix = "/api/account";
@@ -24,6 +32,15 @@ public static class AccountDefaults
     public const string LoginAttemptsKey = "Auth:LoginAttemptsPerMinute";
 
     public static bool IsEnabled(IConfiguration configuration) => configuration.GetValue<bool>(EnabledKey);
+}
+
+public static class AccountStatus
+{
+    /// <summary>
+    /// Whether the account was switched off (<c>disable-user</c>). A lock after too many wrong passwords ends by
+    /// itself and switches nothing off.
+    /// </summary>
+    public static bool IsDisabled(AppUser user) => user.LockoutEnd == DateTimeOffset.MaxValue;
 }
 
 /// <summary>Registers ASP.NET Core Identity for <see cref="AppUser"/>.</summary>
@@ -41,6 +58,12 @@ public static class AccountsExtensions
     public static IServiceCollection AddAccounts(this IServiceCollection services)
     {
         services.AddAuthentication().AddIdentityCookies();
+        services.AddAuthentication()
+            .AddScheme<AuthenticationSchemeOptions, DeviceTokenAuthenticationHandler>(DeviceTokenDefaults.Scheme, null);
+        services.AddSignInKeys();
+        // Checked on every request, so a changed password or a disabled account ends a session at once.
+        services.Configure<SecurityStampValidatorOptions>(options => options.ValidationInterval = TimeSpan.Zero);
+        services.AddHostedService<OwnerlessRowsWarning>();
         services.ConfigureApplicationCookie(cookie =>
         {
             cookie.Cookie.Name = AccountDefaults.CookieName;
@@ -71,58 +94,237 @@ public static class AccountsExtensions
                 options.Password.RequireUppercase = false;
                 options.Password.RequireNonAlphanumeric = false;
                 options.User.RequireUniqueEmail = true;
+                options.Lockout.MaxFailedAccessAttempts = 5;
+                options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(5);
             })
             .AddEntityFrameworkStores<TaskDbContext>()
             .AddApiEndpoints(); // sign-in manager, token providers and the (unused) email sender MapIdentityApi needs
         return services;
     }
+
+    // The keys that sign the session cookie. A container forgets its own disk when it is rebuilt, so
+    // DataProtection:KeysPath keeps them on a volume and nobody is signed out. Unset: the framework's default place.
+    private static void AddSignInKeys(this IServiceCollection services)
+    {
+        const string key = "DataProtection:KeysPath";
+        services.AddDataProtection();
+        services.AddOptions<KeyManagementOptions>().Configure<IConfiguration, ILoggerFactory>((keys, configuration, logger) =>
+        {
+            if (configuration[key] is { Length: > 0 } path)
+                keys.XmlRepository = new FileSystemXmlRepository(new DirectoryInfo(path), logger);
+        });
+        services.AddOptions<DataProtectionOptions>().Configure<IConfiguration>((protection, configuration) =>
+        {
+            if (configuration[key] is { Length: > 0 })
+                protection.ApplicationDiscriminator = "TaskTracker";
+        });
+    }
 }
 
 /// <summary>
-/// Command-line account management: <c>dotnet TaskTracker.Api.dll create-user &lt;email&gt;</c> reads the password
-/// from one line of standard input, so it never appears in a command line or a committed file.
+/// Command-line account management, run as <c>dotnet TaskTracker.Api.dll &lt;command&gt; &lt;email&gt;</c>. A password
+/// is read from one line of standard input, so it never appears in a command line or a committed file.
 /// </summary>
 public static class AccountTool
 {
+    private const string Usage = """
+        Usage:
+          create-user <email> [--own-existing]   the password is read from standard input
+          adopt-rows <email>                     gives the account everything that has no owner
+          reset-password <email>                 the password is read from standard input
+          disable-user <email>                   signs the account out everywhere; its rows stay
+          enable-user <email>
+          delete-user <email> [--yes]            without --yes it only says what would be deleted
+        """;
+
+    private static readonly string[] Commands = ["create-user", "adopt-rows", "reset-password", "disable-user", "enable-user", "delete-user"];
+
+    public static bool IsCommand(string word) => Commands.Contains(word);
+
     /// <returns>0 on success, 1 on any failure (the reason is written to <paramref name="output"/>).</returns>
     public static async Task<int> RunAsync(string[] args, TextReader input, TextWriter output, IServiceProvider services)
     {
-        if (args is not (["create-user", _] or ["create-user", _, "--own-existing"]))
-        {
-            await output.WriteLineAsync("Usage: create-user <email> [--own-existing]   (the password is read from standard input)");
-            return 1;
-        }
-        var email = args[1];
-        var ownExisting = args.Length == 3;
-
-        var password = await input.ReadLineAsync();
-        if (string.IsNullOrEmpty(password))
-        {
-            await output.WriteLineAsync("No password given: write it as one line on standard input.");
-            return 1;
-        }
-
         using var scope = services.CreateScope();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
-        var result = await users.CreateAsync(new AppUser { UserName = email, Email = email }, password);
-        if (!result.Succeeded)
-        {
-            foreach (var error in result.Errors)
-                await output.WriteLineAsync(error.Description);
-            return 1;
-        }
+        // Outside a request nothing is filtered by account, so every query here names the owner it means.
+        var db = scope.ServiceProvider.GetRequiredService<TaskDbContext>();
 
-        await output.WriteLineAsync($"Created {email}.");
+        return args switch
+        {
+            ["create-user", var email] => await CreateAsync(email, false, input, output, users, db),
+            ["create-user", var email, "--own-existing"] => await CreateAsync(email, true, input, output, users, db),
+            ["adopt-rows", var email] => await ForAccountAsync(email, output, users, async user =>
+            {
+                await output.WriteLineAsync($"{user.Email} now owns {await AdoptAsync(user.Id, db)} more rows.");
+                return 0;
+            }),
+            ["reset-password", var email] => await ForAccountAsync(email, output, users,
+                user => ResetPasswordAsync(user, input, output, users)),
+            ["disable-user", var email] => await ForAccountAsync(email, output, users, user => DisableAsync(user, output, users)),
+            ["enable-user", var email] => await ForAccountAsync(email, output, users, user => EnableAsync(user, output, users)),
+            ["delete-user", var email] => await ForAccountAsync(email, output, users, user => CountAsync(user, output, db)),
+            ["delete-user", var email, "--yes"] => await ForAccountAsync(email, output, users,
+                user => DeleteAsync(user, output, users, db)),
+            _ => await FailAsync(output, Usage),
+        };
+    }
+
+    private static async Task<int> FailAsync(TextWriter output, string reason)
+    {
+        await output.WriteLineAsync(reason);
+        return 1;
+    }
+
+    private static async Task<int> ForAccountAsync(string email, TextWriter output, UserManager<AppUser> users, Func<AppUser, Task<int>> work) =>
+        await users.FindByEmailAsync(email) is { } user ? await work(user) : await FailAsync(output, $"There is no account {email}.");
+
+    private static async Task<string?> ReadPasswordAsync(TextReader input, TextWriter output)
+    {
+        var password = await input.ReadLineAsync();
+        if (!string.IsNullOrEmpty(password)) return password;
+        await output.WriteLineAsync("No password given: write it as one line on standard input.");
+        return null;
+    }
+
+    private static async Task<int> ReportAsync(IdentityResult result, TextWriter output, string done)
+    {
+        if (result.Succeeded)
+        {
+            await output.WriteLineAsync(done);
+            return 0;
+        }
+        foreach (var error in result.Errors)
+            await output.WriteLineAsync(error.Description);
+        return 1;
+    }
+
+    private static async Task<int> CreateAsync(
+        string email, bool ownExisting, TextReader input, TextWriter output, UserManager<AppUser> users, TaskDbContext db)
+    {
+        if (await ReadPasswordAsync(input, output) is not { } password) return 1;
+
+        var result = await users.CreateAsync(new AppUser { UserName = email, Email = email }, password);
+        if (await ReportAsync(result, output, $"Created {email}.") != 0) return 1;
 
         if (ownExisting)
         {
-            var user = (await users.FindByEmailAsync(email))!;
-            var db = scope.ServiceProvider.GetRequiredService<TaskDbContext>();
-            var adopted = await db.Tasks.Where(t => t.OwnerId == null).ExecuteUpdateAsync(s => s.SetProperty(t => t.OwnerId, user.Id))
-                + await db.Groups.Where(g => g.OwnerId == null).ExecuteUpdateAsync(s => s.SetProperty(g => g.OwnerId, user.Id))
-                + await db.Milestones.Where(m => m.OwnerId == null).ExecuteUpdateAsync(s => s.SetProperty(m => m.OwnerId, user.Id));
+            var adopted = await AdoptAsync((await users.FindByEmailAsync(email))!.Id, db);
             await output.WriteLineAsync($"{email} now owns {adopted} existing rows.");
         }
         return 0;
+    }
+
+    // Everything without an owner, all of it or none of it.
+    private static async Task<int> AdoptAsync(string id, TaskDbContext db)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        var adopted = await db.Tasks.Where(t => t.OwnerId == null).ExecuteUpdateAsync(s => s.SetProperty(t => t.OwnerId, id))
+            + await db.Groups.Where(g => g.OwnerId == null).ExecuteUpdateAsync(s => s.SetProperty(g => g.OwnerId, id))
+            + await db.Milestones.Where(m => m.OwnerId == null).ExecuteUpdateAsync(s => s.SetProperty(m => m.OwnerId, id))
+            + await db.CalendarFeeds.Where(f => f.OwnerId == null).ExecuteUpdateAsync(s => s.SetProperty(f => f.OwnerId, id));
+        await transaction.CommitAsync();
+        return adopted;
+    }
+
+    private static async Task<int> ResetPasswordAsync(AppUser user, TextReader input, TextWriter output, UserManager<AppUser> users)
+    {
+        if (await ReadPasswordAsync(input, output) is not { } password) return 1;
+
+        // Checks the password before changing anything, and renews the security stamp, which ends every session.
+        var token = await users.GeneratePasswordResetTokenAsync(user);
+        var result = await users.ResetPasswordAsync(user, token, password);
+        if (result.Succeeded && !AccountStatus.IsDisabled(user))
+        {
+            await users.SetLockoutEndDateAsync(user, null); // a lock from wrong passwords is lifted with the password
+            await users.ResetAccessFailedCountAsync(user);
+        }
+        return await ReportAsync(result, output, $"Changed the password of {user.Email}. It is signed out everywhere.");
+    }
+
+    private static async Task<int> DisableAsync(AppUser user, TextWriter output, UserManager<AppUser> users)
+    {
+        await users.SetLockoutEnabledAsync(user, true);
+        await users.SetLockoutEndDateAsync(user, DateTimeOffset.MaxValue);
+        var result = await users.UpdateSecurityStampAsync(user);
+        return await ReportAsync(result, output, $"Disabled {user.Email}. Nothing of it was deleted.");
+    }
+
+    private static async Task<int> EnableAsync(AppUser user, TextWriter output, UserManager<AppUser> users)
+    {
+        await users.ResetAccessFailedCountAsync(user);
+        var result = await users.SetLockoutEndDateAsync(user, null);
+        return await ReportAsync(result, output, $"Enabled {user.Email}.");
+    }
+
+    private static async Task<string> DescribeAsync(AppUser user, TaskDbContext db) =>
+        $"{user.Email}: {await db.Tasks.CountAsync(t => t.OwnerId == user.Id)} tasks, "
+        + $"{await db.Groups.CountAsync(g => g.OwnerId == user.Id)} groups, "
+        + $"{await db.Milestones.CountAsync(m => m.OwnerId == user.Id)} milestones";
+
+    private static async Task<int> CountAsync(AppUser user, TextWriter output, TaskDbContext db)
+    {
+        await output.WriteLineAsync($"{await DescribeAsync(user, db)}.");
+        await output.WriteLineAsync("Nothing was deleted. Add --yes to delete them and the account; this cannot be undone.");
+        return 0;
+    }
+
+    private static async Task<int> DeleteAsync(AppUser user, TextWriter output, UserManager<AppUser> users, TaskDbContext db)
+    {
+        var what = await DescribeAsync(user, db);
+        await using var transaction = await db.Database.BeginTransactionAsync();
+
+        var tasks = db.Tasks.Where(t => t.OwnerId == user.Id).Select(t => t.Id);
+        await db.Dependencies.Where(d => tasks.Contains(d.TaskId) || tasks.Contains(d.BlockedById)).ExecuteDeleteAsync();
+        await db.Tasks.Where(t => t.OwnerId == user.Id).ExecuteDeleteAsync(); // notes, completions and memberships go with them
+        await db.Milestones.Where(m => m.OwnerId == user.Id).ExecuteDeleteAsync();
+        await db.Groups.Where(g => g.OwnerId == user.Id).ExecuteDeleteAsync();
+        await db.CalendarFeeds.Where(f => f.OwnerId == user.Id).ExecuteDeleteAsync();
+
+        var result = await users.DeleteAsync(user); // signed-in phones go with the account
+        if (result.Succeeded)
+            await transaction.CommitAsync();
+        return await ReportAsync(result, output, $"Deleted {what}, and the account.");
+    }
+}
+
+/// <summary>
+/// With accounts on, a row without an owner is seen by nobody. Says at start how many there are, so they are not
+/// taken for lost.
+/// </summary>
+public sealed class OwnerlessRowsWarning(IServiceScopeFactory scopes, IConfiguration configuration, ILogger<OwnerlessRowsWarning> logger)
+    : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        if (!AccountDefaults.IsEnabled(configuration)) return;
+        try
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<TaskDbContext>();
+
+            // Not pooled, as in SchemaStartupCheck: a database that is still starting must not fail later requests.
+            var options = new SqlConnectionStringBuilder(db.Database.GetConnectionString()) { Pooling = false };
+            await using var connection = new SqlConnection(options.ConnectionString);
+            await connection.OpenAsync(stoppingToken);
+
+            await using var command = new SqlCommand("""
+                SELECT (SELECT COUNT(*) FROM Tasks WHERE OwnerId IS NULL),
+                       (SELECT COUNT(*) FROM Groups WHERE OwnerId IS NULL),
+                       (SELECT COUNT(*) FROM Milestones WHERE OwnerId IS NULL)
+                """, connection);
+            await using var reader = await command.ExecuteReaderAsync(stoppingToken);
+            await reader.ReadAsync(stoppingToken);
+            var (tasks, groups, milestones) = (reader.GetInt32(0), reader.GetInt32(1), reader.GetInt32(2));
+
+            if (tasks + groups + milestones > 0)
+                logger.LogWarning(
+                    "{Tasks} tasks, {Groups} groups and {Milestones} milestones have no owner, so nobody sees them while accounts are on. "
+                    + "adopt-rows <email> gives them to an account.",
+                    tasks, groups, milestones);
+        }
+        catch (Exception error)
+        {
+            logger.LogDebug(error, "Could not count rows without an owner at start.");
+        }
     }
 }

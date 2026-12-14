@@ -92,11 +92,11 @@ BEGIN
 END
 GO
 
--- At most one Active milestone per group. A filtered index needs QUOTED_IDENTIFIER ON, which sqlcmd
--- leaves off unless it is started with -I.
+-- V0.1.0 allowed one Active milestone per group (the index IX_Milestones_GroupId_Active). V0.4.0 dropped that rule,
+-- and every script runs again at each start, so the index is no longer made here: over two Active milestones in one
+-- group that failed, and the app did not start.
+-- Filtered indexes need QUOTED_IDENTIFIER ON, which sqlcmd leaves off unless it is started with -I.
 SET QUOTED_IDENTIFIER ON;
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_Milestones_GroupId_Active' AND object_id = OBJECT_ID(N'dbo.Milestones'))
-    CREATE UNIQUE INDEX [IX_Milestones_GroupId_Active] ON [dbo].[Milestones] ([GroupId]) WHERE [Status] = N'Active';
 GO
 
 -- The milestone a task is aimed at: empty for the rows that are already there.

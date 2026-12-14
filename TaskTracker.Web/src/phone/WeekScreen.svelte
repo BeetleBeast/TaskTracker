@@ -4,6 +4,7 @@
   import { localDate } from '../lib/dashboard'
   import { dayName, dueLine, type Week } from '../lib/week'
   import { data } from '../state/data.svelte'
+  import { handleApiError } from '../state/session.svelte'
   import { openTask } from '../state/task-popover.svelte'
   import { outbox, phone, openAdd, snapshots } from './app-state.svelte'
   import StatusLines from './StatusLines.svelte'
@@ -39,8 +40,8 @@
       phone.offline = loaded.readAt !== null
       // The server answered: whatever waits in the outbox can go now.
       if (loaded.readAt === null && phone.entries.length > 0) void outbox.flush()
-    } catch {
-      if (!current()) return
+    } catch (error) {
+      if (!current() || handleApiError(error)) return
       failed = true
       phone.offline = true
     } finally {

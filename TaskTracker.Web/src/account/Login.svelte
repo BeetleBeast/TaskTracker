@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { apiBase } from '../phone/config'
   import { requestFailed, requestWorked } from '../state/health.svelte'
+  import { signIn } from './auth'
 
   let { onsignedin }: { onsignedin: (email: string) => void } = $props()
 
@@ -13,27 +13,17 @@
     event.preventDefault()
     busy = true
     error = ''
-    try {
-      // Plain fetch: the api client turns every 401 into UnauthorizedError.
-      const response = await fetch(`${apiBase}/api/account/login?useCookies=true`, {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password }),
-      })
-      // Plain fetch, so this says how it went itself: 200 and 401 both took a working database.
-      if (response.ok || response.status === 401) requestWorked()
-      else if (response.status >= 500) void requestFailed()
-      if (response.ok) onsignedin(email)
-      else if (response.status === 401) error = 'Wrong email or password, or the account is locked for a few minutes.'
-      else if (response.status === 429) error = 'Too many attempts, try again in a minute.'
-      else error = `Sign-in failed (${response.status}).`
-    } catch {
-      error = 'Could not reach the server.'
-      void requestFailed()
-    } finally {
-      busy = false
-    }
+    const result = await signIn(email, password)
+    busy = false
+    // Not through the api client, so this says how it went itself: 200 and 401 both took a working database.
+    if (result.ok || result.status === 401) requestWorked()
+    else if (result.status === null || result.status >= 500) void requestFailed()
+
+    if (result.ok) onsignedin(email)
+    else if (result.status === null) error = 'Could not reach the server.'
+    else if (result.status === 401) error = 'Wrong email or password, or the account is locked for a few minutes.'
+    else if (result.status === 429) error = 'Too many attempts, try again in a minute.'
+    else error = `Sign-in failed (${result.status}).`
   }
 </script>
 

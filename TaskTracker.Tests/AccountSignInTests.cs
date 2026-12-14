@@ -153,7 +153,8 @@ public class AccountSignInTests
     [Fact]
     public async Task An_api_key_still_works_beside_accounts()
     {
-        await using var factory = await StartAsync(new(AccountsOn) { ["Auth:ApiKeys"] = ApiKey });
+        await using var factory = await StartAsync(new(AccountsOn) { ["Auth:ApiKeys"] = $"{Email}={ApiKey}" });
+        await EnsureUserAsync(factory);
         var request = new HttpRequestMessage(HttpMethod.Get, "/api/tasks");
         request.Headers.Add("X-Api-Key", ApiKey);
 
