@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { health, requestWorked } from '../state/health.svelte'
-import { ChangedElsewhereError, UnauthorizedError, appWatch, createApi, ifMatch } from './client'
+import { ChangedElsewhereError, CLIENT_HEADER, UnauthorizedError, appWatch, clientId, createApi, ifMatch } from './client'
 
 const reply = (status: number, body: unknown = {}) =>
   (async () =>
@@ -98,5 +98,22 @@ describe('the app’s own client', () => {
     expect(health.cachedAt).toBe('2026-12-05T10:00:00.000Z')
     vi.unstubAllGlobals()
     requestWorked()
+  })
+})
+
+describe('naming the open app', () => {
+  it('sends one name with every request, so the server does not tell it of its own change', async () => {
+    const seen: (string | null)[] = []
+    const stub = async (request: Request) => {
+      seen.push(request.headers.get(CLIENT_HEADER))
+      return new Response('{}', { headers: { 'Content-Type': 'application/json' } })
+    }
+    const api = createApi(stub as unknown as typeof fetch, 'http://localhost')
+
+    await api.GET('/api/Tasks')
+    await api.GET('/api/Groups')
+
+    expect(clientId).toMatch(/^[a-z0-9]{8,}$/)
+    expect(seen).toEqual([clientId, clientId])
   })
 })

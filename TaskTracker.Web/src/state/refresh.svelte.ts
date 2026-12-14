@@ -2,9 +2,12 @@ import { isTextEntry } from '../lib/group-map/drag'
 import { popover } from './popover.svelte'
 import { menu } from './task-menu.svelte'
 
-// Nothing is pushed to the page, so what others change in a shared project shows when it is read again.
+// What others change in a shared project shows when the page reads again: as soon as the server says something
+// changed (state/live.ts), and every minute in case that was not heard.
 
 export const REFRESH_MS = 60_000
+/** How often a change that had to wait is looked at again. */
+export const RETRY_MS = 500
 
 type Page = {
   visibilityState: DocumentVisibilityState
@@ -22,18 +25,42 @@ function typing(target: Element | null): boolean {
 export const uiBusy = (): boolean => popover.open !== null || menu.open !== null || typing(document.activeElement)
 
 /**
- * Calls `reload` every minute while the page is visible, and when it becomes visible again, unless `busy()` or
- * something is being pressed or dragged. Returns what stops it.
+ * Calls `reload` every minute while the page is visible, when it becomes visible again, and when `changes` says
+ * something did, unless `busy()` or something is being pressed or dragged; a change then waits until that ends.
+ * Returns what stops it.
  */
 export function startRefresh(
-  { reload, busy }: { reload: () => unknown; busy: () => boolean },
+  { reload, busy, changes }: {
+    reload: () => unknown
+    busy: () => boolean
+    changes?: (changed: () => void) => () => void
+  },
   page: Page = document,
 ): () => void {
   let pressed = false
   let dragging = false
+  /** A change not read yet. */
+  let waiting = false
+  let reading = false
+  let soon: ReturnType<typeof setTimeout> | undefined
   const again = () => {
-    if (page.visibilityState === 'visible' && !pressed && !dragging && !busy()) void reload()
+    if (page.visibilityState !== 'visible' || pressed || dragging || reading || busy()) return
+    waiting = false
+    const read = reload()
+    if (!(read instanceof Promise)) return
+    reading = true
+    void read.finally(() => (reading = false))
   }
+  // Until it is read; a hidden page reads when it comes back.
+  const catchUp = () => {
+    clearTimeout(soon)
+    again()
+    if (waiting && page.visibilityState === 'visible') soon = setTimeout(catchUp, RETRY_MS)
+  }
+  const stopChanges = changes?.(() => {
+    waiting = true
+    catchUp()
+  })
   const listeners: [string, () => void][] = [
     ['pointerdown', () => (pressed = true)],
     ['pointerup', () => (pressed = false)],
@@ -53,6 +80,8 @@ export function startRefresh(
   for (const [type, listener] of listeners) page.addEventListener(type, listener, true)
   const timer = setInterval(again, REFRESH_MS)
   return () => {
+    stopChanges?.()
+    clearTimeout(soon)
     clearInterval(timer)
     for (const [type, listener] of listeners) page.removeEventListener(type, listener, true)
   }

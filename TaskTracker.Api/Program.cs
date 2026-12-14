@@ -97,6 +97,9 @@ builder.Services.AddScoped<GroupWorkflow>();
 builder.Services.AddScoped<NoteWorkflow>();
 builder.Services.AddScoped<MilestoneWorkflow>();
 
+// "Something changed", sent to open apps; see Infrastructure/LiveUpdates.cs.
+builder.Services.AddLiveUpdates();
+
 // Error responses (RFC 7807) and health checks; see Infrastructure/.
 builder.Services.AddApiErrorHandling();
 builder.Services.AddApiHealthChecks();
@@ -152,7 +155,10 @@ app.UseAuthorization();
 // What is shared with the caller, read once per request.
 app.UseAccessScope();
 
+app.UseLiveUpdateSignal();
+
 app.MapControllers();
+app.MapLiveUpdates(); // /api/events
 app.MapApiHealthChecks(); // /health, /health/live
 app.MapAccountApi(); // /api/account/login, logout, manage/info; only with Auth:Accounts:Enabled
 

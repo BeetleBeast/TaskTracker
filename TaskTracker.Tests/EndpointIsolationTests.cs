@@ -136,6 +136,8 @@ public class EndpointIsolationTests
         // No list of anyone's: liveness, readiness and the API description.
         route.Contains("health", StringComparison.OrdinalIgnoreCase)
         || route.Contains("openapi", StringComparison.OrdinalIgnoreCase)
+        // Names nothing and says only "changed", to whoever can see the change: LiveUpdateTests.
+        || route.Contains("api/events", StringComparison.Ordinal)
         // Act on the signed-in account itself: AccountSignInTests, AccountCommandTests and DeviceTokenTests.
         || route.Contains("api/account", StringComparison.OrdinalIgnoreCase)
         // The secret picks the owner: AccountsIsolationTests.Each_account_has_its_own_calendar_feed.

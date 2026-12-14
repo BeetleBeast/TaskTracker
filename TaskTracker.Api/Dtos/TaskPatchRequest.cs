@@ -133,6 +133,9 @@ namespace TaskTracker.Api.Dtos
         /// <summary>Whether the field (a property name, e.g. nameof(Title)) was in the patch, as a value or as null.</summary>
         public bool IsSet(string property) => _set.Contains(property);
 
+        /// <summary>Whether that field is the only one in the patch.</summary>
+        public bool SetsOnly(string property) => _set.Count == 1 && IsSet(property);
+
         private void Set<T>(ref T field, T value, [CallerMemberName] string property = "")
         {
             field = value;

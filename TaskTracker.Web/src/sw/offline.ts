@@ -33,8 +33,9 @@ export function routeFor(
   const path = url.pathname.toLowerCase()
   if (request.method !== 'GET') return path === '/api/account/login' || path === '/api/account/logout' ? 'forget' : 'pass'
   if (under(path, '/api')) {
-    // Who is signed in and the calendar feed's switches are of no use without the server.
-    if (under(path, '/api/account') || under(path, '/api/calendar')) return 'pass'
+    // Who is signed in and the calendar feed's switches are of no use without the server, and the stream of
+    // changes never ends.
+    if (under(path, '/api/account') || under(path, '/api/calendar') || under(path, '/api/events')) return 'pass'
     return url.searchParams.has('remindFrom') ? 'live' : 'data'
   }
   if (['/health', '/openapi', '/swagger'].some((prefix) => under(path, prefix))) return 'pass'

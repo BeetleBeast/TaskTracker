@@ -29,6 +29,17 @@ export class ChangedElsewhereError extends Error {
 
 export const ifMatch = (version: string) => ({ 'If-Match': `"${version}"` })
 
+/** Names this open app to the server, which then does not tell it of its own changes (see state/live.ts). */
+export const CLIENT_HEADER = 'X-TaskTracker-Client'
+export const clientId = Math.random().toString(36).slice(2).padEnd(8, '0')
+
+const nameClient: Middleware = {
+  onRequest({ request }) {
+    request.headers.set(CLIENT_HEADER, clientId)
+    return request
+  },
+}
+
 const throwOnAuthAndConflict: Middleware = {
   async onResponse({ response }) {
     if (response.status === 401) throw new UnauthorizedError()
@@ -59,6 +70,7 @@ const reportTo = (watch: Watch): Middleware => ({
 
 export function createApi(fetch?: typeof globalThis.fetch, baseUrl?: string, watch?: Watch) {
   const client = createClient<paths>({ credentials: 'same-origin', ...(fetch && { fetch }), ...(baseUrl && { baseUrl }) })
+  client.use(nameClient)
   client.use(throwOnAuthAndConflict)
   if (watch) client.use(reportTo(watch))
   return client

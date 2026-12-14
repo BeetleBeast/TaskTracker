@@ -242,6 +242,11 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
         if (await CheckNotBlockedAsync(task, merged.Status, merged.BlockedBy, ct) is { } blocked)
             return blocked;
 
+        // Groups it is in already: nothing to write on the task. So a member who only files a shared task leaves
+        // its version, its updated time and the others' copies as they were.
+        if (patch.SetsOnly(nameof(TaskPatchRequest.GroupIds)) && IsInExactly(task, merged.GroupIds ?? []))
+            return task;
+
         var oldParentId = task.ParentId;
         merged.ApplyTo(task, Now);
         await PlaceLastIfReparentedAsync(task, oldParentId, ct);
@@ -402,6 +407,9 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
         if (await CheckGroupsAsync(request.GroupIds, ct) is { } problem)
             return problem;
 
+        if (IsInExactly(task, request.GroupIds))
+            return task;
+
         task.SetGroups(request.GroupIds);
         tasks.MarkChanged(task);
 
@@ -412,6 +420,9 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
 
         return task;
     }
+
+    private static bool IsInExactly(TaskItem task, IEnumerable<int> groupIds) =>
+        task.Memberships.Select(m => m.GroupId).ToHashSet().SetEquals(groupIds);
 
     /// <summary>Replaces the task's links. Works on Done tasks too, and leaves UpdatedAt alone.</summary>
     public async Task<ServiceResult<TaskItem>> SetLinksAsync(

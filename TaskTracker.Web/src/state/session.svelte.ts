@@ -3,6 +3,7 @@ import { UnauthorizedError } from '../api/client'
 import { apiBase, isPhone } from '../phone/config'
 import { REQUEST_TIMEOUT_MS, withTimeout } from '../phone/timeout'
 import { DATA_CACHE } from '../sw/offline'
+import { live } from './live'
 import { reloadForNextUser } from './view.svelte'
 
 // Sign out is offered once we know accounts are on: the API answered 401 in this session,
@@ -81,6 +82,7 @@ export async function signOut(fetchFn: typeof fetch = fetch): Promise<boolean> {
   }
   await forgetOfflineData()
   session.needsLogin = true
+  live.restart() // lets go of the stream opened as the one who left
   return true
 }
 
@@ -121,5 +123,8 @@ export function signedIn(email: string, reload: () => void = reloadForNextUser):
   const before = user
   user = normalised(email)
   if (before && before !== user) reload()
-  else session.needsLogin = false
+  else {
+    session.needsLogin = false
+    live.restart()
+  }
 }

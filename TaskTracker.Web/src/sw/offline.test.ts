@@ -18,6 +18,8 @@ describe('routeFor', () => {
     expect(route('/api/Tasks?remindFrom=2026-12-05T08%3A00%3A00')).toBe('live')
     expect(route('/api/calendar/feed')).toBe('pass')
     expect(route('/api/account/manage/info')).toBe('pass')
+    // A stream that never ends: kept or timed out, it would be of no use.
+    expect(route('/api/events')).toBe('pass')
     expect(route('/health')).toBe('pass')
     expect(route('/openapi/v1.json')).toBe('pass')
   })
