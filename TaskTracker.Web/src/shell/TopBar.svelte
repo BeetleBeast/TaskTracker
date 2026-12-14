@@ -3,6 +3,7 @@
   import { addressOf } from '../lib/address'
   import { filter } from '../state/filter.svelte'
   import { openPopover, popover } from '../state/popover.svelte'
+  import { requests } from '../state/requests.svelte'
   import { phoneData, session, signOut } from '../state/session.svelte'
   import { chooseTheme, theme, THEME_LABELS, THEMES } from '../state/theme.svelte'
   import { reloadForNextUser } from '../state/view.svelte'
@@ -154,8 +155,24 @@
 
       {#if session.accountsOn}
         <Dropdown class="account icon-button" title="Account">
-          {#snippet label()}<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="5.5" r="2.75" /><path d="M2.75 14c.6-2.9 2.7-4.25 5.25-4.25S12.65 11.1 13.25 14" stroke-linecap="round" /></svg><span class="sr-only">Account</span>{/snippet}
+          {#snippet label()}
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="5.5" r="2.75" /><path d="M2.75 14c.6-2.9 2.7-4.25 5.25-4.25S12.65 11.1 13.25 14" stroke-linecap="round" /></svg>
+            {#if requests.waiting.length}<span class="waiting-count" aria-hidden="true">{requests.waiting.length}</span>{/if}
+            <span class="sr-only">Account{requests.waiting.length ? `, ${requests.waiting.length} waiting for approval` : ''}</span>
+          {/snippet}
           {#snippet children(close)}
+            {#if requests.admin}
+              <button
+                type="button"
+                class="option"
+                data-popover="requests"
+                onclick={(event) => {
+                  const opener = bar.querySelector<HTMLElement>('.account')
+                  close()
+                  openPopover('requests', opener ?? event.currentTarget)
+                }}>Waiting for approval{requests.waiting.length ? ` (${requests.waiting.length})` : ''}</button
+              >
+            {/if}
             <button
               type="button"
               class="option"
@@ -189,6 +206,17 @@
 </header>
 
 <style>
+  .waiting-count {
+    min-width: 1rem;
+    padding: 0 0.25rem;
+    border-radius: 1rem;
+    background: var(--accent);
+    color: var(--bg);
+    font-size: 0.625rem;
+    font-weight: 600;
+    line-height: 1rem;
+  }
+
   /* Search and New task in the middle of the bar, the rest at its ends. Equal side columns keep the
      middle centred on the page, not between whatever happens to be on either side; neither side is
      ever cut off. */

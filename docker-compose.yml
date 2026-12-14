@@ -55,6 +55,8 @@ services:
       # Sign-in accounts and the API keys (email=key) they name; off and none unless .env says otherwise.
       Auth__Accounts__Enabled: "${ACCOUNTS_ENABLED:-false}"
       Auth__ApiKeys: "${API_KEYS:-}"
+      # The account that approves sign-ups, by email. Empty: nobody can ask for an account.
+      Auth__Accounts__AdminEmail: "${ADMIN_EMAIL:-}"
       # Every device reaches the app from Caddy's address, so they share this limit.
       Auth__LoginAttemptsPerMinute: "30"
     # The phone app's APK, built on this PC by scripts/build-phone.ps1, offered at /app-update/apk/TaskTracker.apk.

@@ -57,6 +57,16 @@ internal static class RateLimitHardening
 
             // Only the account endpoints use it, and they exist only when accounts are on (see MapAccountApi).
             var loginAttempts = Math.Max(1, configuration.GetValue(AccountDefaults.LoginAttemptsKey, 5));
+            var signUpAttempts = Math.Max(1, configuration.GetValue(SignUpDefaults.AttemptsKey, 5));
+            limiter.AddPolicy(SignUpDefaults.RateLimitPolicy, http =>
+                RateLimitPartition.GetFixedWindowLimiter(
+                    http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                    _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = signUpAttempts,
+                        Window = TimeSpan.FromSeconds(60),
+                        QueueLimit = 0,
+                    }));
             limiter.AddPolicy(AccountDefaults.LoginRateLimitPolicy, http =>
                 RateLimitPartition.GetFixedWindowLimiter(
                     http.Connection.RemoteIpAddress?.ToString() ?? "unknown",

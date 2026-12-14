@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Identity.Data;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
@@ -53,6 +54,7 @@ public static class AccountEndpoints
                 // Only login is throttled: manage/info is called freely by a signed-in browser.
                 endpoint.Metadata.Add(new EnableRateLimitingAttribute(AccountDefaults.LoginRateLimitPolicy));
                 endpoint.FilterFactories.Add((_, next) => context => RequireCookies(context, next));
+                endpoint.FilterFactories.Add((_, next) => context => RefuseWaiting(context, next));
             }
             if (path.EndsWith("/manage/info", StringComparison.OrdinalIgnoreCase))
                 endpoint.FilterFactories.Add((_, next) => context => KeepSignedIn(context, next));
@@ -70,6 +72,8 @@ public static class AccountEndpoints
         });
 
         MapDeviceSignIn(account);
+        account.MapSignUp();
+        account.MapSignUpRequests();
 
         account.MapPost("/logout", async (HttpContext context) =>
         {
@@ -89,6 +93,8 @@ public static class AccountEndpoints
         account.MapPost("/device", async (
                 DeviceSignIn request, UserManager<AppUser> users, SignInManager<AppUser> signIn, TaskDbContext db, TimeProvider time) =>
             {
+                if (request.Email is { } asked && request.Password is { } given && await IsWaitingAsync(users, asked, given))
+                    return WaitingForApproval();
                 if (request.Email is not { } email || request.Password is not { } password
                     || await users.FindByEmailAsync(email) is not { } user
                     || !(await signIn.CheckPasswordSignInAsync(user, password, lockoutOnFailure: true)).Succeeded)
@@ -119,6 +125,24 @@ public static class AccountEndpoints
                 return Results.NoContent();
             })
             .RequireAuthorization(onlyDeviceTokens);
+    }
+
+    // Said only to someone who has the password; anyone else gets the usual refusal.
+    private static async Task<bool> IsWaitingAsync(UserManager<AppUser> users, string email, string password) =>
+        await users.FindByEmailAsync(email) is { } user
+        && AccountStatus.IsWaiting(user)
+        && await users.CheckPasswordAsync(user, password);
+
+    private static IResult WaitingForApproval() => Results.Problem(
+        title: "Waiting for approval", detail: "Waiting for approval.", statusCode: StatusCodes.Status403Forbidden);
+
+    private static async ValueTask<object?> RefuseWaiting(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    {
+        var users = context.HttpContext.RequestServices.GetRequiredService<UserManager<AppUser>>();
+        if (context.Arguments.OfType<LoginRequest>().FirstOrDefault() is { Email: { } email, Password: { } password }
+            && await IsWaitingAsync(users, email, password))
+            return WaitingForApproval();
+        return await next(context);
     }
 
     /// <summary>

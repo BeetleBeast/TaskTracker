@@ -35,6 +35,8 @@ sqlcmd -S .\SQLEXPRESS -E -b -i TaskTracker.Api\Data\upgrade-to-v0.3.0.sql
 sqlcmd -S .\SQLEXPRESS -E -b -i TaskTracker.Api\Data\upgrade-to-v0.4.0.sql
 sqlcmd -S .\SQLEXPRESS -E -b -i TaskTracker.Api\Data\upgrade-to-v0.5.0.sql
 sqlcmd -S .\SQLEXPRESS -E -b -i TaskTracker.Api\Data\upgrade-to-v0.6.0.sql
+sqlcmd -S .\SQLEXPRESS -E -b -i TaskTracker.Api\Data\upgrade-to-v0.7.0.sql
+sqlcmd -S .\SQLEXPRESS -E -b -i TaskTracker.Api\Data\upgrade-to-v0.8.0.sql
 ```
 
 Each only adds what is missing and leaves your data as it is, so running one the database already has is harmless. They work on any database from V0.0.4 on. If a newer `sqlcmd` refuses the server's certificate, add `-C`.
@@ -169,6 +171,16 @@ What you add while off has no owner. After switching on again, take it back with
 | `hand-over <owner-email> <group-id> <new-owner-email>` | Gives a shared project to one of its members, also when the owner is disabled |
 
 Anyone you invite also needs to reach the server: share the `tasks` device with them from the Tailscale admin console. They can change their own password under the account icon.
+
+**Sign-up with approval.** Instead of making accounts yourself, you can let people ask for one. Name your own account in `.env` and `docker compose up -d`:
+
+```
+ADMIN_EMAIL=you@example.com
+```
+
+The sign-in screen then has **Create an account** (email, username, password). The account can do nothing until you approve it: your account button shows how many are waiting, and **Waiting for approval** in its menu lists them with **Approve** and **Decline**. Declining deletes the request. Nothing is sent by email, so tell them yourself. At most 10 requests wait at once. `enable-user <email>` also approves a waiting account, and `delete-user <email> --yes` also declines it.
+
+Only you can approve, and only signed in (browser or phone), not with an API key. With `ADMIN_EMAIL` empty, or naming no active account, there is no sign-up. People still need the `tasks` device shared with them in Tailscale to reach the screen. Someone on that screen can find out whether an email already has an account.
 
 The keys that sign the session cookies are kept in the `app-keys` volume, so a rebuild signs nobody out.
 
@@ -419,6 +431,11 @@ Enums are sent and returned by name (`"InProgress"`), never as numbers. Dates ar
 | `DELETE /api/groups/{id}/members/{memberId}` | Remove a person, or leave |
 | `POST /api/groups/{id}/owner` | Hand the project to a member |
 | `GET /api/events` | Server-sent events: `data: changed` when something you can see changed, holding nothing else. A comment line every 25 seconds; ends after 10 minutes or when the account's sign-in does. Send `X-TaskTracker-Client` here and on writes, and a client is not told of its own |
+| `GET /api/account/signup` | 204 when an account can be asked for, else 404 (see "Accounts in Docker") |
+| `POST /api/account/signup` | Ask for an account: `{ email, username, password }`. 202 means waiting for approval, also for an email that already has one. 400, 409 (username taken, or 10 already waiting), 429 |
+| `GET /api/account/requests` | Who is waiting. The admin only, signed in; 404 for other accounts |
+| `POST /api/account/requests/{id}/approve` | Let a waiting account in |
+| `DELETE /api/account/requests/{id}` | Decline it: the request is deleted |
 
 `overdue=true` returns the tasks whose `dueDate` is before right now (the server's clock, time of day included: a task due at 09:00 is overdue from 09:01) and that are still open (any status but `Done` and `Cancelled`, so `Waiting` and `InReview` tasks count). `overdue=false` is the same as leaving it out. It combines with the other filters like any of them, so `overdue=true&minPriority=8` is the urgent backlog.
 
@@ -803,7 +820,7 @@ Progress says how far a task has got towards a measure: 120 of 300 pages, 40 of 
 { "title": "Send the quote", "assignee": "Sam" }
 ```
 
-- **There are no accounts and no permissions.** Nothing checks who sends a request, nothing is limited to the assignee, and the value is only a label.
+- **It is not tied to an account and grants nothing.** Nothing is limited to the assignee; the value is only a label.
 - `GET /api/tasks?assignee=Sam` returns the tasks whose assignee is `Sam`. It is an exact match ignoring case, so `sam` finds the same tasks and `Sam Jr` does not. An empty `assignee=` is no restriction, as with every other filter, so there is no filter for unassigned tasks.
 - `PUT /api/tasks/{id}/assignee` sets it on its own, **Done tasks included**. Who did a task is often only known after it was finished, so the assignee is organisation, not part of the finished work. The body is `{ "assignee": "Sam" }`, or `{ "assignee": null }` to clear it. It works exactly like `PUT /api/tasks/{id}/milestone`: `updatedAt` is left alone, `version` moves on, and `If-Match` applies.
 - On create, `PUT`, `PATCH`, import and copy it behaves like the other fields: a `PUT` that leaves it out clears it, a `PATCH` that leaves it out keeps it, and `null` clears it.
@@ -1113,8 +1130,10 @@ Out of the box the API is meant for one person on their own machine: open to any
 |---|---|---|
 | `Auth:ApiKeys` | none (API open) | API keys accepted in the `X-Api-Key` header; with accounts on each entry is `email=key` |
 | `Auth:Accounts:Enabled` | `false` | Turns on accounts, sign-in and a separate list per account (see "Web app") |
+| `Auth:Accounts:AdminEmail` | none (no sign-up) | The account that approves people asking for one (see "Accounts in Docker") |
 | `DataProtection:KeysPath` | the framework's default | Folder for the keys that sign session cookies; set it where the disk does not survive a rebuild |
 | `Auth:LoginAttemptsPerMinute` | `5` | Sign-in attempts per client address per minute, while accounts are enabled |
+| `Auth:SignUpAttemptsPerMinute` | `5` | Attempts to ask for an account per client address per minute |
 | `Cors:AllowedOrigins` | none (no cross-origin) | Browser origins allowed to call the API |
 | `AllowedHosts` | `localhost` (`*` in Development) | Host names the server answers to |
 | `RateLimiting:Enabled` | `false` | Per-client request limit |

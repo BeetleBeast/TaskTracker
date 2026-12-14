@@ -15,7 +15,8 @@ namespace TaskTracker.Api.Infrastructure;
 /// every minute.
 /// </para>
 /// </summary>
-public sealed class LiveUpdates(IServiceScopeFactory scopes, TimeProvider time, ILogger<LiveUpdates> logger) : BackgroundService
+public sealed class LiveUpdates(
+    IServiceScopeFactory scopes, TimeProvider time, IConfiguration configuration, ILogger<LiveUpdates> logger) : BackgroundService
 {
     /// <summary>The header naming the open app a request comes from, so it is not told of its own change.</summary>
     public const string ClientHeader = "X-TaskTracker-Client";
@@ -158,6 +159,7 @@ public sealed class LiveUpdates(IServiceScopeFactory scopes, TimeProvider time, 
         var options = scope.ServiceProvider.GetRequiredService<DbContextOptions<TaskDbContext>>();
         await using var db = new TaskDbContext(options, time, new ViewingAs(listener.AccountId, listener.Restricted));
         await db.LoadAccessAsync(ct);
-        return await ViewFingerprint.OfAsync(db, ct);
+        var admin = listener.AccountId is { } id && id == await Admins.IdAsync(db, configuration, ct);
+        return await ViewFingerprint.OfAsync(db, admin, ct);
     }
 }
