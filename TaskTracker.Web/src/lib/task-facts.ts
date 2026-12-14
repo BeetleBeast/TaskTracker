@@ -5,6 +5,7 @@ import { coordinatesText, mapLink } from './location'
 import { priorityLabel } from './priority'
 import { reminderLabel } from './reminders'
 import { describeRepeat } from './repeat'
+import { privateTasks } from './sharing'
 import { STATUS_LABELS } from './status'
 
 // A task's details as the view lists them: only what has a value, under the edit window's names.
@@ -49,7 +50,8 @@ export function taskFacts(task: Task, context: FactContext): Fact[] {
       .map((g) => g.label)
       .join(', '),
   )
-  add('Milestone', milestoneOptions(context.milestones, context.groups).find((m) => m.id === task.milestoneId)?.label)
+  const milestone = milestoneOptions(context.milestones, context.groups).find((m) => m.id === task.milestoneId)?.label
+  add('Milestone', task.hiddenMilestone ? 'A private milestone' : milestone)
   add('Tags', (task.tags ?? []).join(', '))
   add('Assignee', task.assignee)
   const unit = task.progressUnit ?? ''
@@ -57,6 +59,9 @@ export function taskFacts(task: Task, context: FactContext): Fact[] {
   else if (task.progress != null) add('Progress', `${task.progress} ${unit}`.trim())
   const coordinates = coordinatesText(task)
   add('Place', task.location || coordinates, mapLink(task.location ?? '', coordinates))
-  add('Blocked by', (task.blockedBy ?? []).map((id) => context.blockers.get(id) ?? `Task ${id}`).join(', '))
+  const blockers = (task.blockedBy ?? []).map((id) => context.blockers.get(id) ?? `Task ${id}`)
+  if (task.hiddenBlockers) blockers.push(privateTasks(Number(task.hiddenBlockers)))
+  add('Blocked by', blockers.join(', '))
+  if (task.hiddenLink) add('Linked to', privateTasks(1))
   return facts
 }

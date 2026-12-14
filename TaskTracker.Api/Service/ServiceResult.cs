@@ -14,6 +14,9 @@ public enum ProblemKind
 
     /// <summary>An If-Match precondition no longer holds: the thing changed since the caller read it (412).</summary>
     PreconditionFailed,
+
+    /// <summary>The caller may see the thing but not do this to it (403).</summary>
+    Forbidden,
 }
 
 /// <summary>Why an operation did not happen. Nothing has been saved when one is returned.</summary>
@@ -41,6 +44,8 @@ public sealed record ServiceProblem
     public IReadOnlyDictionary<string, string[]> Errors { get; }
 
     public static ServiceProblem NotFound() => new(ProblemKind.NotFound, null, null, NoErrors);
+
+    public static ServiceProblem Forbidden(string detail) => new(ProblemKind.Forbidden, "Not allowed", detail, NoErrors);
 
     public static ServiceProblem Conflict(string title, string detail) => new(ProblemKind.Conflict, title, detail, NoErrors);
 

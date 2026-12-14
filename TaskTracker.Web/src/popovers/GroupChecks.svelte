@@ -1,17 +1,19 @@
 <script lang="ts">
+  import type { Group } from '../api/types'
   import { groupColor } from '../lib/colors'
   import { groupTree, pickState, searchGroups } from '../lib/groups'
   import { data } from '../state/data.svelte'
 
   // A list of groups, one per row with its colour, children indented under their parent.
 
-  let { selected = $bindable() }: { selected: number[] } = $props()
+  /** `offered` narrows the list, for a task that not every group may hold. */
+  let { selected = $bindable(), offered }: { selected: number[]; offered?: Group[] } = $props()
 
   /** More than this many groups and a search box shows. */
   const SEARCH_FROM = 7
 
   let query = $state('')
-  const rows = $derived(groupTree(data.groups))
+  const rows = $derived(groupTree(offered ?? data.groups))
   const colors = $derived(new Map(data.groups.map((g) => [g.id, groupColor(g)])))
   const searching = $derived(query.trim() !== '')
   const shown = $derived(searchGroups(rows, query))

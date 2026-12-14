@@ -1,6 +1,7 @@
 import { OPEN_STATUSES, type Group, type Status, type Task } from '../api/types'
 import { selectedTasks } from './board-selection'
 import { groupTree, isInGroup } from './groups'
+import { canDelete, offeredGroups } from './sharing'
 import { PRIORITY_BANDS, priorityLabel } from './priority'
 import { buttonsFor, canMove, canSkip, type MoveButton } from './status-moves'
 import { plannedDay } from './week'
@@ -137,9 +138,12 @@ export function taskMenu(
       { label: 'Plan for', items: planItems(open, now) },
     )
   }
-  if (groups.length > 0) fields.push({ label: 'Groups', items: groupItems(tasks, groups, allGroups) })
+  // What every one of them may be put in.
+  const each = tasks.map((task) => new Set(offeredGroups(task, allGroups).map((g) => g.id)))
+  const offered = groups.filter((g) => each.every((ids) => ids.has(g.id)))
+  if (offered.length > 0) fields.push({ label: 'Groups', items: groupItems(tasks, offered, allGroups) })
 
-  const last: MenuItem[] = [{ label: 'Delete…', action: { kind: 'delete' }, danger: true }]
+  const last: MenuItem[] = tasks.every(canDelete) ? [{ label: 'Delete…', action: { kind: 'delete' }, danger: true }] : []
   if (one) {
     const copy = (label: string, withSubtasks: boolean): MenuItem => ({ label, action: { kind: 'duplicate', withSubtasks } })
     last.unshift(

@@ -24,8 +24,11 @@ public class EndpointIsolationTests
     /// <summary>The rows a request names that are not the caller's own.</summary>
     private sealed record Named(int Task, int Group, int Milestone, int Note, string GroupName, string MilestoneName);
 
-    /// <summary>The caller's own rows, to hang a foreign reference on.</summary>
-    private sealed record Own(int Task, int OtherTask, int Group, int Milestone, int PlainMilestone);
+    /// <summary>
+    /// The caller's own rows, to hang a foreign reference on. <c>Filed</c> is the groups its tasks have to stay in: the
+    /// project, when the rows are a shared project's.
+    /// </summary>
+    private sealed record Own(int Task, int OtherTask, int Group, int Milestone, int PlainMilestone, int[] Filed);
 
     private sealed record Call(string Route, string Path, object? Body = null, bool NamesARow = true);
 
@@ -74,6 +77,11 @@ public class EndpointIsolationTests
         yield return Get("api/Groups/{id:int}", $"/api/groups/{other.Group}");
         yield return new("PUT api/Groups/{id:int}", $"/api/groups/{other.Group}", new { name = "mine" });
         yield return new("DELETE api/Groups/{id:int}", $"/api/groups/{other.Group}");
+        const string members = "api/groups/{id:int}/members";
+        yield return Get(members, $"/api/groups/{other.Group}/members");
+        yield return new("PUT " + members, $"/api/groups/{other.Group}/members", new { username = "anyone", coOwner = false });
+        yield return new("DELETE " + members + "/{memberId}", $"/api/groups/{other.Group}/members/anyone");
+        yield return new("POST api/groups/{id:int}/owner", $"/api/groups/{other.Group}/owner", new { memberId = "anyone" });
         yield return Get("api/Milestones/{id:int}", $"/api/milestones/{other.Milestone}");
         yield return new("PUT api/Milestones/{id:int}", $"/api/milestones/{other.Milestone}", new { name = "mine", status = "Planned" });
         yield return new("DELETE api/Milestones/{id:int}", $"/api/milestones/{other.Milestone}");
@@ -85,17 +93,18 @@ public class EndpointIsolationTests
             ("parentId", other.Task),
             ("linkedTaskId", other.Task),
             ("milestoneId", other.Milestone),
-            ("groupIds", new[] { other.Group }),
+            ("groupIds", own.Filed.Append(other.Group).ToArray()),
             ("blockedBy", new[] { other.Task }),
         })
         {
             yield return new("POST " + tasks, "/api/tasks", new Dictionary<string, object> { ["title"] = "new", [field] = value });
-            yield return new("PUT " + task, $"/api/tasks/{own.Task}",
-                new Dictionary<string, object> { ["title"] = "own", ["status"] = "ToDo", [field] = value });
+            var replaced = new Dictionary<string, object> { ["title"] = "own", ["status"] = "ToDo", ["groupIds"] = own.Filed };
+            replaced[field] = value;
+            yield return new("PUT " + task, $"/api/tasks/{own.Task}", replaced);
             yield return new("PATCH " + task, $"/api/tasks/{own.Task}", new Dictionary<string, object> { [field] = value });
         }
 
-        yield return new($"PUT {task}/groups", $"/api/tasks/{own.Task}/groups", new { groupIds = new[] { other.Group } });
+        yield return new($"PUT {task}/groups", $"/api/tasks/{own.Task}/groups", new { groupIds = own.Filed.Append(other.Group).ToArray() });
         yield return new($"PUT {task}/milestone", $"/api/tasks/{own.Task}/milestone", new { milestoneId = other.Milestone });
         yield return new($"PUT {task}/blocked-by", $"/api/tasks/{own.Task}/blocked-by", new { blockedBy = new[] { other.Task } });
         yield return new($"POST {task}/move", $"/api/tasks/{own.Task}/move", new { before = other.Task });
@@ -146,21 +155,34 @@ public class EndpointIsolationTests
             .Distinct()
             .Order(StringComparer.Ordinal)
             .ToList();
-        var cases = Calls(new Named(1, 1, 1, 1, "g", "m"), new Own(2, 3, 2, 2, 3))
+        var cases = Calls(new Named(1, 1, 1, 1, "g", "m"), new Own(2, 3, 2, 2, 3, []))
             .Select(c => c.Route)
             .Distinct()
             .Order(StringComparer.Ordinal)
             .ToList();
 
         Assert.Equal(routes, cases);
+        var shared = SharedCalls(new Rows(), "someone", "me")
+            .Select(c => c.Call.Route)
+            .Distinct()
+            .Order(StringComparer.Ordinal)
+            .ToList();
+        Assert.Equal(routes, shared);
     }
 
-    [Fact]
-    public async Task Another_accounts_id_answers_like_a_missing_one()
+    // The same with nothing shared, and with B in a project of A's: then B naming A's private rows from B's own rows, or
+    // from the project's, must still be answered as for rows that don't exist.
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task Another_accounts_id_answers_like_a_missing_one(bool? coOwner, bool fromTheProject)
     {
         await using var factory = await StartAsync(AccountsOn);
         await CreateUserAsync(factory, UserA);
-        await CreateUserAsync(factory, UserB);
+        var bId = await CreateUserAsync(factory, UserB);
         var a = await SignedInAsync(factory, UserA);
         var b = await SignedInAsync(factory, UserB);
 
@@ -184,19 +206,29 @@ public class EndpointIsolationTests
         var others = new Named(task, group, milestone, note, "a-secret-group", "a-secret-milestone");
         var missing = new Named(Missing, Missing, Missing, Missing, "no-such-group", "no-such-milestone");
 
+        int? project = null;
+        if (coOwner is { } role)
+        {
+            project = await CreateAsync(a, "/api/groups", new { name = "shared-project" });
+            await SharedSetup.ShareAsync(factory, project.Value, bId, role);
+        }
+
+        var maker = fromTheProject ? a : b;
+        int[] filed = fromTheProject ? [project!.Value] : [];
         var own = new Own(
-            await CreateAsync(b, "/api/tasks", new { title = "b-task" }),
-            await CreateAsync(b, "/api/tasks", new { title = "b-other-task" }),
-            await CreateAsync(b, "/api/groups", new { name = "b-group" }),
-            await CreateAsync(b, "/api/milestones", new { name = "b-milestone" }),
-            await CreateAsync(b, "/api/milestones", new { name = "b-plain-milestone" }));
+            await CreateAsync(maker, "/api/tasks", new { title = "b-task", groupIds = filed }),
+            await CreateAsync(maker, "/api/tasks", new { title = "b-other-task", groupIds = filed }),
+            fromTheProject ? project!.Value : await CreateAsync(b, "/api/groups", new { name = "b-group" }),
+            await CreateAsync(maker, "/api/milestones", new { name = "b-milestone", groupId = project is { } p && fromTheProject ? p : (int?)null }),
+            await CreateAsync(maker, "/api/milestones", new { name = "b-plain-milestone", groupId = project is { } q && fromTheProject ? q : (int?)null }),
+            filed);
         // b-milestone has an open task and a finish task, so the requests that move open tasks have something to check.
         foreach (var id in new[] { own.Task, own.OtherTask })
             Assert.Equal(HttpStatusCode.OK,
-                (await b.PutAsJsonAsync($"/api/tasks/{id}/milestone", new { milestoneId = own.Milestone })).StatusCode);
+                (await maker.PutAsJsonAsync($"/api/tasks/{id}/milestone", new { milestoneId = own.Milestone })).StatusCode);
         Assert.Equal(HttpStatusCode.OK,
-            (await b.PutAsJsonAsync($"/api/milestones/{own.Milestone}",
-                new { name = "b-milestone", status = "Planned", finishTaskId = own.OtherTask })).StatusCode);
+            (await maker.PutAsJsonAsync($"/api/milestones/{own.Milestone}",
+                new { name = "b-milestone", status = "Planned", groupId = fromTheProject ? project : null, finishTaskId = own.OtherTask })).StatusCode);
 
         var before = await EverythingAsync(a, others);
         var problems = new List<string>();
@@ -210,6 +242,7 @@ public class EndpointIsolationTests
                 problems.Add($"{what}\n    theirs:  {(int)status} {body}\n    missing: {(int)missingStatus} {missingBody}");
             // Without this a request that is wrong for some other reason would pass both times alike.
             else if (foreign.NamesARow && missingStatus is not (HttpStatusCode.OK or HttpStatusCode.NotFound)
+                && !(fromTheProject && missingStatus == HttpStatusCode.Forbidden)
                 && !missingBody.Contains(Missing.ToString()) && !missingBody.Contains("no-such-"))
                 problems.Add($"{what}\n    refused for another reason: {(int)missingStatus} {missingBody}");
 
@@ -255,6 +288,215 @@ public class EndpointIsolationTests
             all.AppendLine(await response.Content.ReadAsStringAsync());
         }
         return all.ToString();
+    }
+
+    /// <summary>The rows of a project that B is in, for every endpoint to be tried on.</summary>
+    private sealed record Rows
+    {
+        public int Project { get; init; }
+        public int Sub { get; init; }
+        public int EmptySub { get; init; }
+        public int Refs { get; init; }
+        public int Plain { get; init; }
+        public int Moved { get; init; }
+        public int Note { get; init; }
+        public int Stateful { get; init; }
+        public int Repeating { get; init; }
+        public int Doomed { get; init; }
+        public int Milestone { get; init; }
+        public int PlainMilestone { get; init; }
+        public int EmptyMilestone { get; init; }
+        public int DoomedMilestone { get; init; }
+    }
+
+    private sealed record Allowed(Call Call, HttpStatusCode Member, HttpStatusCode CoOwner);
+
+    // What each role gets from every endpoint. The order matters: the calls that take rows away come last.
+    private static IEnumerable<Allowed> SharedCalls(Rows r, string thirdId, string me)
+    {
+        const string tasks = "api/Tasks";
+        const string task = "api/Tasks/{id:int}";
+        const string members = "api/groups/{id:int}/members";
+        const HttpStatusCode ok = HttpStatusCode.OK, created = HttpStatusCode.Created, gone = HttpStatusCode.NoContent,
+            no = HttpStatusCode.Forbidden;
+
+        static Allowed Both(string route, string path, HttpStatusCode status, object? body = null) =>
+            new(new Call(route, path, body), status, status);
+        static Allowed Read(string route, string path) => Both("GET " + route, path, ok);
+        static Allowed Manage(string route, string path, HttpStatusCode coOwner, object? body = null) =>
+            new(new Call(route, path, body), no, coOwner);
+
+        yield return Read(tasks, "/api/tasks");
+        yield return Read(tasks, "/api/tasks?blocked=true");
+        yield return Read(tasks, $"/api/tasks?groupId={r.Project}");
+        yield return Read(tasks, $"/api/tasks?milestoneId={r.Milestone}");
+        yield return Read("api/Tags", "/api/tags");
+        yield return Read("api/Groups", "/api/groups");
+        yield return Read("api/Groups/{id:int}", $"/api/groups/{r.Project}");
+        yield return Read("api/Milestones", "/api/milestones");
+        yield return Read("api/Milestones/{id:int}", $"/api/milestones/{r.Milestone}");
+        yield return Read(task, $"/api/tasks/{r.Refs}");
+        yield return Read("api/tasks/{id:int}/calendar.ics", $"/api/tasks/{r.Refs}/calendar.ics");
+        yield return Read("api/Tasks/{id:int}/completions", $"/api/tasks/{r.Refs}/completions");
+        yield return Read("api/tasks/{taskId:int}/notes", $"/api/tasks/{r.Moved}/notes");
+        yield return Read("api/tasks/{taskId:int}/notes/{noteId:int}", $"/api/tasks/{r.Moved}/notes/{r.Note}");
+        yield return Read("api/calendar", "/api/calendar");
+        yield return Read(members, $"/api/groups/{r.Project}/members");
+
+        yield return Both("POST api/tasks/{taskId:int}/notes", $"/api/tasks/{r.Refs}/notes", created, new { body = "seen" });
+        yield return Both("POST " + tasks, "/api/tasks", created, new { title = "added", groupIds = new[] { r.Project } });
+        yield return Both("PUT " + task, $"/api/tasks/{r.Refs}", ok, new { title = "hidden refs", status = "ToDo", groupIds = new[] { r.Project } });
+        yield return Both("PATCH " + task, $"/api/tasks/{r.Refs}", ok, new { description = "seen" });
+        yield return Both($"PUT {task}/groups", $"/api/tasks/{r.Refs}/groups", ok, new { groupIds = new[] { r.Sub } });
+        yield return Both($"PUT {task}/blocked-by", $"/api/tasks/{r.Refs}/blocked-by", ok, new { blockedBy = Array.Empty<int>() });
+        yield return Both($"PUT {task}/links", $"/api/tasks/{r.Refs}/links", ok, new { links = Array.Empty<object>() });
+        yield return Both($"PUT {task}/assignee", $"/api/tasks/{r.Refs}/assignee", ok, new { assignee = "me" });
+        yield return Both($"PUT {task}/history", $"/api/tasks/{r.Refs}/history", ok, new { createdAt = "2026-01-01T00:00:00" });
+        yield return Both($"PUT {task}/milestone", $"/api/tasks/{r.Plain}/milestone", ok, new { milestoneId = r.PlainMilestone });
+        yield return Both($"POST {task}/move", $"/api/tasks/{r.Plain}/move", ok, new { position = "First" });
+        yield return Both($"POST {task}/copy", $"/api/tasks/{r.Refs}/copy", created, new { });
+        yield return Both($"POST {task}/start", $"/api/tasks/{r.Stateful}/start", ok);
+        yield return Both($"POST {task}/wait", $"/api/tasks/{r.Stateful}/wait", ok, new { waitingOn = "x" });
+        yield return Both($"POST {task}/review", $"/api/tasks/{r.Stateful}/review", ok);
+        yield return Both($"POST {task}/cancel", $"/api/tasks/{r.Stateful}/cancel", ok);
+        yield return Both($"POST {task}/reopen", $"/api/tasks/{r.Stateful}/reopen", ok);
+        yield return Both($"POST {task}/complete", $"/api/tasks/{r.Stateful}/complete", ok, new { });
+        yield return Both($"POST {task}/skip", $"/api/tasks/{r.Repeating}/skip", ok, new { });
+        yield return Both("POST api/Tasks/bulk/complete", "/api/tasks/bulk/complete", ok, new { ids = new[] { r.Plain } });
+        yield return Both("POST api/Tasks/import", "/api/tasks/import", created, new { tasks = new[] { new { title = "imported" } } });
+
+        yield return Manage("POST api/Groups", "/api/groups", created, new { name = "added", parentId = r.Project });
+        yield return Manage("PUT api/Groups/{id:int}", $"/api/groups/{r.Sub}", ok, new { name = "Sub renamed", parentId = r.Project });
+        yield return Manage("PUT api/Groups/{id:int}", $"/api/groups/{r.Project}", ok, new { name = "Project renamed" });
+        yield return Manage("POST api/Milestones", "/api/milestones", created, new { name = "added", groupId = r.Sub });
+        yield return Manage("PUT api/Milestones/{id:int}", $"/api/milestones/{r.EmptyMilestone}", ok,
+            new { name = "renamed", status = "Planned", groupId = r.Sub });
+        yield return Manage("POST api/Milestones/{id:int}/reach", $"/api/milestones/{r.EmptyMilestone}/reach", ok, new { });
+        // It has a task of the owner's that nobody else may see, so only the owner can reach it.
+        yield return Manage("POST api/Milestones/{id:int}/reach", $"/api/milestones/{r.Milestone}/reach", HttpStatusCode.Conflict, new { });
+        yield return Manage("PUT " + members, $"/api/groups/{r.Project}/members", ok, new { username = "third", coOwner = false });
+        yield return Manage("DELETE " + members + "/{memberId}", $"/api/groups/{r.Project}/members/{thirdId}", gone);
+        yield return Both("POST api/groups/{id:int}/owner", $"/api/groups/{r.Project}/owner", no, new { memberId = me });
+        yield return Manage("DELETE " + task, $"/api/tasks/{r.Doomed}", gone);
+        yield return Manage("DELETE api/Milestones/{id:int}", $"/api/milestones/{r.DoomedMilestone}", gone);
+        yield return Manage("DELETE api/Groups/{id:int}", $"/api/groups/{r.EmptySub}", gone);
+        yield return Both("DELETE api/Groups/{id:int}", $"/api/groups/{r.Project}", no);
+        yield return Both("DELETE " + members + "/{memberId}", $"/api/groups/{r.Project}/members/{me}", gone);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_shared_project_allows_each_role_its_part_and_names_nothing_private(bool coOwner)
+    {
+        await using var factory = await StartAsync(AccountsOn);
+        await CreateUserAsync(factory, UserA);
+        var bId = await CreateUserAsync(factory, UserB);
+        var thirdId = await CreateUserAsync(factory, "c@endpoints.test");
+        var a = await SignedInAsync(factory, UserA);
+        var b = await SignedInAsync(factory, UserB);
+        var c = await SignedInAsync(factory, "c@endpoints.test");
+        foreach (var (http, username) in new[] { (a, "anna"), (b, "bert"), (c, "third") })
+            Assert.True((await http.PutAsJsonAsync("/api/account/username", new { username })).IsSuccessStatusCode);
+
+        async Task<HttpResponseMessage> Ok(Task<HttpResponseMessage> sending)
+        {
+            var response = await sending;
+            Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+            return response;
+        }
+
+        // The owner's alone, all named "a-secret-…".
+        var folder = await CreateAsync(a, "/api/groups", new { name = "a-secret-folder" });
+        var privateGroup = await CreateAsync(a, "/api/groups", new { name = "a-secret-group" });
+        var parent = await CreateAsync(a, "/api/tasks", new { title = "a-secret-parent", groupIds = new[] { privateGroup } });
+        var privateTask = await CreateAsync(a, "/api/tasks",
+            new { title = "a-secret-task", tags = new[] { "a-secret-tag" }, groupIds = new[] { privateGroup } });
+        await CreateAsync(a, $"/api/tasks/{privateTask}/notes", new { body = "a-secret-note" });
+        var privateMilestone = await CreateAsync(a, "/api/milestones", new { name = "a-secret-milestone", groupId = privateGroup });
+        var reached = await CreateAsync(a, "/api/milestones", new { name = "a-secret-reached", groupId = privateGroup });
+
+        // The project, inside a folder of the owner's.
+        var project = await CreateAsync(a, "/api/groups", new { name = "Project", parentId = folder });
+        var sub = await CreateAsync(a, "/api/groups", new { name = "Sub", parentId = project });
+        var emptySub = await CreateAsync(a, "/api/groups", new { name = "Empty", parentId = project });
+        Task<int> InProject(string title) => CreateAsync(a, "/api/tasks", new { title, groupIds = new[] { project } });
+        Task<int> Milestone(string name) => CreateAsync(a, "/api/milestones", new { name, groupId = sub });
+        var milestone = await Milestone("shared milestone");
+
+        var rows = new Rows
+        {
+            Project = project,
+            Sub = sub,
+            EmptySub = emptySub,
+            // Points at the owner's things in every way a task can.
+            Refs = await CreateAsync(a, "/api/tasks", new
+            {
+                title = "hidden refs",
+                groupIds = new[] { project, privateGroup },
+                parentId = parent,
+                linkedTaskId = privateTask,
+                milestoneId = privateMilestone,
+                blockedBy = new[] { privateTask },
+                dueDate = "2026-12-21T10:00:00",
+            }),
+            Plain = await InProject("plain"),
+            Moved = await CreateAsync(a, "/api/tasks", new { title = "moved", groupIds = new[] { project }, milestoneId = reached }),
+            Stateful = await InProject("stateful"),
+            Repeating = await CreateAsync(a, "/api/tasks", new
+            {
+                title = "repeating", groupIds = new[] { project }, dueDate = "2026-12-20T10:00:00",
+                recurrence = "FREQ=DAILY",
+            }),
+            Doomed = await InProject("doomed"),
+            Milestone = milestone,
+            PlainMilestone = await Milestone("plain milestone"),
+            EmptyMilestone = await Milestone("empty milestone"),
+            DoomedMilestone = await Milestone("doomed milestone"),
+        };
+        // A private task finishes the shared milestone, and another waits on a shared one.
+        var finish = await CreateAsync(a, "/api/tasks", new { title = "a-secret-finish", milestoneId = milestone });
+        await Ok(a.PutAsJsonAsync($"/api/milestones/{milestone}",
+            new { name = "shared milestone", groupId = sub, status = "Planned", finishTaskId = finish }));
+        await Ok(a.PutAsJsonAsync($"/api/tasks/{privateTask}/blocked-by", new { blockedBy = new[] { rows.Doomed } }));
+        // Leaves a Log note on a shared task that names one of the owner's private milestones.
+        await Ok(a.PostAsJsonAsync($"/api/milestones/{reached}/reach", new { moveOpenTasksTo = privateMilestone }));
+        using (var notes = JsonDocument.Parse(await TextAsync(a, $"/api/tasks/{rows.Moved}/notes")))
+        {
+            var log = Assert.Single(notes.RootElement.GetProperty("items").EnumerateArray());
+            Assert.Contains("a-secret-reached", log.GetProperty("body").GetString());
+            rows = rows with { Note = log.GetProperty("id").GetInt32() };
+        }
+        await SharedSetup.ShareAsync(factory, project, bId, coOwner);
+
+        var problems = new List<string>();
+        foreach (var (call, member, asCoOwner) in SharedCalls(rows, thirdId, bId))
+        {
+            // The third person has to be there to be removed, also when B may not add anyone.
+            if (call.Route.StartsWith("DELETE") && call.Path.EndsWith(thirdId) && !coOwner)
+                await SharedSetup.ShareAsync(factory, project, thirdId);
+
+            var (status, body) = await SendAsync(b, call);
+            var what = $"{call.Route[..call.Route.IndexOf(' ')]} {call.Path} {JsonSerializer.Serialize(call.Body)}";
+            var expected = coOwner ? asCoOwner : member;
+            if (status != expected)
+                problems.Add($"{what}\n    expected {(int)expected}: {(int)status} {body}");
+            foreach (Match secret in Regex.Matches(body, "a-secret-[a-z]+"))
+                problems.Add($"{what}\n    shows {secret.Value}: {(int)status} {body}");
+        }
+
+        Assert.True(problems.Count == 0, string.Join("\n", problems));
+
+        // Nothing B did took away what B could not see.
+        using var refs = JsonDocument.Parse(await TextAsync(a, $"/api/tasks/{rows.Refs}"));
+        var after = refs.RootElement;
+        Assert.Equal(parent, after.GetProperty("parentId").GetInt32());
+        Assert.Equal(privateTask, after.GetProperty("linkedTaskId").GetInt32());
+        Assert.Equal(privateMilestone, after.GetProperty("milestoneId").GetInt32());
+        Assert.Equal([privateTask], HiddenRefs.Ints(after, "blockedBy"));
+        Assert.Contains(privateGroup, HiddenRefs.Ints(after, "groupIds"));
+        using var root = JsonDocument.Parse(await TextAsync(a, $"/api/groups/{project}"));
+        Assert.Equal(folder, root.RootElement.GetProperty("parentId").GetInt32());
     }
 
     private static async Task<(HardenedApiFactory Factory, HttpClient A, HttpClient B)> StartTwoAsync()

@@ -8,6 +8,7 @@ using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using TaskTracker.Api.Data;
 using TaskTracker.Api.Model;
+using TaskTracker.Api.Service;
 
 namespace TaskTracker.Api.Hardening;
 
@@ -135,9 +136,13 @@ public static class AccountTool
           disable-user <email>                   signs the account out everywhere; its rows stay
           enable-user <email>
           delete-user <email> [--yes]            without --yes it only says what would be deleted
+          list-projects <email>                  the shared projects the account owns, with their ids
+          hand-over <owner-email> <group-id> <new-owner-email>
+                                                 gives a shared project to one of its members
         """;
 
-    private static readonly string[] Commands = ["create-user", "adopt-rows", "reset-password", "disable-user", "enable-user", "delete-user"];
+    private static readonly string[] Commands =
+        ["create-user", "adopt-rows", "reset-password", "disable-user", "enable-user", "delete-user", "list-projects", "hand-over"];
 
     public static bool IsCommand(string word) => Commands.Contains(word);
 
@@ -165,6 +170,10 @@ public static class AccountTool
             ["delete-user", var email] => await ForAccountAsync(email, output, users, user => CountAsync(user, output, db)),
             ["delete-user", var email, "--yes"] => await ForAccountAsync(email, output, users,
                 user => DeleteAsync(user, output, users, db)),
+            ["list-projects", var email] => await ForAccountAsync(email, output, users, user => ListProjectsAsync(user, output, db)),
+            ["hand-over", var email, var group, var to] => await ForAccountAsync(email, output, users,
+                owner => ForAccountAsync(to, output, users,
+                    newOwner => HandOverAsync(owner, group, newOwner, output, db, scope.ServiceProvider.GetRequiredService<Handover>()))),
             _ => await FailAsync(output, Usage),
         };
     }
@@ -261,8 +270,57 @@ public static class AccountTool
         + $"{await db.Groups.CountAsync(g => g.OwnerId == user.Id)} groups, "
         + $"{await db.Milestones.CountAsync(m => m.OwnerId == user.Id)} milestones";
 
+    // The groups of the account that somebody else is a member of.
+    private static async Task<List<(int Id, string Name)>> ProjectsAsync(string userId, TaskDbContext db) =>
+        (await db.Groups.Where(g => g.OwnerId == userId && db.GroupMembers.Any(m => m.GroupId == g.Id))
+            .OrderBy(g => g.Id).Select(g => new { g.Id, g.Name }).ToListAsync())
+        .Select(g => (g.Id, g.Name)).ToList();
+
+    private static async Task<int> ListProjectsAsync(AppUser user, TextWriter output, TaskDbContext db)
+    {
+        var projects = await ProjectsAsync(user.Id, db);
+        if (projects.Count == 0)
+            await output.WriteLineAsync($"{user.Email} owns no shared projects.");
+        foreach (var (id, name) in projects)
+        {
+            var members = await (
+                    from member in db.GroupMembers
+                    join person in db.Users on member.UserId equals person.Id
+                    where member.GroupId == id
+                    orderby person.Email
+                    select new { person.Email, member.CoOwner })
+                .ToListAsync();
+            await output.WriteLineAsync(
+                $"{id}  {name}  (with {string.Join(", ", members.Select(m => m.CoOwner ? $"{m.Email} as co-owner" : m.Email))})");
+        }
+        return 0;
+    }
+
+    private static async Task<int> HandOverAsync(
+        AppUser owner, string group, AppUser newOwner, TextWriter output, TaskDbContext db, Handover handover)
+    {
+        if (!int.TryParse(group, out var id) || (await ProjectsAsync(owner.Id, db)).All(p => p.Id != id))
+            return await FailAsync(output, $"{owner.Email} owns no shared project {group}. See list-projects.");
+
+        var result = await handover.RunAsync(id, newOwner.Id);
+        if (result.Problem is { } problem)
+            return await FailAsync(output, problem.Detail ?? string.Join(" ", problem.Errors.Values.SelectMany(m => m)));
+
+        await output.WriteLineAsync($"{newOwner.Email} now owns project {id}; {owner.Email} stays on as co-owner.");
+        return 0;
+    }
+
+    // Why the account can't be deleted yet, or null when it can.
+    private static async Task<string?> OwnsSharedAsync(AppUser user, TaskDbContext db) =>
+        await ProjectsAsync(user.Id, db) is { Count: > 0 } projects
+            ? $"{user.Email} owns shared projects other people are in: {string.Join(", ", projects.Select(p => $"{p.Id} {p.Name}"))}. "
+                + "Nothing was deleted. Give them to a member first (hand-over), or remove the members."
+            : null;
+
     private static async Task<int> CountAsync(AppUser user, TextWriter output, TaskDbContext db)
     {
+        if (await OwnsSharedAsync(user, db) is { } shared) return await FailAsync(output, shared);
+
         await output.WriteLineAsync($"{await DescribeAsync(user, db)}.");
         await output.WriteLineAsync("Nothing was deleted. Add --yes to delete them and the account; this cannot be undone.");
         return 0;
@@ -270,6 +328,8 @@ public static class AccountTool
 
     private static async Task<int> DeleteAsync(AppUser user, TextWriter output, UserManager<AppUser> users, TaskDbContext db)
     {
+        if (await OwnsSharedAsync(user, db) is { } shared) return await FailAsync(output, shared);
+
         var what = await DescribeAsync(user, db);
         await using var transaction = await db.Database.BeginTransactionAsync();
 

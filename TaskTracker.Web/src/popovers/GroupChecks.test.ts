@@ -1,6 +1,7 @@
 import { render } from 'svelte/server'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Group } from '../api/types'
+import { offeredGroups } from '../lib/sharing'
 import { data } from '../state/data.svelte'
 import GroupChecks from './GroupChecks.svelte'
 
@@ -32,6 +33,15 @@ describe('GroupChecks', () => {
     expect(body).toContain('Find a group')
     expect(body).toContain('None chosen')
     expect(body).not.toContain('>Clear<')
+  })
+
+  it('The_group_picker_of_a_shared_task_offers_the_project_groups_and_your_own', () => {
+    const shared = { role: 'member', ownerName: 'anna' }
+    data.groups = [{ ...group(1, 'Project'), shared }, { ...group(2, 'Elsewhere'), shared }, group(3, 'Mine')]
+    const body = render(GroupChecks, { props: { selected: [1], offered: offeredGroups({ access: 'member', groupIds: [1] }, data.groups) } }).body
+    expect(body).toContain('title="Project"')
+    expect(body).toContain('title="Mine"')
+    expect(body).not.toContain('Elsewhere')
   })
 
   it('says when there are no groups', () => {

@@ -3,6 +3,7 @@ using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using TaskTracker.Api.Dtos;
+using TaskTracker.Api.Infrastructure;
 using TaskTracker.Api.Model;
 using TaskTracker.Api.Repositories;
 using TaskTracker.Api.Service;
@@ -12,10 +13,11 @@ namespace TaskTracker.Api.Controllers;
 // [ApiController] turns on API behaviour (automatic validation, clear error responses).
 // [Route("api/[controller]")] maps this class to /api/tasks (class name minus "Controller").
 // Reads go straight to the repository; every change goes through TaskWorkflow, which holds the
-// rules, and this class only turns its result into an HTTP response.
+// rules, and this class only turns its result into an HTTP response. Every change goes in through SharedAccess, which
+// decides whether the caller may make it and whose rows it is made on.
 [ApiController]
 [Route("api/[controller]")]
-public partial class TasksController(ITaskRepository tasks, TaskWorkflow workflow, TimeProvider time) : ApiControllerBase
+public partial class TasksController(ITaskRepository tasks, TaskWorkflow workflow, SharedAccess access, TimeProvider time) : ApiControllerBase
 {
     // GET /api/tasks?status=ToDo&status=InProgress&tag=home&tag=urgent&parentId=3&topLevel=true
     //                &groupId=2&groupId=5&linkedTaskId=1&dueFrom=2026-11-01&dueTo=2026-11-30&search=plants&limit=50&offset=0
@@ -139,9 +141,14 @@ public partial class TasksController(ITaskRepository tasks, TaskWorkflow workflo
         [FromHeader(Name = IdempotencyKeyHeader), Description(IdempotencyKeyDescription)] string? idempotencyKey,
         CancellationToken ct)
     {
+        var target = await access.OfNewTaskAsync(request.ParentId, request.GroupIds, ct);
+        var adapted = await access.AdaptAsync(target, taskId: null, request, ct);
+        if (adapted.Problem is { } refused) return this.ToActionResult(refused);
+        var (refs, filings) = adapted.Value!;
         if (idempotencyKey is null)
         {
-            var result = await workflow.CreateAsync(request, ct);
+            var result = await access.WithFilingsAsync(filings, task => task.Id,
+                () => access.RunAsync(target, Need.Edit, refs, () => workflow.CreateAsync(request, ct), ct), ct);
             if (result.Problem is { } problem) return this.ToActionResult(problem);
             return await Created(result.Value!, ct);
         }
@@ -152,7 +159,8 @@ public partial class TasksController(ITaskRepository tasks, TaskWorkflow workflo
             return ValidationProblem(ModelState);
         }
 
-        var once = await workflow.CreateOnceAsync(request, key, ct);
+        var once = await access.WithFilingsAsync(filings, made => made.Task.Id,
+            () => access.RunAsync(target, Need.Edit, refs, () => workflow.CreateOnceAsync(request, key, ct), ct), ct);
         if (once.Problem is { } failed) return this.ToActionResult(failed);
 
         var (task, created) = once.Value;
@@ -188,7 +196,8 @@ public partial class TasksController(ITaskRepository tasks, TaskWorkflow workflo
         [FromHeader(Name = IfMatchHeader), Description(IfMatchDescription)] string? ifMatch,
         CancellationToken ct)
     {
-        var result = await workflow.UpdateAsync(id, request, ifMatch, ct);
+        var result = await access.ChangeTaskAsync(id, target => access.AdaptAsync(target, id, request, ct),
+            () => workflow.UpdateAsync(id, request, ifMatch, ct), ct);
         return await RespondAsync(result, ct);
     }
 
@@ -202,7 +211,8 @@ public partial class TasksController(ITaskRepository tasks, TaskWorkflow workflo
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<ImportResponse>> Import(ImportRequest request, CancellationToken ct)
     {
-        var result = await workflow.ImportAsync(request, ct);
+        // An import always goes into your own list: it names its groups, and only your own are looked through.
+        var result = await access.RunAsync(access.Own(), Need.Edit, [], () => workflow.ImportAsync(request, ct), ct);
         if (result.Problem is { } problem) return this.ToActionResult(problem);
 
         var outcome = result.Value!;
@@ -229,7 +239,12 @@ public partial class TasksController(ITaskRepository tasks, TaskWorkflow workflo
         [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] CopyTaskRequest? request,
         CancellationToken ct)
     {
-        var result = await workflow.CopyAsync(id, request ?? new CopyTaskRequest(), ct);
+        var copy = request ?? new CopyTaskRequest();
+        if (await access.OfTaskAsync(id, ct) is not { } target) return NotFound();
+        // Checked before a place is filled in for the copy: these are the ids the caller sent.
+        var refs = SharedAccess.Refs(parent: copy.ParentId, milestone: copy.MilestoneId, groups: copy.GroupIds);
+        if (await access.KeepCopyInProjectAsync(target, id, copy, ct) is { } outside) return this.ToActionResult(outside);
+        var result = await access.RunAsync(target, Need.Edit, refs, () => workflow.CopyAsync(id, copy, ct), ct);
         if (result.Problem is { } problem) return this.ToActionResult(problem);
 
         var copies = result.Value!;
@@ -251,7 +266,8 @@ public partial class TasksController(ITaskRepository tasks, TaskWorkflow workflo
         [FromHeader(Name = IfMatchHeader), Description(IfMatchDescription)] string? ifMatch,
         CancellationToken ct)
     {
-        var result = await workflow.DeleteAsync(id, ifMatch, ct);
+        if (await access.OfTaskAsync(id, ct) is not { } target) return NotFound();
+        var result = await access.RunAsync(target, Need.Manage, () => workflow.DeleteAsync(id, ifMatch, ct), ct);
         return this.ToActionResult(result);
     }
 
@@ -270,7 +286,8 @@ public partial class TasksController(ITaskRepository tasks, TaskWorkflow workflo
         [FromHeader(Name = IfMatchHeader), Description(IfMatchDescription)] string? ifMatch,
         CancellationToken ct)
     {
-        var result = await workflow.SetGroupsAsync(id, request, ifMatch, ct);
+        var result = await access.ChangeTaskAsync(id, target => access.AdaptAsync(target, id, request, ct),
+            () => workflow.SetGroupsAsync(id, request, ifMatch, ct), ct);
         return await RespondAsync(result, ct);
     }
 
@@ -289,7 +306,7 @@ public partial class TasksController(ITaskRepository tasks, TaskWorkflow workflo
         [FromHeader(Name = IfMatchHeader), Description(IfMatchDescription)] string? ifMatch,
         CancellationToken ct)
     {
-        var result = await workflow.SetLinksAsync(id, request, ifMatch, ct);
+        var result = await OnTaskAsync(id, () => workflow.SetLinksAsync(id, request, ifMatch, ct), ct);
         return await RespondAsync(result, ct);
     }
 
@@ -308,7 +325,8 @@ public partial class TasksController(ITaskRepository tasks, TaskWorkflow workflo
         [FromHeader(Name = IfMatchHeader), Description(IfMatchDescription)] string? ifMatch,
         CancellationToken ct)
     {
-        var result = await workflow.SetMilestoneAsync(id, request, ifMatch, ct);
+        var result = await access.ChangeTaskAsync(id, target => access.AdaptAsync(target, id, request, ct),
+            () => workflow.SetMilestoneAsync(id, request, ifMatch, ct), ct);
         return await RespondAsync(result, ct);
     }
 
@@ -328,7 +346,7 @@ public partial class TasksController(ITaskRepository tasks, TaskWorkflow workflo
         [FromHeader(Name = IfMatchHeader), Description(IfMatchDescription)] string? ifMatch,
         CancellationToken ct)
     {
-        var result = await workflow.SetAssigneeAsync(id, request, ifMatch, ct);
+        var result = await OnTaskAsync(id, () => workflow.SetAssigneeAsync(id, request, ifMatch, ct), ct);
         return await RespondAsync(result, ct);
     }
 
@@ -348,7 +366,7 @@ public partial class TasksController(ITaskRepository tasks, TaskWorkflow workflo
         [FromHeader(Name = IfMatchHeader), Description(IfMatchDescription)] string? ifMatch,
         CancellationToken ct)
     {
-        var result = await workflow.SetHistoryAsync(id, request, ifMatch, ct);
+        var result = await OnTaskAsync(id, () => workflow.SetHistoryAsync(id, request, ifMatch, ct), ct);
         return await RespondAsync(result, ct);
     }
 
@@ -367,7 +385,8 @@ public partial class TasksController(ITaskRepository tasks, TaskWorkflow workflo
         [FromHeader(Name = IfMatchHeader), Description(IfMatchDescription)] string? ifMatch,
         CancellationToken ct)
     {
-        var result = await workflow.SetBlockedByAsync(id, request, ifMatch, ct);
+        var result = await access.ChangeTaskAsync(id, target => access.AdaptAsync(target, id, request, ct),
+            () => workflow.SetBlockedByAsync(id, request, ifMatch, ct), ct);
         return await RespondAsync(result, ct);
     }
 
@@ -387,7 +406,10 @@ public partial class TasksController(ITaskRepository tasks, TaskWorkflow workflo
         [FromHeader(Name = IfMatchHeader), Description(IfMatchDescription)] string? ifMatch,
         CancellationToken ct)
     {
-        var result = await workflow.MoveInListAsync(id, request ?? new MoveTaskRequest(), ifMatch, ct);
+        var refs = new List<Ref>();
+        if (request?.Before is { } before) refs.Add(new(nameof(MoveTaskRequest.Before), RefKind.Task, before));
+        if (request?.After is { } after) refs.Add(new(nameof(MoveTaskRequest.After), RefKind.Task, after));
+        var result = await OnTaskAsync(id, () => workflow.MoveInListAsync(id, request ?? new MoveTaskRequest(), ifMatch, ct), ct, refs);
         return await RespondAsync(result, ct);
     }
 
@@ -408,7 +430,13 @@ public partial class TasksController(ITaskRepository tasks, TaskWorkflow workflo
         [FromHeader(Name = IfMatchHeader), Description(IfMatchDescription)] string? ifMatch,
         CancellationToken ct)
     {
-        var result = await workflow.CompleteAsync(id, ifMatch, request?.Note, request?.MoveOpenTasksTo, ct);
+        var refs = request?.MoveOpenTasksTo is { } moveTo
+            ? new List<Ref> { new(nameof(CompletionRequest.MoveOpenTasksTo), RefKind.Milestone, moveTo) }
+            : [];
+        if (await access.OfTaskAsync(id, ct) is { } target
+            && await access.KeepOpenTasksInProjectAsync(target, request?.MoveOpenTasksTo, id, null, ct) is { } outside)
+            return this.ToActionResult(outside);
+        var result = await OnTaskAsync(id, () => workflow.CompleteAsync(id, ifMatch, request?.Note, request?.MoveOpenTasksTo, ct), ct, refs);
         return await RespondAsync(result, ct);
     }
 
@@ -422,7 +450,8 @@ public partial class TasksController(ITaskRepository tasks, TaskWorkflow workflo
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<BulkTasksResponse>> BulkComplete(BulkCompleteRequest request, CancellationToken ct)
     {
-        var result = await workflow.CompleteManyAsync(request.Ids!, request.Note, ct);
+        var result = await access.RunPerOwnerAsync(request.Ids!, nameof(BulkCompleteRequest.Ids),
+            ids => workflow.CompleteManyAsync(ids, request.Note, ct), ct);
         return await RespondManyAsync(result, ct);
     }
 
@@ -442,7 +471,7 @@ public partial class TasksController(ITaskRepository tasks, TaskWorkflow workflo
         [FromHeader(Name = IfMatchHeader), Description(IfMatchDescription)] string? ifMatch,
         CancellationToken ct)
     {
-        var result = await workflow.SkipAsync(id, ifMatch, request?.Note, ct);
+        var result = await OnTaskAsync(id, () => workflow.SkipAsync(id, ifMatch, request?.Note, ct), ct);
         return await RespondAsync(result, ct);
     }
 
@@ -468,6 +497,11 @@ public partial class TasksController(ITaskRepository tasks, TaskWorkflow workflo
     }
 
     private DateTime Now => time.GetLocalNow().DateTime;
+
+    // A change to one task that any member of its project may make.
+    private Task<ServiceResult<TaskItem>> OnTaskAsync(
+        int id, Func<Task<ServiceResult<TaskItem>>> work, CancellationToken ct, IReadOnlyList<Ref>? refs = null) =>
+        access.OnTaskAsync(id, Need.Edit, refs ?? [], work, ct);
 
     // The task as a response, with its version in the ETag header, or the problem as an HTTP answer.
     private async Task<ActionResult<TaskResponse>> RespondAsync(ServiceResult<TaskItem> result, CancellationToken ct)

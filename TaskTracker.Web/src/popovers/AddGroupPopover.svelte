@@ -1,5 +1,6 @@
 <script lang="ts">
   import { groupOptions } from '../lib/groups'
+  import { canManage } from '../lib/sharing'
   import { data } from '../state/data.svelte'
   import { drafts, submission } from '../state/popover.svelte'
   import { submitGroup } from '../state/submit.svelte'
@@ -7,7 +8,7 @@
   import FormProblems from './FormProblems.svelte'
   import Dropdown from './task/Dropdown.svelte'
 
-  const parentName = $derived(groupOptions(data.groups).find((g) => g.id === drafts.group.parentId)?.label ?? '')
+  const parentName = $derived(groupOptions(data.groups.filter(canManage)).find((g) => g.id === drafts.group.parentId)?.label ?? '')
 
   function onsubmit(event: SubmitEvent) {
     event.preventDefault()
@@ -23,7 +24,7 @@
       {#snippet label()}↳ {parentName ? `Inside: ${parentName}` : 'Top level'}{/snippet}
       {#snippet children(close)}
         <button type="button" class="option" role="menuitemradio" aria-checked={drafts.group.parentId === null} onclick={() => ((drafts.group.parentId = null), close())}>Top level</button>
-        {#each groupOptions(data.groups) as { id, label } (id)}
+        {#each groupOptions(data.groups.filter(canManage)) as { id, label } (id)}
           <button type="button" class="option" role="menuitemradio" aria-checked={drafts.group.parentId === id} onclick={() => ((drafts.group.parentId = id), close())}>{label}</button>
         {/each}
       {/snippet}

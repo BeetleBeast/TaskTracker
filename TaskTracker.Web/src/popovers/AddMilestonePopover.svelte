@@ -2,6 +2,7 @@
   import CalendarIcon from '../components/CalendarIcon.svelte'
   import { dayLabel, dayPicks } from '../lib/day-picks'
   import { groupOptions } from '../lib/groups'
+  import { canManage } from '../lib/sharing'
   import { data } from '../state/data.svelte'
   import { drafts, submission } from '../state/popover.svelte'
   import { submitMilestone } from '../state/submit.svelte'
@@ -9,7 +10,7 @@
   import Dropdown from './task/Dropdown.svelte'
 
   const picks = dayPicks(new Date())
-  const groupName = $derived(groupOptions(data.groups).find((g) => g.id === drafts.milestone.groupId)?.label ?? '')
+  const groupName = $derived(groupOptions(data.groups.filter(canManage)).find((g) => g.id === drafts.milestone.groupId)?.label ?? '')
 
   function onsubmit(event: SubmitEvent) {
     event.preventDefault()
@@ -38,7 +39,7 @@
       {#snippet label()}<span aria-hidden="true">◼</span> {groupName || 'Group'}{/snippet}
       {#snippet children(close)}
         <button type="button" class="option" role="menuitemradio" aria-checked={drafts.milestone.groupId === null} onclick={() => ((drafts.milestone.groupId = null), close())}>No group</button>
-        {#each groupOptions(data.groups) as { id, label } (id)}
+        {#each groupOptions(data.groups.filter(canManage)) as { id, label } (id)}
           <button type="button" class="option" role="menuitemradio" aria-checked={drafts.milestone.groupId === id} onclick={() => ((drafts.milestone.groupId = id), close())}>{label}</button>
         {/each}
       {/snippet}

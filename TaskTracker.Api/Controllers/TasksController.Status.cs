@@ -42,7 +42,7 @@ public partial class TasksController
         [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] WaitRequest? request,
         [FromHeader(Name = IfMatchHeader), Description(IfMatchDescription)] string? ifMatch,
         CancellationToken ct) =>
-        await RespondAsync(await workflow.WaitAsync(id, request, ifMatch, ct), ct);
+        await RespondAsync(await OnTaskAsync(id, () => workflow.WaitAsync(id, request, ifMatch, ct), ct), ct);
 
     // POST /api/tasks/5/review
     [HttpPost("{id:int}/review")]
@@ -91,5 +91,5 @@ public partial class TasksController
     // The rules: which statuses each move may start from are in StatusMoves, and that a move that
     // would leave the task invalid is a 409 in TaskWorkflow.MoveAsync.
     private async Task<ActionResult<TaskResponse>> MoveAsync(int id, StatusMove move, string? ifMatch, CancellationToken ct) =>
-        await RespondAsync(await workflow.MoveAsync(id, move, ifMatch, ct), ct);
+        await RespondAsync(await OnTaskAsync(id, () => workflow.MoveAsync(id, move, ifMatch, ct), ct), ct);
 }

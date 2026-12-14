@@ -53,6 +53,12 @@ public static class ServiceResultExtensions
                     detail: problem.Detail,
                     statusCode: StatusCodes.Status412PreconditionFailed);
 
+            case ProblemKind.Forbidden:
+                return controller.Problem(
+                    title: problem.Title,
+                    detail: problem.Detail,
+                    statusCode: StatusCodes.Status403Forbidden);
+
             default:
                 throw new ArgumentOutOfRangeException(nameof(problem), problem.Kind, "Unknown problem kind.");
         }

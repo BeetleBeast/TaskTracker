@@ -4,6 +4,7 @@
   import { eventsOf } from '../../lib/calendar'
   import { groupOptions, milestoneOptions } from '../../lib/groups'
   import { PRIORITY_BANDS, priorityLabel } from '../../lib/priority'
+  import { offeredGroups, offeredMilestones } from '../../lib/sharing'
   import { ALL_STATUSES, STATUS_LABELS } from '../../lib/status'
   import { canMove } from '../../lib/status-moves'
   import type { TaskForm } from '../../lib/task-edit'
@@ -20,6 +21,11 @@
   /** A Done task takes no changes but to its groups, milestone, assignee and blockers. */
   const locked = $derived(task.status === 'Done')
   const statuses = $derived(ALL_STATUSES.filter((s) => s === task.status || (s !== 'Done' && canMove(task.status, s))))
+  /** Those it may be aimed at, and the one it is aimed at. */
+  const milestones = $derived.by(() => {
+    const offered = offeredMilestones(task, data.milestones, data.groups)
+    return data.milestones.filter((m) => m.id === form.milestoneId || offered.includes(m))
+  })
   const groupNames = $derived(
     groupOptions(data.groups)
       .filter((g) => form.groupIds.includes(g.id))
@@ -79,19 +85,19 @@
     <span>Groups</span>
     <Dropdown class="value" title="Change the groups">
       {#snippet label()}{groupNames || 'None'}{/snippet}
-      {#snippet children()}<GroupChecks bind:selected={form.groupIds} />{/snippet}
+      {#snippet children()}<GroupChecks bind:selected={form.groupIds} offered={offeredGroups(task, data.groups)} />{/snippet}
     </Dropdown>
   </div>
   <label class="prop">
     <span>Milestone</span>
     <select bind:value={form.milestoneId}>
-      <option value={null}>None</option>
-      {#each milestoneOptions(data.milestones, data.groups) as { id, label } (id)}
+      <option value={null}>{task.hiddenMilestone ? 'A private milestone' : 'None'}</option>
+      {#each milestoneOptions(milestones, data.groups) as { id, label } (id)}
         <option value={id}>{label}</option>
       {/each}
     </select>
   </label>
-  <MoreFields bind:form {locked} selfId={task.id} />
+  <MoreFields bind:form {locked} selfId={task.id} {task} />
 </div>
 
 <style>

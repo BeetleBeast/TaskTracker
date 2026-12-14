@@ -11,9 +11,11 @@
   import { startAlerts } from './state/alerts.svelte'
   import { bump, data, loadReference } from './state/data.svelte'
   import { openPopover, popover } from './state/popover.svelte'
+  import { startRefresh, uiBusy } from './state/refresh.svelte'
   import { changes, undoChange } from './state/group-changes.svelte'
   import { health } from './state/health.svelte'
   import { clearOnEscape } from './state/selection.svelte'
+  import { reloadShared } from './state/sharing.svelte'
   import { checkSignedIn, session, signedIn } from './state/session.svelte'
   import { statusNotice, undoMove } from './state/status-changes.svelte'
   import { view, writeAddress } from './state/view.svelte'
@@ -59,7 +61,16 @@
   onMount(() => {
     checkSignedIn()
     load()
-    return startAlerts()
+    const stopAlerts = startAlerts()
+    const stopRefresh = startRefresh({
+      // What others changed in a shared project. A failure waits for the next minute.
+      reload: () => reloadShared().catch((e) => console.warn('Could not read everything again.', e)),
+      busy: () => session.needsLogin || uiBusy(),
+    })
+    return () => {
+      stopAlerts()
+      stopRefresh()
+    }
   })
 </script>
 

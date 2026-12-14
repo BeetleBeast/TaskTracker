@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Microsoft.AspNetCore.Mvc;
 using TaskTracker.Api.Dtos;
+using TaskTracker.Api.Infrastructure;
 using TaskTracker.Api.Repositories;
 using TaskTracker.Api.Service;
 
@@ -11,7 +12,7 @@ namespace TaskTracker.Api.Controllers;
 // rules, and this class only turns its result into an HTTP response.
 [ApiController]
 [Route("api/[controller]")]
-public class GroupsController(IGroupRepository groups, GroupWorkflow workflow) : ApiControllerBase
+public class GroupsController(IGroupRepository groups, GroupWorkflow workflow, SharedAccess access) : ApiControllerBase
 {
     // GET /api/groups?archived=false
     [HttpGet]
@@ -53,7 +54,8 @@ public class GroupsController(IGroupRepository groups, GroupWorkflow workflow) :
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<GroupResponse>> Create(GroupRequest request, CancellationToken ct)
     {
-        var result = await workflow.CreateAsync(request, ct);
+        var target = await access.OfPlaceAsync(request.ParentId, ct);
+        var result = await access.RunAsync(target, Need.Manage, ParentRef(request), () => workflow.CreateAsync(request, ct), ct);
         if (result.Problem is { } problem) return this.ToActionResult(problem);
 
         var row = result.Value!;
@@ -76,10 +78,17 @@ public class GroupsController(IGroupRepository groups, GroupWorkflow workflow) :
         [FromHeader(Name = IfMatchHeader), Description(IfMatchDescription)] string? ifMatch,
         CancellationToken ct)
     {
-        var result = await workflow.UpdateAsync(id, request, ifMatch, ct);
+        if (await access.OfGroupAsync(id, ct) is not { } target) return NotFound();
+        // The ids checked are the ones sent, not what is put back below.
+        var refs = ParentRef(request);
+        if (await access.AdaptGroupAsync(target, id, request, ct) is { } refused) return this.ToActionResult(refused);
+        var result = await access.RunAsync(target, Need.Manage, refs, () => workflow.UpdateAsync(id, request, ifMatch, ct), ct);
         if (result.Problem is { } problem) return this.ToActionResult(problem);
 
         var row = result.Value!;
+        // The work saw the owner's rows alone; the counts are the caller's to see, filings included.
+        if (access.Involved)
+            row = row with { Counts = await groups.CountTasksAsync(id, ct) };
         SetETag(row.Group.RowVersion);
         return row.ToResponse();
     }
@@ -97,7 +106,12 @@ public class GroupsController(IGroupRepository groups, GroupWorkflow workflow) :
         [FromHeader(Name = IfMatchHeader), Description(IfMatchDescription)] string? ifMatch,
         CancellationToken ct)
     {
-        var result = await workflow.DeleteAsync(id, ifMatch, ct);
+        if (await access.OfGroupAsync(id, ct) is not { } target) return NotFound();
+        var need = access.IsProject(id) ? Need.Own : Need.Manage;
+        var result = await access.RunAsync(target, need, () => workflow.DeleteAsync(id, ifMatch, ct), ct);
         return this.ToActionResult(result);
     }
+
+    private static List<Ref> ParentRef(GroupRequest request) =>
+        request.ParentId is { } parent ? [new(nameof(GroupRequest.ParentId), RefKind.Group, parent)] : [];
 }

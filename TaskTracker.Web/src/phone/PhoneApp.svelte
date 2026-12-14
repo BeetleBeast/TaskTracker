@@ -7,6 +7,7 @@
   import ConnectionProblem from '../shell/ConnectionProblem.svelte'
   import PopoverHost from '../shell/PopoverHost.svelte'
   import { bump, data, loadReference } from '../state/data.svelte'
+  import { startRefresh, uiBusy } from '../state/refresh.svelte'
   import { checkSignedIn, rememberUser, session, signedIn } from '../state/session.svelte'
   import { preferences } from './storage'
   import type { Group } from '../api/types'
@@ -73,7 +74,13 @@
     const timer = setInterval(() => {
       if (phone.entries.some((e) => e.state === 'waiting')) void outbox.flush()
     }, 60_000)
+    // What others changed in a shared project. The All tab is the web app, which does this itself.
+    const stopRefresh = startRefresh({
+      reload: () => loadGroups().then(bump),
+      busy: () => !ready || phone.tab === 'all' || phone.adding || !!phone.progressTask || phone.outboxOpen || session.needsLogin || uiBusy(),
+    })
     return () => {
+      stopRefresh()
       document.removeEventListener('visibilitychange', onvisible)
       clearInterval(timer)
     }

@@ -119,6 +119,8 @@
       <div class="main">
         {#if parent}
           <button type="button" class="back link" onclick={() => show(parent.id)}>← {parent.title}</button>
+        {:else if task.hiddenParent}
+          <p class="muted">Part of a private task</p>
         {/if}
         <h3 class="title"><StatusGlyph status={task.status} size={18} /> <span>{task.title}</span></h3>
         {#if task.description}

@@ -12,8 +12,11 @@ namespace TaskTracker.Api.Service;
 /// operation either saves its changes and returns the task, or saves nothing and returns the
 /// <see cref="ServiceProblem"/> that stopped it.
 /// </summary>
-public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, TimeProvider time)
+public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, TimeProvider time, ITaskNames? names = null)
 {
+    // How messages name other tasks: all of them, unless this is a write into another account's project.
+    private readonly ITaskNames shown = names ?? new TaskNames();
+
     // Guards the parent-loop check against bad data; real trees are nowhere near this deep.
     public const int MaxNesting = 1000;
 
@@ -726,6 +729,10 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
             if (await CheckMoveTargetAsync(hold.MilestoneId, moveTo, ct) is { } badTarget)
                 return badTarget;
 
+            // A member may not move the owner's private tasks about.
+            if (hold.OpenSiblings.Any(sibling => !shown.SeesTask(sibling)))
+                return MilestoneNotReady(task.Id, hold);
+
             // Moved like Reach moves them: a Log note each, their version moves on and their updatedAt stays.
             foreach (var sibling in await tasks.GetOpenMilestoneTasksForUpdateAsync(hold.MilestoneId, task.Id, ct))
             {
@@ -733,7 +740,9 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
                 tasks.AddNote(new TaskNote
                 {
                     TaskId = sibling.Id,
-                    Body = $"Moved from milestone '{hold.MilestoneName}' when it was reached.",
+                    Body = shown.SeesMilestone(hold.MilestoneId)
+                        ? MovedNote.For(hold.MilestoneName)
+                        : MovedNote.Unnamed,
                     Kind = NoteKind.Log,
                     CreatedAt = Now,
                 });
@@ -783,14 +792,14 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
             // Completing is doing the work, so an open blocker stops it. Skipping isn't: it is
             // deciding not to do this occurrence.
             if (!skip && await open.OpenBlockersAsync(task, ct) is { Count: > 0 } openBlockers)
-                return Refused(Blocked(openBlockers), $"Task {task.Id} is blocked by open tasks: {string.Join(", ", openBlockers)}.");
+                return Refused(Blocked(openBlockers), $"Task {task.Id} is blocked by open tasks: {shown.List(openBlockers)}.");
 
             openSubtasks = await open.OpenSubtasksAsync(task, ct);
 
             if (openSubtasks.Count > 0 && !skip)
                 return Refused(
-                    ServiceProblem.Conflict("Task has open subtasks", $"Complete or cancel its subtasks first: {string.Join(", ", openSubtasks)}."),
-                    $"Task {task.Id} has open subtasks: {string.Join(", ", openSubtasks)}.");
+                    ServiceProblem.Conflict("Task has open subtasks", $"Complete or cancel its subtasks first: {shown.List(openSubtasks)}."),
+                    $"Task {task.Id} has open subtasks: {shown.List(openSubtasks)}.");
 
             // A milestone's finish task is its last task: it waits for the milestone's other open tasks.
             if (!skip)
@@ -798,7 +807,7 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
                 hold = await open.FinishHoldAsync(task, ct);
                 if (hold is { OpenSiblings.Count: > 0 })
                     return Refused(MilestoneNotReady(task.Id, hold),
-                        $"Task {task.Id} finishes milestone '{hold.MilestoneName}', which still has open tasks: {string.Join(", ", hold.OpenSiblings)}.");
+                        $"Task {task.Id} finishes {(shown.SeesMilestone(hold.MilestoneId) ? $"milestone '{hold.MilestoneName}'" : "a private milestone")}, which still has open tasks: {shown.List(hold.OpenSiblings)}.");
             }
         }
 
@@ -817,7 +826,7 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
         {
             return Refused(ServiceProblem.Conflict(
                 "Task has open subtasks",
-                $"This is the last occurrence, so skipping it makes the task Done. Complete or cancel its subtasks first: {string.Join(", ", openSubtasks)}."));
+                $"This is the last occurrence, so skipping it makes the task Done. Complete or cancel its subtasks first: {shown.List(openSubtasks)}."));
         }
         catch (InvalidOperationException ex)
         {
@@ -847,9 +856,9 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
         return new FinishOutcome(null, finished);
     }
 
-    private static ServiceProblem MilestoneNotReady(int taskId, FinishHold hold) => ServiceProblem.Conflict(
+    private ServiceProblem MilestoneNotReady(int taskId, FinishHold hold) => ServiceProblem.Conflict(
         "Milestone has open tasks",
-        $"Task {taskId} finishes milestone '{hold.MilestoneName}' ({hold.MilestoneId}), which still has open tasks: {string.Join(", ", hold.OpenSiblings)}. " +
+        $"Task {taskId} finishes {(shown.SeesMilestone(hold.MilestoneId) ? $"milestone '{hold.MilestoneName}' ({hold.MilestoneId})" : "a private milestone")}, which still has open tasks: {shown.List(hold.OpenSiblings)}. " +
         "Send moveOpenTasksTo (the id of the milestone they move to), finish or cancel them, or take them off the milestone first.");
 
     // Checks where the open tasks of milestone `from` are asked to go when its finish task is completed. Null when fine.
@@ -1076,9 +1085,9 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
         return await tasks.GetOpenTaskIdsAsync(ids, ct) is { Count: > 0 } open ? Blocked(open) : null;
     }
 
-    private static ServiceProblem Blocked(IReadOnlyCollection<int> openBlockers) => ServiceProblem.Conflict(
+    private ServiceProblem Blocked(IReadOnlyCollection<int> openBlockers) => ServiceProblem.Conflict(
         "Task is blocked",
-        $"It is blocked by open tasks: {string.Join(", ", openBlockers)}. Finish or cancel them first, or take them off its blockedBy list.");
+        $"It is blocked by open tasks: {shown.List(openBlockers)}. Finish or cancel them first, or take them off its blockedBy list.");
 
     // Adds an error on GroupIds naming the groups that don't exist.
     private async Task CheckGroupsExistAsync(IReadOnlyCollection<int>? groupIds, ValidationErrors errors, CancellationToken ct)
@@ -1097,6 +1106,9 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
     // "Task 9 does not exist." or "Tasks 9, 12 do not exist."
     private static string DoNotExist(string noun, IReadOnlyList<int> missing) =>
         missing.Count == 1 ? $"{noun} {missing[0]} does not exist." : $"{noun}s {string.Join(", ", missing)} do not exist.";
+
+    // "Task 9", or for one the caller can't see, no number at all.
+    private string Named(int taskId) => shown.SeesTask(taskId) ? $"Task {taskId}" : "A private task";
 
     // Returns a message if `parentId` can't be the parent of `taskId` (null taskId = new task).
     private async Task<string?> CheckParentAsync(int? taskId, int parentId, StatusType status, CancellationToken ct)
@@ -1123,8 +1135,8 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
             // (A Cancelled or Done subtask is fine: it isn't open work.)
             if (row.Status == StatusType.Done && CannotBeUnderDone(status))
                 return depth == 0
-                    ? $"Task {parentId} is Done, so it can't take new open subtasks."
-                    : $"Task {id}, above this task, is Done, so it can't take on open work. Reopen it first.";
+                    ? $"{Named(parentId)} is Done, so it can't take new open subtasks."
+                    : $"{Named(id)}, above this task, is Done, so it can't take on open work. Reopen it first.";
 
             current = row.ParentId;
         }

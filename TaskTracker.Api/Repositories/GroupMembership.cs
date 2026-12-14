@@ -79,9 +79,13 @@ namespace TaskTracker.Api.Repositories
             if (groupIds.Count > 0)
             {
                 var ids = groupIds.ToArray();
+                // Shared tasks the reader filed in a group of their own count as in it, for them only.
                 var rows = await db.TaskGroups.AsNoTracking()
                     .Where(m => ids.Contains(m.GroupId))
                     .Select(m => new { m.GroupId, m.TaskId })
+                    .Concat(db.Filings.AsNoTracking()
+                        .Where(f => ids.Contains(f.GroupId))
+                        .Select(f => new { f.GroupId, f.TaskId }))
                     .ToListAsync(ct);
 
                 directlyIn = rows

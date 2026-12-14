@@ -81,6 +81,57 @@ public class UpgradeScriptTests
         Assert.Equal(2601, error.Number);
     });
 
+    // An account, a group, a task, a membership and a filing, as raw SQL: ids are 1, 1 and 1.
+    private const string SharedRows = """
+        INSERT INTO AspNetUsers (Id, EmailConfirmed, PhoneNumberConfirmed, TwoFactorEnabled, LockoutEnabled, AccessFailedCount)
+            VALUES (N'a', 0, 0, 0, 0, 0);
+        INSERT INTO Groups (Name, Archived, Links) VALUES (N'Home', 0, N'[]');
+        INSERT INTO Tasks (Title, Status, History_CreatedAt, History_UpdatedAt, Rank, Links, Reminders, Tags, RepeatFrom, CompletionCount)
+            VALUES (N't', N'ToDo', '2026-12-01', '2026-12-01', 1, N'[]', N'[]', N'[]', N'Schedule', 0);
+        INSERT INTO GroupMembers (GroupId, UserId, CoOwner) VALUES (1, N'a', 0);
+        INSERT INTO TaskFilings (TaskId, GroupId) VALUES (1, 1);
+        """;
+
+    private static Task<int> CountSharedAsync(TaskDbContext db) => db.Database.SqlQueryRaw<int>(
+        "SELECT (SELECT COUNT(*) FROM GroupMembers) * 10 + (SELECT COUNT(*) FROM TaskFilings) AS Value").SingleAsync();
+
+    [Fact]
+    public Task Running_every_upgrade_twice_keeps_members_filings_and_usernames() => WithDatabase(async db =>
+    {
+        await TestSqlServer.RunUpgradeScriptsAsync(db);
+        await db.Database.ExecuteSqlRawAsync(SharedRows);
+        await db.Database.ExecuteSqlRawAsync("UPDATE AspNetUsers SET Handle = N'beetle'");
+
+        await TestSqlServer.RunUpgradeScriptsAsync(db);
+
+        Assert.Equal(11, await CountSharedAsync(db));
+        Assert.Equal("beetle", await db.Database.SqlQueryRaw<string>("SELECT Handle AS Value FROM AspNetUsers").SingleAsync());
+    }, "schema-v0.5.0.sql");
+
+    [Theory]
+    [InlineData("DELETE FROM Tasks", 10)]
+    [InlineData("DELETE FROM Groups", 0)]
+    public Task Deleting_a_task_or_a_group_removes_its_filings_and_members(string delete, int left) => WithDatabase(async db =>
+    {
+        await db.Database.ExecuteSqlRawAsync(SharedRows);
+
+        await db.Database.ExecuteSqlRawAsync(delete);
+
+        Assert.Equal(left, await CountSharedAsync(db));
+    });
+
+    [Fact]
+    public Task A_username_is_unique_ignoring_case_and_optional() => WithDatabase(async db =>
+    {
+        const string insert = "INSERT INTO AspNetUsers (Id, Handle, EmailConfirmed, PhoneNumberConfirmed, TwoFactorEnabled, LockoutEnabled, AccessFailedCount) VALUES ";
+        await db.Database.ExecuteSqlRawAsync(insert + "(N'a', NULL, 0, 0, 0, 0, 0), (N'b', NULL, 0, 0, 0, 0, 0), (N'c', N'Beetle', 0, 0, 0, 0, 0)");
+
+        var error = await Assert.ThrowsAsync<SqlException>(
+            () => db.Database.ExecuteSqlRawAsync(insert + "(N'd', N'beetle', 0, 0, 0, 0, 0)"));
+
+        Assert.Equal(2601, error.Number);
+    });
+
     private static Task<List<string>> UniqueIndexesAsync(TaskDbContext db) => db.Database.SqlQueryRaw<string>("""
         SELECT t.name + '.' + i.name + '(' +
                STRING_AGG(c.name, ',') WITHIN GROUP (ORDER BY ic.key_ordinal) + ')' + ISNULL(i.filter_definition, '') AS Value

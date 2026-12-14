@@ -9,6 +9,7 @@
   import { changes } from '../../state/group-changes.svelte'
   import { openPopover, popover } from '../../state/popover.svelte'
   import { clearSelection, selected } from '../../state/selection.svelte'
+  import { canDelete } from '../../lib/sharing'
   import { askWait, deleteTasks, moveTasks, statusNotice } from '../../state/status-changes.svelte'
 
   // What can be done with the selected cards at once. Only tasks with a card on the Board are changed,
@@ -108,7 +109,9 @@
       >
         Add to group
       </button>
-      <button type="button" bind:this={remove} disabled={busy} onclick={askDelete}>Delete…</button>
+      {#if tasks.every(canDelete)}
+        <button type="button" bind:this={remove} disabled={busy} onclick={askDelete}>Delete…</button>
+      {/if}
       <button type="button" class="quiet" aria-keyshortcuts="Escape" onclick={clearSelection}>Clear</button>
     {/if}
   </div>

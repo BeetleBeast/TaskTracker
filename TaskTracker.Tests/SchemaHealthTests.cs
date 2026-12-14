@@ -125,6 +125,19 @@ public class SchemaHealthTests : IClassFixture<ApiFixture>
             await AssertSchemaUnhealthy(http, "DeviceTokens");
         });
 
+    [Theory]
+    [InlineData("DROP TABLE [TaskFilings]", "TaskFilings")]
+    [InlineData("DROP TABLE [GroupMembers]", "GroupMembers")]
+    [InlineData("DROP INDEX [IX_AspNetUsers_Handle] ON [AspNetUsers]; ALTER TABLE [AspNetUsers] DROP COLUMN [Handle]", "AspNetUsers.Handle")]
+    public Task A_missing_sharing_table_or_column_names_the_V0_7_0_script(string broken, string missing) =>
+        WithDatabase(broken, async (http, log) =>
+        {
+            var message = await LoggedAtStart(log, missing);
+            Assert.Contains("upgrade-to-v0.7.0.sql", message);
+
+            await AssertSchemaUnhealthy(http, missing);
+        });
+
     [Fact]
     public async Task A_database_built_from_schema_sql_passes_the_schema_check()
     {

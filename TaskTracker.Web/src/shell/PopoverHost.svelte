@@ -13,6 +13,7 @@
   import ShortcutsPopover from '../popovers/ShortcutsPopover.svelte'
   import TaskPopover from '../popovers/TaskPopover.svelte'
   import TaskView from '../popovers/TaskView.svelte'
+  import UsernamePopover from '../popovers/UsernamePopover.svelte'
   import WaitingPopover from '../popovers/WaitingPopover.svelte'
   import { closeGroup, closeMilestone } from '../state/manage.svelte'
   import { closePopover, popover, type PopoverKind } from '../state/popover.svelte'
@@ -33,6 +34,7 @@
     app: 'Alerts and app',
     finishGate: 'Can’t finish yet',
     password: 'Change password',
+    username: 'Username',
   }
 
   /** Closing an open task, group or milestone keeps what was typed about it. */
@@ -77,6 +79,8 @@
           <FinishGatePopover />
         {:else if popover.open === 'password'}
           <PasswordPopover />
+        {:else if popover.open === 'username'}
+          <UsernamePopover />
         {/if}
       {/snippet}
     </Popover>
