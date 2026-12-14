@@ -102,6 +102,37 @@ public class LiveUpdateTests
     }
 
     [Fact]
+    public async Task The_admin_hears_of_a_request_and_others_do_not()
+    {
+        await using var factory = await OwnerSeamTests.StartAsync(SignUpTests.Open());
+        await CreateUserAsync(factory, SignUpTests.Admin);
+        await CreateUserAsync(factory, "other@signup.test");
+        using var admin = await Listening.OpenAsync(await SignedInAsync(factory, SignUpTests.Admin));
+        using var other = await Listening.OpenAsync(await SignedInAsync(factory, "other@signup.test"));
+
+        await Ok(SignUpTests.AskAsync(factory));
+
+        Assert.True(await admin.HearsAsync());
+        Assert.False(await other.HearsAsync(Quiet));
+    }
+
+    [Fact]
+    public async Task The_admin_hears_when_a_request_is_handled_elsewhere()
+    {
+        await using var factory = await OwnerSeamTests.StartAsync(SignUpTests.Open());
+        await CreateUserAsync(factory, SignUpTests.Admin);
+        await Ok(SignUpTests.AskAsync(factory));
+        var here = await SignedInAsync(factory, SignUpTests.Admin);
+        var there = await SignedInAsync(factory, SignUpTests.Admin);
+        var id = System.Text.Json.JsonDocument.Parse(await here.GetStringAsync("/api/account/requests")).RootElement[0].GetProperty("id").GetString();
+        using var listening = await Listening.OpenAsync(there);
+
+        await Ok(here.DeleteAsync($"/api/account/requests/{id}"));
+
+        Assert.True(await listening.HearsAsync());
+    }
+
+    [Fact]
     public async Task Nobody_hears_of_what_they_cannot_see()
     {
         await using var s = await StartAsync();

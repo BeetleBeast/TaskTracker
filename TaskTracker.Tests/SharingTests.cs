@@ -47,6 +47,22 @@ public class SharingTests
     }
 
     [Fact]
+    public async Task A_waiting_account_cannot_be_added_by_its_exact_username()
+    {
+        await using var s = await StartAsync();
+        await CreateUserAsync(s.Factory, EmailC);
+        await NameAsync(await SignedInAsync(s.Factory, EmailC), "carol");
+        await NameAsync(s.A, "anna");
+        await MakeWaitingAsync(s.Factory, EmailC);
+
+        var response = await s.A.PutAsJsonAsync($"/api/groups/{s.Project}/members", new { username = "carol", coOwner = false });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("Nobody has the username carol.", await response.Content.ReadAsStringAsync());
+        Assert.DoesNotContain("carol", await Text(s.A.GetAsync($"/api/groups/{s.Project}/members")));
+    }
+
+    [Fact]
     public async Task No_sharing_response_holds_an_email()
     {
         await using var s = await StartAsync();

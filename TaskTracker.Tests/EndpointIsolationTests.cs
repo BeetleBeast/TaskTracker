@@ -139,6 +139,7 @@ public class EndpointIsolationTests
         // Names nothing and says only "changed", to whoever can see the change: LiveUpdateTests.
         || route.Contains("api/events", StringComparison.Ordinal)
         // Act on the signed-in account itself: AccountSignInTests, AccountCommandTests and DeviceTokenTests.
+        // Signing up and the admin's list of requests: SignUpTests.
         || route.Contains("api/account", StringComparison.OrdinalIgnoreCase)
         // The secret picks the owner: AccountsIsolationTests.Each_account_has_its_own_calendar_feed.
         || route.EndsWith("api/calendar/feed/{token}.ics", StringComparison.Ordinal)

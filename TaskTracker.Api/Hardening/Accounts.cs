@@ -44,6 +44,9 @@ public static class AccountStatus
     /// itself and switches nothing off.
     /// </summary>
     public static bool IsDisabled(AppUser user) => user.LockoutEnd == DateTimeOffset.MaxValue;
+
+    /// <summary>Whether the account was asked for on the sign-in screen and is still to be approved.</summary>
+    public static bool IsWaiting(AppUser user) => user.RequestedAt is not null;
 }
 
 /// <summary>Registers ASP.NET Core Identity for <see cref="AppUser"/>.</summary>
@@ -241,13 +244,19 @@ public static class AccountTool
         return 0;
     }
 
-    // The same rules as choosing one in the app.
-    private static async Task<string?> UsernameProblemAsync(string username, TaskDbContext db)
+    /// <summary>What is wrong with how a username is written, or null. The same rules as choosing one in the app.</summary>
+    internal static string? UsernameRuleProblem(string username)
     {
         var request = new UsernameRequest { Username = username };
         var problems = new List<ValidationResult>();
-        if (!Validator.TryValidateObject(request, new ValidationContext(request), problems, validateAllProperties: true))
-            return problems[0].ErrorMessage;
+        return Validator.TryValidateObject(request, new ValidationContext(request), problems, validateAllProperties: true)
+            ? null
+            : problems[0].ErrorMessage;
+    }
+
+    private static async Task<string?> UsernameProblemAsync(string username, TaskDbContext db)
+    {
+        if (UsernameRuleProblem(username) is { } rule) return rule;
         return await db.Users.AnyAsync(u => u.Handle == username) ? $"The username {username} is taken." : null;
     }
 
@@ -280,6 +289,7 @@ public static class AccountTool
 
     private static async Task<int> DisableAsync(AppUser user, TextWriter output, UserManager<AppUser> users)
     {
+        user.RequestedAt = null; // switched off on purpose: no longer a request to answer
         await users.SetLockoutEnabledAsync(user, true);
         await users.SetLockoutEndDateAsync(user, DateTimeOffset.MaxValue);
         var result = await users.UpdateSecurityStampAsync(user);
@@ -288,9 +298,11 @@ public static class AccountTool
 
     private static async Task<int> EnableAsync(AppUser user, TextWriter output, UserManager<AppUser> users)
     {
+        var waiting = AccountStatus.IsWaiting(user);
+        user.RequestedAt = null;
         await users.ResetAccessFailedCountAsync(user);
         var result = await users.SetLockoutEndDateAsync(user, null);
-        return await ReportAsync(result, output, $"Enabled {user.Email}.");
+        return await ReportAsync(result, output, $"{(waiting ? "Approved" : "Enabled")} {user.Email}.");
     }
 
     private static async Task<string> DescribeAsync(AppUser user, TaskDbContext db) =>

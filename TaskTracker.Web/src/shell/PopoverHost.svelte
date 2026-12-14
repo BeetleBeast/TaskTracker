@@ -10,6 +10,7 @@
   import FinishGatePopover from '../popovers/FinishGatePopover.svelte'
   import PasswordPopover from '../popovers/PasswordPopover.svelte'
   import Popover from '../popovers/Popover.svelte'
+  import RequestsPopover from '../popovers/RequestsPopover.svelte'
   import ShortcutsPopover from '../popovers/ShortcutsPopover.svelte'
   import TaskPopover from '../popovers/TaskPopover.svelte'
   import TaskView from '../popovers/TaskView.svelte'
@@ -35,11 +36,12 @@
     finishGate: 'Can’t finish yet',
     password: 'Change password',
     username: 'Username',
+    requests: 'Waiting for approval',
   }
 
   /** Closing an open task, group or milestone keeps what was typed about it. */
   const closers: Partial<Record<PopoverKind, () => void>> = { view: closeTask, edit: closeTask, editGroup: closeGroup, editMilestone: closeMilestone }
-  const medium: readonly PopoverKind[] = ['task', 'group', 'milestone', 'editGroup', 'editMilestone', 'calendar', 'app', 'finishGate']
+  const medium: readonly PopoverKind[] = ['task', 'group', 'milestone', 'editGroup', 'editMilestone', 'calendar', 'app', 'finishGate', 'requests']
 </script>
 
 {#if popover.open}
@@ -81,6 +83,8 @@
           <PasswordPopover />
         {:else if popover.open === 'username'}
           <UsernamePopover />
+        {:else if popover.open === 'requests'}
+          <RequestsPopover />
         {/if}
       {/snippet}
     </Popover>

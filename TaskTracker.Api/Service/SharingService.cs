@@ -79,7 +79,7 @@ public class SharingService(TaskDbContext db, ICurrentUser currentUser, Handover
             return ServiceProblem.Conflict("Choose a username first", "Choose a username first. The people you share with see it instead of your email.");
 
         var name = request.Username.Trim();
-        var person = await db.Users.Where(u => u.Handle == name).Select(u => new { u.Id, u.Handle }).SingleOrDefaultAsync(ct);
+        var person = await db.Users.Where(u => u.Handle == name && u.RequestedAt == null).Select(u => new { u.Id, u.Handle }).SingleOrDefaultAsync(ct);
         if (person is null) return Invalid($"Nobody has the username {name}.");
         if (person.Id == Me) return Invalid("That is you.");
         if (person.Id == ownerId) return Invalid($"{person.Handle} owns this project.");

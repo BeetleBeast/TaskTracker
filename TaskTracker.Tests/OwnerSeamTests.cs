@@ -41,6 +41,16 @@ public class OwnerSeamTests
         return user.Id;
     }
 
+    /// <summary>Puts an account in the state a sign-up leaves it in: switched off, with the date it asked.</summary>
+    internal static async Task MakeWaitingAsync(HardenedApiFactory factory, string email)
+    {
+        using var scope = factory.Services.CreateScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+        var user = (await users.FindByEmailAsync(email))!;
+        user.RequestedAt = new DateTime(2026, 12, 14, 12, 0, 0);
+        Assert.True((await users.SetLockoutEndDateAsync(user, DateTimeOffset.MaxValue)).Succeeded);
+    }
+
     internal static async Task<HttpClient> SignedInAsync(HardenedApiFactory factory, string email)
     {
         var http = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });

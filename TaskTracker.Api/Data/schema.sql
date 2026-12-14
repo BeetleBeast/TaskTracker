@@ -257,6 +257,7 @@ CREATE TABLE [dbo].[AspNetUsers] (
     [LockoutEnabled]       BIT            NOT NULL,
     [AccessFailedCount]    INT            NOT NULL,
     [Handle]               NVARCHAR(30)   NULL,   -- the username other accounts see and share with
+    [RequestedAt]          DATETIME2(7)   NULL,   -- set while a sign-up waits for approval
 
     CONSTRAINT [PK_AspNetUsers] PRIMARY KEY ([Id])
 );

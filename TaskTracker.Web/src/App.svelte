@@ -14,6 +14,7 @@
   import { startRefresh, uiBusy } from './state/refresh.svelte'
   import { changes, undoChange } from './state/group-changes.svelte'
   import { health } from './state/health.svelte'
+  import { loadRequests } from './state/requests.svelte'
   import { clearOnEscape } from './state/selection.svelte'
   import { live } from './state/live'
   import { reloadShared } from './state/sharing.svelte'
@@ -30,9 +31,15 @@
     loadReference().catch((e) => console.error('Could not load groups and milestones.', e))
   }
 
+  // Who is waiting for approval: the server gives that to the admin's account only.
+  function loadWaiting() {
+    if (session.accountsOn) void loadRequests()
+  }
+
   function onsignedin(email: string) {
     signedIn(email)
     load()
+    loadWaiting()
     bump()
   }
 
@@ -60,13 +67,16 @@
   $effect(() => writeAddress())
 
   onMount(() => {
-    checkSignedIn()
+    void checkSignedIn().then(loadWaiting)
     load()
     const stopAlerts = startAlerts()
     const stopRefresh = startRefresh({
       // What others changed in a shared project. A failure waits for the next minute.
       changes: live.subscribe,
-      reload: () => reloadShared().catch((e) => console.warn('Could not read everything again.', e)),
+      reload: () => {
+        loadWaiting()
+        return reloadShared().catch((e) => console.warn('Could not read everything again.', e))
+      },
       busy: () => session.needsLogin || uiBusy(),
     })
     return () => {

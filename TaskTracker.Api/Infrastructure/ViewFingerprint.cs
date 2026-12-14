@@ -13,8 +13,11 @@ namespace TaskTracker.Api.Infrastructure;
 /// </summary>
 public static class ViewFingerprint
 {
-    /// <summary>The context has to be one of that account's, with <see cref="TaskDbContext.LoadAccessAsync"/> done.</summary>
-    public static async Task<string> OfAsync(TaskDbContext db, CancellationToken ct)
+    /// <summary>
+    /// The context has to be one of that account's, with <see cref="TaskDbContext.LoadAccessAsync"/> done. The
+    /// admin also sees who is waiting to be approved.
+    /// </summary>
+    public static async Task<string> OfAsync(TaskDbContext db, bool admin, CancellationToken ct)
     {
         // A row version changes with any change to its row; the other tables only get rows added and removed.
         var view = new object[]
@@ -32,6 +35,9 @@ public static class ViewFingerprint
             await db.Users
                 .Where(u => db.Groups.Any(g => g.OwnerId == u.Id) || db.GroupMembers.Any(m => m.UserId == u.Id))
                 .OrderBy(u => u.Id).Select(u => new { u.Id, u.Handle }).ToListAsync(ct),
+            admin
+                ? await db.Users.Where(u => u.RequestedAt != null).OrderBy(u => u.Id).Select(u => u.Id).ToListAsync(ct)
+                : [],
         };
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(view))));
     }

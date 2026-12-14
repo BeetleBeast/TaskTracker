@@ -186,6 +186,51 @@ public class AccountCommandTests
         Assert.Equal(HttpStatusCode.OK, await StatusAsync(Anonymous(factory), $"/api/calendar/feed/{token}.ics"));
     }
 
+    private static Task<AppUser> UserAsync(HardenedApiFactory factory) =>
+        WithDbAsync(factory, db => db.Users.AsNoTracking().SingleAsync(u => u.Email == Email));
+
+    [Fact]
+    public async Task enable_user_approves_a_waiting_account()
+    {
+        await using var factory = await StartAsync(AccountsOn);
+        await CreateUserAsync(factory, Email);
+        await MakeWaitingAsync(factory, Email);
+
+        var output = await RunAsync(factory, "", "enable-user", Email);
+
+        Assert.StartsWith("Approved", output);
+        var user = await UserAsync(factory);
+        Assert.Null(user.RequestedAt);
+        Assert.Null(user.LockoutEnd);
+        Assert.Equal(HttpStatusCode.OK, await LoginAsync(factory, Password));
+    }
+
+    [Fact]
+    public async Task disable_user_takes_a_waiting_account_off_the_list()
+    {
+        await using var factory = await StartAsync(AccountsOn);
+        await CreateUserAsync(factory, Email);
+        await MakeWaitingAsync(factory, Email);
+
+        await RunAsync(factory, "", "disable-user", Email);
+
+        var user = await UserAsync(factory);
+        Assert.Null(user.RequestedAt);
+        Assert.True(AccountStatus.IsDisabled(user));
+    }
+
+    [Fact]
+    public async Task delete_user_removes_a_waiting_account()
+    {
+        await using var factory = await StartAsync(AccountsOn);
+        await CreateUserAsync(factory, Email);
+        await MakeWaitingAsync(factory, Email);
+
+        await RunAsync(factory, "", "delete-user", Email, "--yes");
+
+        Assert.Equal(0, await WithDbAsync(factory, db => db.Users.CountAsync()));
+    }
+
     [Fact]
     public async Task disable_user_stops_cookie_key_and_calendar_feed_at_once()
     {

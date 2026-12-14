@@ -125,6 +125,16 @@ public class SchemaHealthTests : IClassFixture<ApiFixture>
             await AssertSchemaUnhealthy(http, "DeviceTokens");
         });
 
+    [Fact]
+    public Task A_missing_request_date_names_the_V0_8_0_script() =>
+        WithDatabase("ALTER TABLE [AspNetUsers] DROP COLUMN [RequestedAt]", async (http, log) =>
+        {
+            var message = await LoggedAtStart(log, "RequestedAt");
+            Assert.Contains("upgrade-to-v0.8.0.sql", message);
+
+            await AssertSchemaUnhealthy(http, "RequestedAt");
+        });
+
     [Theory]
     [InlineData("DROP TABLE [TaskFilings]", "TaskFilings")]
     [InlineData("DROP TABLE [GroupMembers]", "GroupMembers")]
