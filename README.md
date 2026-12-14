@@ -153,12 +153,13 @@ Then sign in on the web and on the phone.
 
 What you add while off has no owner. After switching on again, take it back with `docker compose run --rm -T app adopt-rows you@example.com`.
 
-**Managing accounts.** Run these with `docker compose run --rm -T app <command>`; a password is read from standard input, as above.
+**Managing accounts.** Run these with `docker compose run --rm -T app <command>`; a password is read from standard input, as above. `help`, or a command that doesn't exist, prints this list.
 
 | Command | What it does |
 |---|---|
 | `create-user <email>` | A new account with an empty list |
 | `create-user <email> --own-existing` | A new account that gets everything that has no owner |
+| `create-user <email> --username <name>` | A new account with its username already chosen (can be combined with `--own-existing`). Refused, with no account made, when the name is taken or not allowed |
 | `adopt-rows <email>` | Gives an existing account everything that has no owner |
 | `reset-password <email>` | A new password; the account is signed out everywhere |
 | `disable-user <email>` | Browsers, phones, API keys and the calendar address stop at once; nothing is deleted. The people in projects it owns keep working in them |
@@ -175,7 +176,7 @@ The keys that sign the session cookies are kept in the `app-keys` volume, so a r
 
 With accounts on, you can share a group with other people who have an account on your server. What is shared is the group, its subgroups, the tasks in them with their subtasks, their milestones, notes and links. Everything else stays yours.
 
-**Sharing.** Everyone who shares needs a username (account icon → Username): 3 to 30 letters, digits, dot, dash or underscore. It is what others see; your email is never shown, and you still sign in with it. Then open the group, and under **People** add someone by their username.
+**Sharing.** Everyone who shares needs a username (account icon → Username): 3 to 30 letters, digits, dot, dash or underscore. It is what others see; your email is never shown, and you still sign in with it. Then open the group, and under **People** type two or more letters of their username, pick them from the list and add them. That search is open to every owner and co-owner, so people with an account on your server can find each other's usernames; it never shows an email.
 
 | | Owner | Co-owner | Member |
 |---|---|---|---|
@@ -292,6 +293,7 @@ Accounts are off until you set `Auth:Accounts:Enabled=true`, and the API stays o
 ```powershell
 dotnet run --project TaskTracker.Api -- create-user you@example.com
 dotnet run --project TaskTracker.Api -- create-user you@example.com --own-existing   # also give this account everything that has no owner yet
+dotnet run --project TaskTracker.Api -- create-user you@example.com --username anna   # with the username chosen at once
 ```
 
 The other account commands (`reset-password`, `disable-user`, `enable-user`, `delete-user`) are listed under "Accounts in Docker". Each account has a list of its own, and tasks, groups and milestones without an owner are seen by nobody while accounts are on; the log says at start how many there are. Five wrong passwords lock an account for 5 minutes.
@@ -410,8 +412,9 @@ Enums are sent and returned by name (`"InProgress"`), never as numbers. Dates ar
 | `POST /api/calendar/token` | Make a new feed address: `{ "token", "url", "createdAt" }`. Shown only here; the earlier one stops working |
 | `DELETE /api/calendar/token` | Switch the feed off (204) |
 | `GET /api/calendar/feed/{token}.ics` | The feed, with no key or sign-in; 404 for a wrong or replaced token. `dates=Both` (default), `Due` or `Scheduled` |
-| `GET /api/account/username`, `PUT /api/account/username` | Read or choose your username (see "Shared projects"). These and the four below answer 404 with accounts off |
+| `GET /api/account/username`, `PUT /api/account/username` | Read or choose your username (see "Shared projects"). These and the five below answer 404 with accounts off |
 | `GET /api/groups/{id}/members` | Who is in the project the group belongs to |
+| `GET /api/groups/{id}/members/candidates?search=` | Usernames that could be added: at least 2 characters, at most 8 |
 | `PUT /api/groups/{id}/members` | Add a person by username, or change whether they are a co-owner |
 | `DELETE /api/groups/{id}/members/{memberId}` | Remove a person, or leave |
 | `POST /api/groups/{id}/owner` | Hand the project to a member |

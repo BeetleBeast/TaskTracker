@@ -3,7 +3,19 @@
   import type { Group } from '../api/types'
   import { data } from '../state/data.svelte'
   import { openPopover, popover } from '../state/popover.svelte'
-  import { addMember, handOverTo, leaveProject, openSharing, removePerson, sharing } from '../state/sharing.svelte'
+  import {
+    addMember,
+    findPeople,
+    handOverTo,
+    leaveProject,
+    openSharing,
+    peopleSearch,
+    removePerson,
+    sharing,
+  } from '../state/sharing.svelte'
+  import PeopleField from './PeopleField.svelte'
+  import RoleChoices from './RoleChoices.svelte'
+  import Dropdown from './task/Dropdown.svelte'
 
   // Who is in a shared group, and what you may do about it.
 
@@ -24,6 +36,8 @@
     const id = group.id
     untrack(() => {
       asking = null
+      username = ''
+      coOwner = false
       void openSharing(id)
     })
   })
@@ -62,15 +76,32 @@
         {@const you = member.username === sharing.me}
         <li>
           <span class="name">{nameOf(member)}{you ? ' (you)' : ''}</span>
-          <span class="role">{member.coOwner ? 'Co-owner' : 'Member'}</span>
           {#if manages && role === 'owner'}
-            <button type="button" class="link" disabled={sharing.busy} onclick={() => void addMember(member.username ?? '', !member.coOwner)}>
-              {member.coOwner ? 'Make member' : 'Make co-owner'}
-            </button>
-            <button type="button" class="link" disabled={sharing.busy} onclick={() => (asking = { what: 'hand', id: member.id, name: nameOf(member) })}>Make owner</button>
-          {/if}
-          {#if manages && !you && (role === 'owner' || !member.coOwner)}
-            <button type="button" class="link" disabled={sharing.busy} onclick={() => void removePerson(member.id)}>Remove</button>
+            <Dropdown class="role-menu" name="Role of {nameOf(member)}" disabled={sharing.busy}>
+              {#snippet label()}{member.coOwner ? 'Co-owner' : 'Member'} <span aria-hidden="true">▾</span>{/snippet}
+              {#snippet children(close)}
+                <RoleChoices
+                  coOwner={member.coOwner}
+                  onpick={(wanted) => {
+                    close()
+                    if (wanted !== member.coOwner) void addMember(member.username ?? '', wanted)
+                  }}
+                  onhand={() => {
+                    close()
+                    asking = { what: 'hand', id: member.id, name: nameOf(member) }
+                  }}
+                  onremove={() => {
+                    close()
+                    void removePerson(member.id)
+                  }}
+                />
+              {/snippet}
+            </Dropdown>
+          {:else}
+            <span class="role">{member.coOwner ? 'Co-owner' : 'Member'}</span>
+            {#if manages && !you && !member.coOwner}
+              <button type="button" class="link" aria-label="Remove {nameOf(member)}" disabled={sharing.busy} onclick={() => void removePerson(member.id)}>Remove</button>
+            {/if}
           {/if}
         </li>
       {/each}
@@ -86,12 +117,25 @@
         <button type="button" class="link" onclick={() => openPopover('username', popover.opener)}>Choose a username</button>
       </p>
     {:else}
-      <form {onsubmit}>
-        <input type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="30" placeholder="Their username" aria-label="Username of the person to add" bind:value={username} />
+      <form class="add" {onsubmit}>
+        <div class="who">
+          <PeopleField bind:value={username} names={peopleSearch.names} searched={peopleSearch.searched} onsearch={(text) => void findPeople(text)} />
+        </div>
         {#if role === 'owner'}
-          <label class="check"><input type="checkbox" bind:checked={coOwner} /> Co-owner</label>
+          <Dropdown class="role-menu" name="Role of the person to add">
+            {#snippet label()}{coOwner ? 'Co-owner' : 'Member'} <span aria-hidden="true">▾</span>{/snippet}
+            {#snippet children(close)}
+              <RoleChoices
+                {coOwner}
+                onpick={(wanted) => {
+                  coOwner = wanted
+                  close()
+                }}
+              />
+            {/snippet}
+          </Dropdown>
         {/if}
-        <button type="submit" disabled={sharing.busy || !username.trim()}>Add</button>
+        <button type="submit" class="submit" disabled={sharing.busy || !username.trim()}>Add</button>
       </form>
     {/if}
   {/if}
@@ -150,7 +194,6 @@
   }
 
   li,
-  form,
   .row {
     display: flex;
     flex-wrap: wrap;
@@ -158,7 +201,13 @@
     gap: 0.5rem;
   }
 
+  li {
+    min-height: 2rem;
+  }
+
+  /* The name takes the room, so every person's role stands in one column at the right. */
   .name {
+    flex: 1;
     min-width: 0;
     overflow-wrap: anywhere;
   }
@@ -168,13 +217,38 @@
     color: var(--muted);
   }
 
-  .role {
-    margin-right: auto;
+  .sharing :global(.role-menu) {
+    height: 2rem;
+    padding: 0 0.625rem;
+    color: var(--muted);
+    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    font-size: 0.8125rem;
+    white-space: nowrap;
   }
 
-  form input[type='text'] {
-    flex: 1 1 10rem;
+  .sharing :global(.role-menu[aria-expanded='true']) {
+    box-shadow: 0 0 0 2px var(--accent);
+  }
+
+  /* The field with its suggestions on the left; the role and Add stay level with the field. */
+  .add {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+  }
+
+  .who {
+    flex: 1;
     min-width: 0;
+  }
+
+  .submit {
+    height: 2rem;
+    padding: 0 0.875rem;
+    border-radius: 999px;
+    font-size: 0.8125rem;
   }
 
   .ask {

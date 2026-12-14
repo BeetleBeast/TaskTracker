@@ -6,7 +6,9 @@ using Microsoft.AspNetCore.DataProtection.Repositories;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using System.ComponentModel.DataAnnotations;
 using TaskTracker.Api.Data;
+using TaskTracker.Api.Dtos;
 using TaskTracker.Api.Model;
 using TaskTracker.Api.Service;
 
@@ -130,7 +132,8 @@ public static class AccountTool
 {
     private const string Usage = """
         Usage:
-          create-user <email> [--own-existing]   the password is read from standard input
+          create-user <email> [--own-existing] [--username <name>]
+                                                 the password is read from standard input
           adopt-rows <email>                     gives the account everything that has no owner
           reset-password <email>                 the password is read from standard input
           disable-user <email>                   signs the account out everywhere; its rows stay
@@ -141,10 +144,12 @@ public static class AccountTool
                                                  gives a shared project to one of its members
         """;
 
-    private static readonly string[] Commands =
-        ["create-user", "adopt-rows", "reset-password", "disable-user", "enable-user", "delete-user", "list-projects", "hand-over"];
-
-    public static bool IsCommand(string word) => Commands.Contains(word);
+    /// <summary>
+    /// Anything but a setting of the server (<c>--urls</c>, <c>urls=…</c>), so a misspelled command prints the usage
+    /// text instead of starting a second server. Asking for help is a command too.
+    /// </summary>
+    public static bool IsCommand(string word) =>
+        word is "--help" or "-h" or "-?" or "/?" || !(word.StartsWith('-') || word.StartsWith('/') || word.Contains('='));
 
     /// <returns>0 on success, 1 on any failure (the reason is written to <paramref name="output"/>).</returns>
     public static async Task<int> RunAsync(string[] args, TextReader input, TextWriter output, IServiceProvider services)
@@ -156,8 +161,7 @@ public static class AccountTool
 
         return args switch
         {
-            ["create-user", var email] => await CreateAsync(email, false, input, output, users, db),
-            ["create-user", var email, "--own-existing"] => await CreateAsync(email, true, input, output, users, db),
+            ["create-user", var email, .. var options] => await CreateAsync(email, options, input, output, users, db),
             ["adopt-rows", var email] => await ForAccountAsync(email, output, users, async user =>
             {
                 await output.WriteLineAsync($"{user.Email} now owns {await AdoptAsync(user.Id, db)} more rows.");
@@ -208,12 +212,26 @@ public static class AccountTool
     }
 
     private static async Task<int> CreateAsync(
-        string email, bool ownExisting, TextReader input, TextWriter output, UserManager<AppUser> users, TaskDbContext db)
+        string email, string[] options, TextReader input, TextWriter output, UserManager<AppUser> users, TaskDbContext db)
     {
+        var ownExisting = false;
+        string? username = null;
+        for (var i = 0; i < options.Length; i++)
+        {
+            if (options[i] == "--own-existing") ownExisting = true;
+            else if (options[i] == "--username" && i + 1 < options.Length) username = options[++i];
+            else return await FailAsync(output, Usage);
+        }
+
+        // Checked before the account exists, so a refused username leaves nothing half made.
+        if (username is not null && await UsernameProblemAsync(username, db) is { } problem)
+            return await FailAsync(output, problem);
+
         if (await ReadPasswordAsync(input, output) is not { } password) return 1;
 
-        var result = await users.CreateAsync(new AppUser { UserName = email, Email = email }, password);
-        if (await ReportAsync(result, output, $"Created {email}.") != 0) return 1;
+        var result = await users.CreateAsync(new AppUser { UserName = email, Email = email, Handle = username }, password);
+        var created = username is null ? $"Created {email}." : $"Created {email} with the username {username}.";
+        if (await ReportAsync(result, output, created) != 0) return 1;
 
         if (ownExisting)
         {
@@ -221,6 +239,16 @@ public static class AccountTool
             await output.WriteLineAsync($"{email} now owns {adopted} existing rows.");
         }
         return 0;
+    }
+
+    // The same rules as choosing one in the app.
+    private static async Task<string?> UsernameProblemAsync(string username, TaskDbContext db)
+    {
+        var request = new UsernameRequest { Username = username };
+        var problems = new List<ValidationResult>();
+        if (!Validator.TryValidateObject(request, new ValidationContext(request), problems, validateAllProperties: true))
+            return problems[0].ErrorMessage;
+        return await db.Users.AnyAsync(u => u.Handle == username) ? $"The username {username} is taken." : null;
     }
 
     // Everything without an owner, all of it or none of it.

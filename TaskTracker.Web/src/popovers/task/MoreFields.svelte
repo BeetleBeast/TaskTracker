@@ -3,8 +3,9 @@
   import { LOCATION_MAX, mapLink } from '../../lib/location'
   import { reminderDtos, reminderLabel, validateReminders } from '../../lib/reminders'
   import { anchorIn, repeatSummary } from '../../lib/repeat'
-  import { isMine } from '../../lib/sharing'
+  import { newTask, sameOwner } from '../../lib/sharing'
   import type { TaskForm } from '../../lib/task-edit'
+  import { data } from '../../state/data.svelte'
   import BlockedByField from './BlockedByField.svelte'
   import Dropdown from './Dropdown.svelte'
   import RemindersField from './RemindersField.svelte'
@@ -21,6 +22,9 @@
   }: { form: TaskForm; locked?: boolean; selfId?: number | null; task?: Task } = $props()
 
   const map = $derived(mapLink(form.location, form.coordinates))
+  const allGroups = $derived([...data.groups, ...data.archivedGroups])
+  /** For a task being made, whose it will be follows from the chosen groups. */
+  const placed = $derived(task ?? newTask(form.groupIds, allGroups))
 
   const reminderSummary = $derived.by(() => {
     const rows = form.reminders
@@ -87,7 +91,7 @@
     bind:ids={form.blockedBy}
     {selfId}
     hidden={Number(task?.hiddenBlockers ?? 0)}
-    offer={task && ((other) => isMine(other) === isMine(task))}
+    offer={(other) => sameOwner(placed, other, allGroups)}
   />
 </div>
 

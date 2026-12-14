@@ -4,6 +4,7 @@
   import { matchGroups } from '../lib/group-map/find'
   import { drawnParents } from '../lib/group-map/groups-layout'
   import { groupOptions } from '../lib/groups'
+  import { offeredToAll } from '../lib/sharing'
   import { selectedCards } from '../state/board-cards.svelte'
   import { data } from '../state/data.svelte'
   import { addToGroups, changes } from '../state/group-changes.svelte'
@@ -22,7 +23,9 @@
   const tasks = $derived<Task[]>(onBoard ? selectedCards() : [...selected].flatMap((id) => map.tasks.get(id) ?? []))
   const notShown = $derived(selected.size - tasks.length)
   const groupsById = $derived(new Map(data.groups.map((g) => [g.id, g])))
-  const matches = $derived(matchGroups(groupOptions(data.groups), text))
+  /** Those every one of the tasks may be put in: a task of another account stays in its project. */
+  const allowed = $derived(offeredToAll(tasks, data.groups))
+  const matches = $derived(matchGroups(groupOptions(data.groups).filter((g) => allowed.has(g.id)), text))
   const blocked = $derived(changes.busy || tasks.length === 0)
 
   const count = (n: number) => `${n} selected ${n === 1 ? 'task' : 'tasks'}`

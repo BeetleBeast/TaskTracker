@@ -60,6 +60,92 @@ public class AccountCommandTests
         return $"/api/calendar/feed/{document.RootElement.GetProperty("token").GetString()}.ics";
     }
 
+    // Program hands these to the tool, which does one and exits, or prints the usage text.
+    [Theory]
+    [InlineData("create-user")]
+    [InlineData("hand-over")]
+    [InlineData("creat-user")]
+    [InlineData("help")]
+    [InlineData("a@accounts.test")]
+    [InlineData("--help")]
+    [InlineData("-h")]
+    [InlineData("-?")]
+    [InlineData("/?")]
+    public void A_first_word_that_is_no_setting_is_a_command(string word) => Assert.True(AccountTool.IsCommand(word));
+
+    // And these go to the server, which starts.
+    [Theory]
+    [InlineData("--urls")]
+    [InlineData("--environment=Development")]
+    [InlineData("--contentRoot=C:\\app")]
+    [InlineData("urls=http://localhost:5199")]
+    [InlineData("/urls")]
+    public void A_setting_of_the_server_is_not_a_command(string word) => Assert.False(AccountTool.IsCommand(word));
+
+    [Fact]
+    public async Task An_unknown_command_prints_the_usage_text_and_changes_nothing()
+    {
+        await using var factory = await StartAsync(AccountsOn);
+        var output = new StringWriter();
+
+        var code = await AccountTool.RunAsync(["creat-user", Email], new StringReader(Password + "\n"), output, factory.Services);
+
+        Assert.Equal(1, code);
+        Assert.StartsWith("Usage:", output.ToString());
+        Assert.Equal(0, await WithDbAsync(factory, db => db.Users.CountAsync()));
+    }
+
+    [Fact]
+    public async Task create_user_can_set_the_username_at_once()
+    {
+        await using var factory = await StartAsync(AccountsOn);
+
+        var output = await RunAsync(factory, Password + "\n", "create-user", Email, "--username", "anna");
+
+        Assert.Contains("anna", output);
+        var cookie = await SignedInAsync(factory, Email);
+        Assert.Contains("\"username\":\"anna\"", await cookie.GetStringAsync("/api/account/username"));
+    }
+
+    [Theory]
+    [InlineData("--own-existing", "--username", "anna")]
+    [InlineData("--username", "anna", "--own-existing")]
+    public async Task create_user_takes_its_options_in_either_order(string first, string second, string third)
+    {
+        await using var factory = await StartAsync(AccountsOn);
+        await WithDbAsync(factory, db =>
+        {
+            db.Tasks.Add(new TaskItem { Title = "from before", Status = StatusType.ToDo });
+            return db.SaveChangesAsync();
+        });
+
+        await RunAsync(factory, Password + "\n", "create-user", Email, first, second, third);
+
+        var cookie = await SignedInAsync(factory, Email);
+        Assert.Contains("from before", await cookie.GetStringAsync("/api/tasks"));
+        Assert.Contains("\"username\":\"anna\"", await cookie.GetStringAsync("/api/account/username"));
+    }
+
+    [Theory]
+    [InlineData("ab")]
+    [InlineData("anna@accounts.test")]
+    [InlineData("anna smith")]
+    [InlineData("TAKEN")]
+    public async Task create_user_with_a_bad_or_taken_username_creates_no_account(string username)
+    {
+        await using var factory = await StartAsync(AccountsOn);
+        await RunAsync(factory, Password + "\n", "create-user", "first@accounts.test", "--username", "taken");
+        var output = new StringWriter();
+
+        var code = await AccountTool.RunAsync(["create-user", Email, "--username", username],
+            new StringReader(Password + "\n"), output, factory.Services);
+
+        Assert.Equal(1, code);
+        Assert.Contains("username", output.ToString());
+        Assert.DoesNotContain("Usage:", output.ToString());
+        Assert.Equal(1, await WithDbAsync(factory, db => db.Users.CountAsync()));
+    }
+
     [Fact]
     public async Task own_existing_adopts_the_calendar_feed()
     {

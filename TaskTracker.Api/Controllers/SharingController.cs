@@ -46,6 +46,15 @@ public class SharingController(SharingService sharing) : ControllerBase
         return result.Problem is { } problem ? this.ToActionResult(problem) : result.Value!;
     }
 
+    [HttpGet("api/groups/{id:int}/members/candidates")]
+    [EndpointSummary("Find people to add")]
+    [EndpointDescription("Usernames containing the search text (at least 2 characters), those starting with it first, at most 8. Leaves out you, the owner, the people already in the project and disabled accounts, and never holds an email. The owner and co-owners can. 404 for a group you can't see.")]
+    public async Task<ActionResult<IReadOnlyList<string>>> FindPeople(int id, [FromQuery] string? search, CancellationToken ct)
+    {
+        var result = await sharing.CandidatesAsync(id, search, ct);
+        return result.Problem is { } problem ? this.ToActionResult(problem) : Ok(result.Value);
+    }
+
     [HttpPut("api/groups/{id:int}/members")]
     [EndpointSummary("Add or change a person in a shared group")]
     [EndpointDescription("Adds the person with that username to the group and everything below it, or changes whether they are a co-owner. The owner and co-owners can; only the owner makes or changes a co-owner. You need a username yourself (409). A group inside a shared project, or with one inside it, can't be shared (409). Returns who is in it now.")]

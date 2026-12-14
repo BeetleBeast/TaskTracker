@@ -27,8 +27,9 @@ public sealed class AccessScope
 
     private AccessScope(
         string userId, IReadOnlyDictionary<int, ProjectRole> groups, IReadOnlyDictionary<int, ProjectRole> tasks,
-        IReadOnlyDictionary<int, int> projectOf)
+        IReadOnlyDictionary<int, int> projectOf, ILookup<int, int> projectsOfTasks)
     {
+        projects = projectsOfTasks;
         ProjectOf = projectOf;
         UserId = userId;
         Groups = groups;
@@ -36,6 +37,8 @@ public sealed class AccessScope
         GroupIds = [.. groups.Keys];
         TaskIds = [.. tasks.Keys];
     }
+
+    private readonly ILookup<int, int> projects;
 
     public string UserId { get; }
 
@@ -50,6 +53,9 @@ public sealed class AccessScope
 
     public int[] TaskIds { get; }
 
+    /// <summary>The shared groups a task is in, directly or through a parent task; none for one in no shared project.</summary>
+    public IReadOnlyList<int> ProjectsOf(int taskId) => [.. projects[taskId].Order()];
+
     public static async Task<AccessScope> LoadAsync(TaskDbContext db, string userId, CancellationToken ct = default)
     {
         // The projects shared with the account, and its own that are shared with somebody.
@@ -61,7 +67,8 @@ public sealed class AccessScope
             .IgnoreQueryFilters()
             .AsNoTracking()
             .ToListAsync(ct);
-        if (shares.Count == 0) return new AccessScope(userId, None, None, new Dictionary<int, int>());
+        if (shares.Count == 0)
+            return new AccessScope(userId, None, None, new Dictionary<int, int>(), Array.Empty<int>().ToLookup(id => id));
 
         var roots = new Dictionary<int, ProjectRole>();
         foreach (var share in shares)
@@ -109,7 +116,23 @@ public sealed class AccessScope
             }
         }
 
-        return new AccessScope(userId, groups, tasks, projectOf);
+        // The same walk once for each project, as a task can be in several.
+        var inProjects = new List<(int Task, int Project)>();
+        foreach (var project in direct.GroupBy(m => projectOf[m.GroupId]))
+        {
+            var seen = new HashSet<int>();
+            var pending = new Queue<int>(project.Select(m => m.TaskId));
+            while (pending.Count > 0)
+            {
+                var id = pending.Dequeue();
+                if (!seen.Add(id)) continue;
+                inProjects.Add((id, project.Key));
+                foreach (var child in subtasksOf[id])
+                    pending.Enqueue(child);
+            }
+        }
+
+        return new AccessScope(userId, groups, tasks, projectOf, inProjects.ToLookup(x => x.Task, x => x.Project));
     }
 
     private static void Raise(Dictionary<int, ProjectRole> roles, int id, ProjectRole role)

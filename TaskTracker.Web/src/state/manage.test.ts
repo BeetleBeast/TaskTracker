@@ -4,6 +4,7 @@ import type { Group, Milestone } from '../api/types'
 import { data } from './data.svelte'
 import { filter, resetFilter } from './filter.svelte'
 import {
+  addMilestoneTask,
   closeGroup,
   deleteOpenGroup,
   deleteOpenMilestone,
@@ -160,6 +161,25 @@ describe('deleteOpenGroup', () => {
     await deleteOpenGroup(client)
     expect(groupEditor.problems).toEqual(['This group no longer exists.'])
     expect(groupEditor.item).toBeNull()
+  })
+})
+
+describe('addMilestoneTask', () => {
+  it('puts the task in the milestone group when the project is another account', async () => {
+    data.groups = [group({ shared: { role: 'coOwner', ownerName: 'anna' } })]
+    const api = stubApi(undefined, { group: data.groups[0], milestone: milestone({ groupId: 1 }) })
+    data.milestones = [api.server.milestone]
+    await openMilestone(5, null, api.client)
+    await addMilestoneTask('new', api.client)
+    expect(api.writes[0].body).toEqual({ title: 'new', milestoneId: 5, groupIds: [1] })
+  })
+
+  it('leaves your own task out of any group', async () => {
+    const api = stubApi(undefined, { group: group(), milestone: milestone({ groupId: 1 }) })
+    data.milestones = [api.server.milestone]
+    await openMilestone(5, null, api.client)
+    await addMilestoneTask('new', api.client)
+    expect(api.writes[0].body).toEqual({ title: 'new', milestoneId: 5 })
   })
 })
 

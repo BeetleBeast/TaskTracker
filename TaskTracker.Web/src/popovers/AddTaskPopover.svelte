@@ -5,6 +5,7 @@
   import { dayLabel, dayPicks } from '../lib/day-picks'
   import { groupOptions, milestoneOptions } from '../lib/groups'
   import { PRIORITY_BANDS, priorityLabel } from '../lib/priority'
+  import { groupsForNew, newTask, offeredMilestones } from '../lib/sharing'
   import { STATUS_LABELS } from '../lib/status'
   import { emptyForm } from '../lib/task-edit'
   import { data } from '../state/data.svelte'
@@ -37,8 +38,11 @@
       .map((g) => g.label)
       .join(', '),
   )
-  const milestones = $derived(milestoneOptions(data.milestones, data.groups))
-  const milestoneName = $derived(milestones.find((m) => m.id === form.milestoneId)?.label ?? '')
+  const milestones = $derived(
+    milestoneOptions(offeredMilestones(newTask(form.groupIds, data.groups), data.milestones, data.groups), data.groups),
+  )
+  // Named from all of them, so that one the groups no longer fit still shows as chosen.
+  const milestoneName = $derived(milestoneOptions(data.milestones, data.groups).find((m) => m.id === form.milestoneId)?.label ?? '')
 
   async function add(mode: AddMode) {
     await submitTask(undefined, mode)
@@ -107,7 +111,7 @@
 
     <Dropdown class="chip" filled={form.groupIds.length > 0} title="Groups">
       {#snippet label()}<span class="cut">{groupNames || 'Group'}</span>{/snippet}
-      {#snippet children()}<GroupChecks bind:selected={drafts.task.groupIds} />{/snippet}
+      {#snippet children()}<GroupChecks bind:selected={drafts.task.groupIds} offered={groupsForNew(form.groupIds, data.groups)} />{/snippet}
     </Dropdown>
 
     <Dropdown class="chip" filled={form.priority !== ''} title="Priority">

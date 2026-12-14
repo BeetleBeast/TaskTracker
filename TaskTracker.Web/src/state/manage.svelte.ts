@@ -465,9 +465,12 @@ export const detachTask = (task: Task, client = api) =>
 /** Adds a new task aimed at the open milestone. Returns it, or null when it could not be added. */
 export async function addMilestoneTask(title: string, client = api): Promise<Task | null> {
   let made: Task | null = null
+  // In another account's project the task has to say where it goes: the milestone alone puts it nowhere.
+  const group = data.groups.find((g) => g.id === milestoneEditor.item?.groupId)
+  const groupIds = group?.shared && group.shared.role !== 'owner' ? [group.id] : undefined
   const done = await changeFromWindow(
     'add the task',
-    async (milestoneId) => (made = await createTask({ title: title.trim(), milestoneId }, client)),
+    async (milestoneId) => (made = await createTask({ title: title.trim(), milestoneId, groupIds }, client)),
     client,
   )
   return done ? made : null

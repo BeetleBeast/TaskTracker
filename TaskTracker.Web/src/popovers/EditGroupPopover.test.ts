@@ -42,6 +42,16 @@ describe('EditGroupPopover of a shared group', () => {
     expect(body).not.toContain('Delete')
   })
 
+  it('keeps People above the buttons, and Save still saves the fields', () => {
+    session.accountsOn = true
+    data.groups = [group()]
+    Object.assign(groupEditor, { id: 1, item: group(), form: { ...groupFormOf(group()), name: 'Feast' }, loading: false })
+    const body = render(EditGroupPopover).body
+    expect(body.indexOf('People')).toBeLessThan(body.indexOf('Delete…'))
+    const form = body.match(/<form[^>]*id="([^"]+)"/)![1]
+    expect(body).toMatch(new RegExp(`<button type="submit" form="${form}"`))
+  })
+
   it('offers sharing only with accounts on', () => {
     expect(show()).not.toContain('People')
     session.accountsOn = true

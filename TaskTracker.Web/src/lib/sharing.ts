@@ -5,7 +5,7 @@ import type { Option } from './groups'
 // refuse out of sight.
 
 type Shareable = Pick<Group, 'id' | 'parentId' | 'shared'>
-type Placed = Pick<Task, 'access' | 'groupIds'>
+type Placed = Pick<Task, 'access' | 'groupIds' | 'projectIds'>
 
 /** A task in your own list, shared or not. Otherwise it is in a project of someone else's. */
 export const isMine = (task: Pick<Task, 'access'>): boolean => !task.access || task.access === 'owner'
@@ -32,16 +32,63 @@ export function projectOf<G extends Shareable>(group: G, all: readonly G[]): G {
 }
 
 /**
- * The groups a task can be put in. Your own task: yours. A task of another account: its project's groups, and your
- * own that nobody else is in, to file it under.
+ * The groups a task can be put in. Your own task: yours. A task of another account: the groups of the project it is
+ * in (`projectIds`, which a subtask in no group of its own has too), and your own that nobody else is in, to file it
+ * under.
  */
 export function offeredGroups<G extends Shareable>(task: Placed, all: readonly G[]): G[] {
   if (isMine(task)) return all.filter((g) => !theirs(g))
-  const projects = new Set(
-    all.filter((g) => theirs(g) && task.groupIds.includes(g.id)).map((g) => projectOf(g, all).id),
-  )
-  // A subtask need not be in a group itself: then the server says which of them fit.
-  return all.filter((g) => !g.shared || (theirs(g) && (projects.size === 0 || projects.has(projectOf(g, all).id))))
+  const projects = new Set(task.projectIds)
+  return all.filter((g) => !g.shared || (theirs(g) && projects.has(projectOf(g, all).id)))
+}
+
+/** The ids of the groups every one of these tasks can be put in; all of them for no tasks. */
+export function offeredToAll<G extends Shareable>(tasks: readonly Placed[], all: readonly G[]): Set<number> {
+  const each = tasks.map((task) => new Set(offeredGroups(task, all).map((g) => g.id)))
+  return new Set(all.filter((g) => each.every((ids) => ids.has(g.id))).map((g) => g.id))
+}
+
+/** A task being made, as these rules see it: a group of another account's project puts it there. */
+export function newTask(groupIds: number[], all: readonly Shareable[]): Placed {
+  const chosen = all.find((g) => theirs(g) && groupIds.includes(g.id))
+  return chosen
+    ? { access: 'member', groupIds, projectIds: [projectOf(chosen, all).id] }
+    : { groupIds, projectIds: [] }
+}
+
+/** The groups a task being made can be in, given those already chosen. */
+export function groupsForNew<G extends Shareable>(groupIds: number[], all: readonly G[]): G[] {
+  const task = newTask(groupIds, all)
+  // With nothing shared chosen it may still become anyone's.
+  const decided = all.some((g) => !!g.shared && groupIds.includes(g.id))
+  return decided ? offeredGroups(task, all) : [...all]
+}
+
+/** Whether `task` may wait for `other`: both yours, or both of the same other account. */
+export function sameOwner(task: Placed, other: Placed, all: readonly Shareable[]): boolean {
+  if (isMine(task)) return isMine(other)
+  const owner = ({ projectIds }: Placed) => all.find((g) => projectIds?.includes(g.id))?.shared?.ownerName
+  return !isMine(other) && owner(task) === owner(other)
+}
+
+/**
+ * Of `choices`, those the open tasks of `milestone` may move to: within its project when that is another account's,
+ * and otherwise your own.
+ */
+export function moveTargets<M extends Pick<Milestone, 'groupId'>>(
+  milestone: Pick<Milestone, 'groupId'>,
+  choices: readonly M[],
+  groups: readonly Shareable[],
+): M[] {
+  const byId = new Map(groups.map((g) => [g.id, g]))
+  const groupOf = (m: Pick<Milestone, 'groupId'>) => byId.get(m.groupId ?? NaN)
+  const from = groupOf(milestone)
+  if (!from || !theirs(from)) return choices.filter((m) => !theirs(groupOf(m)))
+  const project = projectOf(from, groups).id
+  return choices.filter((m) => {
+    const group = groupOf(m)
+    return !!group && theirs(group) && projectOf(group, groups).id === project
+  })
 }
 
 /** The milestones a task can be aimed at, by the same rule. */

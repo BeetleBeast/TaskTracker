@@ -1246,6 +1246,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/groups/{id}/members/candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Find people to add
+         * @description Usernames containing the search text (at least 2 characters), those starting with it first, at most 8. Leaves out you, the owner, the people already in the project and disabled accounts, and never holds an email. The owner and co-owners can. 404 for a group you can't see.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    search?: string;
+                };
+                header?: never;
+                path: {
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": string[];
+                        "application/json": string[];
+                        "text/json": string[];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/groups/{id}/members/{memberId}": {
         parameters: {
             query?: never;
@@ -4341,6 +4386,8 @@ export interface components {
             blockedBy: number[];
             /** @description What you may do with a task in a shared project: owner, coOwner or member. Null for a task that is not in one. */
             access?: string | null;
+            /** @description The shared groups this task is in, directly or through a parent task. Empty for a task in no shared project. */
+            projectIds?: number[];
             /**
              * Format: int32
              * @description How many tasks in this task's blockers you may not see. They are left out of blockedBy and still count towards blocked.
@@ -4475,6 +4522,8 @@ export interface components {
             blockedBy: number[];
             /** @description What you may do with a task in a shared project: owner, coOwner or member. Null for a task that is not in one. */
             access?: string | null;
+            /** @description The shared groups this task is in, directly or through a parent task. Empty for a task in no shared project. */
+            projectIds?: number[];
             /**
              * Format: int32
              * @description How many tasks in this task's blockers you may not see. They are left out of blockedBy and still count towards blocked.

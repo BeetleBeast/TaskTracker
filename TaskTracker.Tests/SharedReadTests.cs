@@ -32,6 +32,28 @@ public class SharedReadTests
     }
 
     [Fact]
+    public async Task A_task_says_which_shared_projects_it_is_in_also_through_its_parent()
+    {
+        await using var s = await StartAsync();
+        var other = await CreateAsync(s.A, "/api/groups", new { name = "Other" });
+        await ShareAsync(s.Factory, other, s.BId);
+        await s.A.PutAsJsonAsync($"/api/tasks/{s.InSub}/groups", new { groupIds = new[] { s.Sub, other } });
+
+        async Task<List<int>> Projects(HttpClient who, int task) => Ints(await JsonAsync(who, $"/api/tasks/{task}"), "projectIds");
+
+        Assert.Equal([s.Project], await Projects(s.B, s.InProject));
+        // The subtask is in no group of its own.
+        Assert.Equal([s.Project], await Projects(s.B, s.Subtask));
+        Assert.Equal([s.Project, other], await Projects(s.B, s.InSub));
+        Assert.Equal([s.Project], await Projects(s.A, s.InProject));
+        Assert.Empty(await Projects(s.A, s.PrivateTask));
+
+        // Someone in only one of the two is told of that one.
+        await s.RemoveMemberAsync(other, s.BId);
+        Assert.Equal([s.Project], await Projects(s.B, s.InSub));
+    }
+
+    [Fact]
     public async Task A_member_sees_only_the_memberships_of_a_shared_task_that_are_in_the_project()
     {
         await using var s = await StartAsync();

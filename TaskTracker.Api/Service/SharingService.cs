@@ -45,6 +45,27 @@ public class SharingService(TaskDbContext db, ICurrentUser currentUser, Handover
         return await ListAsync(project, ownerId, ct);
     }
 
+    /// <summary>Who the owner or a co-owner could add, by a part of their username.</summary>
+    public async Task<ServiceResult<IReadOnlyList<string>>> CandidatesAsync(int groupId, string? search, CancellationToken ct)
+    {
+        if (await OwnerOfSeenAsync(groupId, ct) is not { } ownerId) return ServiceProblem.NotFound();
+        if (RoleIn(groupId, ownerId) < ProjectRole.CoOwner)
+            return ServiceProblem.Forbidden("Only the project's owner or a co-owner may add people.");
+        // One letter would list half of everybody.
+        if (search?.Trim() is not { Length: >= 2 } text) return Array.Empty<string>();
+
+        var project = db.Access?.ProjectOf.GetValueOrDefault(groupId, groupId) ?? groupId;
+        return await db.Users
+            .Where(u => u.Handle != null && u.Handle.Contains(text) && u.Id != Me && u.Id != ownerId
+                && u.LockoutEnd != DateTimeOffset.MaxValue // disabled
+                && !db.GroupMembers.IgnoreQueryFilters().Any(m => m.GroupId == project && m.UserId == u.Id))
+            .OrderByDescending(u => u.Handle!.StartsWith(text))
+            .ThenBy(u => u.Handle)
+            .Take(8)
+            .Select(u => u.Handle!)
+            .ToListAsync(ct);
+    }
+
     public async Task<ServiceResult<MembersResponse>> SetAsync(int groupId, MemberRequest request, CancellationToken ct)
     {
         if (await OwnerOfSeenAsync(groupId, ct) is not { } ownerId) return ServiceProblem.NotFound();
