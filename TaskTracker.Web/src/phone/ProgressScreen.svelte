@@ -2,6 +2,7 @@
   import { listTasks } from '../api/tasks'
   import { OPEN_STATUSES, type Task } from '../api/types'
   import { data } from '../state/data.svelte'
+  import { handleApiError } from '../state/session.svelte'
   import { phone, snapshots } from './app-state.svelte'
   import { progressRows } from './progress'
   import StatusLines from './StatusLines.svelte'
@@ -23,7 +24,8 @@
       failed = false
       phone.offline = false
       await snapshots.save('progress', rows, new Date())
-    } catch {
+    } catch (error) {
+      if (handleApiError(error)) return
       const kept = await snapshots.load<Task[]>('progress')
       if (kept) loaded = { rows: kept.value, readAt: kept.readAt }
       failed = !kept

@@ -5,7 +5,7 @@ namespace TaskTracker.Api.Data;
 /// <summary>Recognises the SQL Server errors that two racing requests can cause.</summary>
 public static class DbErrors
 {
-    // 2601 / 2627: a duplicate key in a unique index / unique constraint (IX_Groups_ParentId_Name).
+    // 2601 / 2627: a duplicate key in a unique index / unique constraint (IX_Groups_OwnerId_ParentId_Name).
     // 547: a FOREIGN KEY (or CHECK) constraint, e.g. adding a subtask to a task that was just
     //      deleted, or deleting a task that just got a subtask.
     // 1205: chosen as a deadlock victim, which those same two writes can also end in.

@@ -2,8 +2,11 @@ using System.ComponentModel;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using TaskTracker.Api.Dtos;
+using TaskTracker.Api.Hardening;
+using TaskTracker.Api.Infrastructure;
 using TaskTracker.Api.Model;
 using TaskTracker.Api.Repositories;
 using TaskTracker.Api.Service;
@@ -15,7 +18,8 @@ namespace TaskTracker.Api.Controllers
     /// </summary>
     [ApiController]
     [Route("api/calendar")]
-    public class CalendarController(ICalendarRepository calendar, TimeProvider time) : ControllerBase
+    public class CalendarController(
+        ICalendarRepository calendar, ICurrentUser currentUser, UserManager<AppUser> users, TimeProvider time) : ControllerBase
     {
         private const string ContentType = "text/calendar; charset=utf-8";
 
@@ -30,7 +34,7 @@ namespace TaskTracker.Api.Controllers
 
         [HttpPost("token")]
         [EndpointSummary("Make a new calendar feed address")]
-        [EndpointDescription("Switches the feed on and returns its address, to give to a calendar app (Google, Outlook, Apple and others can subscribe to it). The address is shown only in this answer and works like a password: whoever has it can read the dated tasks. An earlier address stops working. There is one feed for the whole task list.")]
+        [EndpointDescription("Switches the feed on and returns its address, to give to a calendar app (Google, Outlook, Apple and others can subscribe to it). The address is shown only in this answer and works like a password: whoever has it can read the dated tasks. An earlier address stops working. With accounts on, each account has a feed of its own tasks; without, there is one feed for the whole list.")]
         public async Task<CalendarTokenResponse> CreateToken(CancellationToken ct)
         {
             var token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
@@ -65,9 +69,11 @@ namespace TaskTracker.Api.Controllers
             [FromQuery, Description("Which dates to include: Both (default), Due or Scheduled.")] CalendarDates dates = CalendarDates.Both,
             CancellationToken ct = default)
         {
-            var feed = await calendar.GetFeedAsync(ct);
-            if (feed is null || !CryptographicOperations.FixedTimeEquals(feed.TokenHash, Hash(token)))
+            var feed = await calendar.FindByTokenAsync(Hash(token), ct);
+            // A feed from before accounts were switched on has no owner, so there is no list it may show.
+            if (feed is null || (currentUser.Restricted && !await MayServeAsync(feed.OwnerId)))
                 return NotFound();
+            currentUser.ActAs(feed.OwnerId);
 
             // Binding refuses names that aren't in the enum, but accepts any number.
             if (!Enum.IsDefined(dates))
@@ -100,6 +106,9 @@ namespace TaskTracker.Api.Controllers
             var body = Encoding.UTF8.GetBytes(CalendarFile.Write(tasks, dates, time.GetUtcNow().UtcDateTime));
             return fileName is null ? File(body, ContentType) : File(body, ContentType, fileName);
         }
+
+        private async Task<bool> MayServeAsync(string? ownerId) =>
+            ownerId is not null && await users.FindByIdAsync(ownerId) is { } owner && !AccountStatus.IsDisabled(owner);
 
         private static byte[] Hash(string token) => SHA256.HashData(Encoding.UTF8.GetBytes(token));
     }

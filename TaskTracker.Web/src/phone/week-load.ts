@@ -1,6 +1,7 @@
 // The Week screen's data: the week from the server (the same requests as the desktop Dashboard), or the last copy of
 // it when the server is out of reach, plus the tasks still waiting in the outbox, so what was just added shows.
 
+import { UnauthorizedError } from '../api/client'
 import type { TaskQuery } from '../api/tasks'
 import type { Task } from '../api/types'
 import { loadUndated, weekQueries } from '../lib/dashboard'
@@ -30,6 +31,8 @@ export async function loadWeek(deps: {
     if (deps.offset === 0) await deps.snapshots.save('week', week, deps.now).catch(() => undefined)
     return { week, readAt: null }
   } catch (e) {
+    // A sign-in that ended is not "out of reach": the sign-in screen, not a copy.
+    if (e instanceof UnauthorizedError) throw e
     const kept = deps.offset === 0 ? await deps.snapshots.load<Week>('week') : null
     if (!kept) throw e
     return { week: kept.value, readAt: kept.readAt }

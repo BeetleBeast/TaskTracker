@@ -12,27 +12,27 @@ using TaskTracker.Api.Model;
 namespace TaskTracker.Tests;
 
 /// <summary>
-/// The owner seam: rows record the account that created them, with no effect on what anyone can see.
+/// Rows record the account that created them. What an account can see is in <see cref="AccountsIsolationTests"/>.
 /// </summary>
 public class OwnerSeamTests
 {
-    private const string Password = "a long enough password";
-    private const string ApiKey = "owner-seam-key";
+    internal const string Password = "a long enough password";
+    internal const string ApiKey = "owner-seam-key";
 
-    private static readonly Dictionary<string, string?> AccountsOn = new()
+    internal static readonly Dictionary<string, string?> AccountsOn = new()
     {
         ["Auth:Accounts:Enabled"] = "true",
         ["Auth:LoginAttemptsPerMinute"] = "1000", // the test clients all share one address
     };
 
-    private static async Task<HardenedApiFactory> StartAsync(Dictionary<string, string?>? settings)
+    internal static async Task<HardenedApiFactory> StartAsync(Dictionary<string, string?>? settings)
     {
         var factory = new HardenedApiFactory(settings);
         await factory.InitializeAsync();
         return factory;
     }
 
-    private static async Task<string> CreateUserAsync(HardenedApiFactory factory, string email)
+    internal static async Task<string> CreateUserAsync(HardenedApiFactory factory, string email)
     {
         using var scope = factory.Services.CreateScope();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
@@ -41,7 +41,7 @@ public class OwnerSeamTests
         return user.Id;
     }
 
-    private static async Task<HttpClient> SignedInAsync(HardenedApiFactory factory, string email)
+    internal static async Task<HttpClient> SignedInAsync(HardenedApiFactory factory, string email)
     {
         var http = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
         var login = await http.PostAsJsonAsync("/api/account/login?useCookies=true", new { email, password = Password });
@@ -49,14 +49,14 @@ public class OwnerSeamTests
         return http;
     }
 
-    private static HttpClient KeyClient(HardenedApiFactory factory)
+    internal static HttpClient KeyClient(HardenedApiFactory factory)
     {
         var http = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
         http.DefaultRequestHeaders.Add("X-Api-Key", ApiKey);
         return http;
     }
 
-    private static async Task<int> CreateAsync(HttpClient http, string path, object body)
+    internal static async Task<int> CreateAsync(HttpClient http, string path, object body)
     {
         var response = await http.PostAsJsonAsync(path, body);
         var text = await response.Content.ReadAsStringAsync();
@@ -80,6 +80,19 @@ public class OwnerSeamTests
                 await db.Milestones.AsNoTracking().Where(m => m.Id == ids.Milestone).Select(m => m.OwnerId).SingleAsync());
     }
 
+    // Rows as they are left from before accounts were switched on.
+    private static async Task<(int Task, int Group, int Milestone)> SeedUnownedAsync(HardenedApiFactory factory)
+    {
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<TaskDbContext>();
+        var task = new TaskItem { Title = "t", Status = StatusType.ToDo };
+        var group = new Group { Name = "unowned" };
+        var milestone = new Milestone { Name = "unowned", Status = MilestoneStatus.Planned };
+        db.AddRange(task, group, milestone);
+        await db.SaveChangesAsync();
+        return (task.Id, group.Id, milestone.Id);
+    }
+
     private static async Task<List<string?>> TaskOwnersAsync(HardenedApiFactory factory, IEnumerable<int> ids)
     {
         using var scope = factory.Services.CreateScope();
@@ -101,13 +114,14 @@ public class OwnerSeamTests
     }
 
     [Fact]
-    public async Task An_api_key_call_leaves_the_owner_null()
+    public async Task An_api_key_call_is_owned_by_the_keys_account()
     {
-        await using var factory = await StartAsync(new(AccountsOn) { ["Auth:ApiKeys"] = ApiKey });
+        await using var factory = await StartAsync(new(AccountsOn) { ["Auth:ApiKeys"] = $"a@owner.test={ApiKey}" });
+        var userId = await CreateUserAsync(factory, "a@owner.test");
 
         var owners = await OwnersAsync(factory, await CreateAllAsync(KeyClient(factory)));
 
-        Assert.Equal(((string?)null, (string?)null, (string?)null), owners);
+        Assert.Equal((userId, userId, userId), owners);
     }
 
     [Fact]
@@ -123,7 +137,7 @@ public class OwnerSeamTests
     [Fact]
     public async Task Import_and_copy_stamp_the_current_user()
     {
-        await using var factory = await StartAsync(new(AccountsOn) { ["Auth:ApiKeys"] = ApiKey });
+        await using var factory = await StartAsync(AccountsOn);
         var userId = await CreateUserAsync(factory, "a@owner.test");
         var http = await SignedInAsync(factory, "a@owner.test");
 
@@ -150,10 +164,8 @@ public class OwnerSeamTests
             Assert.All(groups, g => Assert.Equal(userId, g.OwnerId));
         }
 
-        // A task made by key (no owner), copied by the signed-in user.
-        var byKey = KeyClient(factory);
-        var original = await CreateAsync(byKey, "/api/tasks", new { title = "template" });
-        await CreateAsync(byKey, "/api/tasks", new { title = "template step", parentId = original });
+        var original = await CreateAsync(http, "/api/tasks", new { title = "template" });
+        await CreateAsync(http, "/api/tasks", new { title = "template step", parentId = original });
         var copy = await http.PostAsync($"/api/tasks/{original}/copy", null);
         var copyText = await copy.Content.ReadAsStringAsync();
         Assert.True(copy.StatusCode == HttpStatusCode.Created, copyText);
@@ -161,7 +173,6 @@ public class OwnerSeamTests
         var copyIds = copyDocument.RootElement.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("id").GetInt32()).ToList();
         Assert.Equal(2, copyIds.Count);
         Assert.All(await TaskOwnersAsync(factory, copyIds), owner => Assert.Equal(userId, owner));
-        Assert.Equal([null], await TaskOwnersAsync(factory, [original]));
     }
 
     [Fact]
@@ -182,30 +193,12 @@ public class OwnerSeamTests
     }
 
     [Fact]
-    public async Task Nothing_filters_by_owner_yet()
-    {
-        await using var factory = await StartAsync(AccountsOn);
-        await CreateUserAsync(factory, "a@owner.test");
-        await CreateUserAsync(factory, "b@owner.test");
-        var a = await SignedInAsync(factory, "a@owner.test");
-        var b = await SignedInAsync(factory, "b@owner.test");
-        var id = await CreateAsync(a, "/api/tasks", new { title = "a's task" });
-
-        var read = await b.GetAsync($"/api/tasks/{id}");
-        var list = await b.GetAsync("/api/tasks");
-
-        Assert.Equal(HttpStatusCode.OK, read.StatusCode);
-        Assert.Equal(HttpStatusCode.OK, list.StatusCode);
-        Assert.Contains("a's task", await list.Content.ReadAsStringAsync());
-    }
-
-    [Fact]
     public async Task own_existing_adopts_unowned_rows()
     {
-        await using var factory = await StartAsync(new(AccountsOn) { ["Auth:ApiKeys"] = ApiKey });
+        await using var factory = await StartAsync(AccountsOn);
         var other = await CreateUserAsync(factory, "other@owner.test");
         var otherClient = await SignedInAsync(factory, "other@owner.test");
-        var unowned = await CreateAllAsync(KeyClient(factory));
+        var unowned = await SeedUnownedAsync(factory);
         var owned = await CreateAllAsync(otherClient);
 
         // Without the flag nothing changes.

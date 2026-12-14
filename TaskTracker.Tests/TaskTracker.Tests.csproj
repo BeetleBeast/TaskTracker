@@ -22,6 +22,9 @@
   <!-- The schema script the tests build their databases from. -->
   <ItemGroup>
     <Content Include="..\TaskTracker.Api\Data\schema.sql" Link="schema.sql" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\TaskTracker.Api\Data\upgrade-to-v*.sql" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The database as V0.5.0 made it, for testing the upgrade from there. -->
+    <Content Include="Fixtures\schema-v0.5.0.sql" Link="schema-v0.5.0.sql" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

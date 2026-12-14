@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { UnauthorizedError } from '../api/client'
-import { checkSignedIn, handleApiError, session, signedIn, signOut } from './session.svelte'
+import { changePassword, checkSignedIn, handleApiError, session, signedIn, signOut } from './session.svelte'
 
 const respond = (status: number) => (async () => new Response(null, { status })) as unknown as typeof fetch
 const throwing = (async () => {
@@ -92,6 +92,40 @@ describe('signing in again', () => {
     signedIn('bob@example.com', reload)
     signedIn('bob@example.com', reload)
     expect(reload).toHaveBeenCalledOnce()
+  })
+})
+
+describe('changePassword', () => {
+  const sent: { url: string; method?: string; body?: unknown }[] = []
+  const answers = (status: number, body: unknown = {}) =>
+    (async (url: string, init?: RequestInit) => {
+      sent.push({ url, method: init?.method, body: JSON.parse(String(init?.body)) })
+      return Response.json(body, { status })
+    }) as unknown as typeof fetch
+
+  beforeEach(() => (sent.length = 0))
+
+  it('posts the old and the new password', async () => {
+    expect(await changePassword('the old password', 'a new long password', answers(200))).toBeNull()
+    expect(sent).toEqual([
+      { url: '/api/account/manage/info', method: 'POST', body: { oldPassword: 'the old password', newPassword: 'a new long password' } },
+    ])
+  })
+
+  it('refuses a new password under 12 characters without asking the server', async () => {
+    expect(await changePassword('the old password', 'elevenchars', answers(200))).toContain('12 characters')
+    expect(sent).toEqual([])
+  })
+
+  it('shows what the server said was wrong', async () => {
+    const refused = answers(400, { errors: { PasswordMismatch: ['Incorrect password.'] } })
+    expect(await changePassword('a wrong password', 'a new long password', refused)).toBe('Incorrect password.')
+  })
+
+  it('says when the server is out of reach, and asks to sign in again when the session ended', async () => {
+    expect(await changePassword('the old password', 'a new long password', throwing)).toContain('reach')
+    expect(await changePassword('the old password', 'a new long password', respond(401))).not.toBeNull()
+    expect(session.needsLogin).toBe(true)
   })
 })
 

@@ -8,13 +8,20 @@ export type SnapshotName = 'week' | 'progress' | 'groups'
 export type Snapshots = {
   save<T>(name: SnapshotName, value: T, readAt: Date): Promise<void>
   load<T>(name: SnapshotName): Promise<{ value: T; readAt: Date } | null>
+  /** Forgets every copy: they are one person's. */
+  clear(): Promise<void>
 }
+
+const NAMES: SnapshotName[] = ['week', 'progress', 'groups']
 
 const keyOf = (name: SnapshotName) => `tasktracker.snapshot.${name}`
 
 export function createSnapshots(store: KeyValue): Snapshots {
   return {
     save: (name, value, readAt) => store.set(keyOf(name), JSON.stringify({ value, readAt: readAt.toISOString() })),
+    clear: async () => {
+      for (const name of NAMES) await store.set(keyOf(name), 'null')
+    },
     async load<T>(name: SnapshotName) {
       try {
         const stored = JSON.parse((await store.get(keyOf(name))) ?? 'null') as { value: T; readAt: string } | null

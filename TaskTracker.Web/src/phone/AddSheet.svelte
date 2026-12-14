@@ -34,7 +34,8 @@
 
   const picks = dayPicks(new Date()).slice(0, 2)
   // svelte-ignore state_referenced_locally
-  let form = $state<AddForm>(editing ? formFrom(editing.task) : { title: '', day: picks[0].date, groupIds: lastGroups(), priority: 'none' })
+  if (!phone.addDraft) phone.addDraft = editing ? formFrom(editing.task) : { title: '', day: picks[0].date, groupIds: lastGroups(), priority: 'none' }
+  const form: AddForm = phone.addDraft
   let choosingGroups = $state(false)
   let busy = $state(false)
   let problem = $state('')

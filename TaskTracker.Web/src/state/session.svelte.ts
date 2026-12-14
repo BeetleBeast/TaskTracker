@@ -1,5 +1,7 @@
+import { authFetch, currentAccount, forgetToken, signIn } from '../account/auth'
 import { UnauthorizedError } from '../api/client'
-import { apiBase } from '../phone/config'
+import { apiBase, isPhone } from '../phone/config'
+import { REQUEST_TIMEOUT_MS, withTimeout } from '../phone/timeout'
 import { DATA_CACHE } from '../sw/offline'
 import { reloadForNextUser } from './view.svelte'
 
@@ -7,9 +9,24 @@ import { reloadForNextUser } from './view.svelte'
 // or a returning user's cookie is still good (manage/info answers 200).
 export const session = $state({ accountsOn: false, needsLogin: false })
 
+/** The server's rule for passwords (AccountsExtensions). */
+export const MIN_PASSWORD = 12
+
 /** Who is, or was last, signed in on this page; '' while that is not known. */
 let user = ''
 const normalised = (email: string) => email.trim().toLowerCase()
+
+/** The phone knows who was signed in even when the server can no longer say. */
+export function rememberUser(email: string | null): void {
+  if (email) user = normalised(email)
+}
+
+/** What the phone app holds for the person signed in; the app sets these. The web app holds nothing. */
+export const phoneData = {
+  /** How many of their tasks are not sent yet. */
+  waiting: () => 0,
+  forget: async (): Promise<void> => {},
+}
 
 /**
  * What was kept to be read offline belongs to whoever was signed in. The service worker drops it too, but a
@@ -34,7 +51,7 @@ export function handleApiError(e: unknown): boolean {
 
 export async function checkSignedIn(fetchFn: typeof fetch = fetch): Promise<void> {
   try {
-    const response = await fetchFn(`${apiBase}/api/account/manage/info`, { credentials: 'same-origin' })
+    const response = await authFetch(fetchFn)(`${apiBase}/api/account/manage/info`, { credentials: 'same-origin' })
     if (!response.ok) return
     session.accountsOn = true
     const { email } = (await response.json()) as { email?: unknown }
@@ -44,17 +61,56 @@ export async function checkSignedIn(fetchFn: typeof fetch = fetch): Promise<void
   }
 }
 
-/** Returns false when the sign-out did not go through, so the caller can say so. */
+/**
+ * Returns false when the sign-out did not go through, so the caller can say so. The phone always goes through: it
+ * forgets its token whether or not the server could be told.
+ */
 export async function signOut(fetchFn: typeof fetch = fetch): Promise<boolean> {
-  try {
-    const response = await fetchFn(`${apiBase}/api/account/logout`, { method: 'POST', credentials: 'same-origin' })
-    if (!response.ok) return false
-  } catch {
-    return false
+  if (isPhone) {
+    const send = authFetch(withTimeout(REQUEST_TIMEOUT_MS, fetchFn))
+    await send(`${apiBase}/api/account/device`, { method: 'DELETE' }).catch(() => undefined)
+    await forgetToken()
+    await phoneData.forget()
+  } else {
+    try {
+      const response = await fetchFn(`${apiBase}/api/account/logout`, { method: 'POST', credentials: 'same-origin' })
+      if (!response.ok) return false
+    } catch {
+      return false
+    }
   }
   await forgetOfflineData()
   session.needsLogin = true
   return true
+}
+
+/** Returns null when the password was changed, otherwise what to show. */
+export async function changePassword(current: string, next: string, fetchFn: typeof fetch = fetch): Promise<string | null> {
+  if (next.length < MIN_PASSWORD) return `The new password needs at least ${MIN_PASSWORD} characters.`
+  try {
+    const send = authFetch(isPhone ? withTimeout(REQUEST_TIMEOUT_MS, fetchFn) : fetchFn)
+    const response = await send(`${apiBase}/api/account/manage/info`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ oldPassword: current, newPassword: next }),
+    })
+    if (response.status === 401) {
+      handleApiError(new UnauthorizedError())
+      return 'You are signed out. Sign in and try again.'
+    }
+    if (response.status === 400) {
+      const problem = (await response.json().catch(() => null)) as { errors?: Record<string, string[]> } | null
+      return Object.values(problem?.errors ?? {}).flat().join(' ') || 'The password was not accepted.'
+    }
+    if (!response.ok) return `Could not change the password (${response.status}).`
+  } catch {
+    return 'Could not reach the server.'
+  }
+  // The phone's token ended with the old password; the browser got a new cookie with the answer.
+  const email = currentAccount()
+  if (isPhone && email && !(await signIn(email, next)).ok) session.needsLogin = true
+  return null
 }
 
 /**

@@ -43,9 +43,10 @@ CREATE TABLE [dbo].[Groups] (
 );
 GO
 
--- Sibling names are unique, top level included (SQL Server treats NULL parents as equal in a
--- unique index, and its default collation ignores upper/lower case). Also serves lookups by ParentId.
-CREATE UNIQUE INDEX [IX_Groups_ParentId_Name] ON [dbo].[Groups] ([ParentId], [Name]);
+-- Sibling names are unique per owner, top level included (SQL Server treats NULL parents and owners as
+-- equal in a unique index, and its default collation ignores upper/lower case).
+CREATE UNIQUE INDEX [IX_Groups_OwnerId_ParentId_Name] ON [dbo].[Groups] ([OwnerId], [ParentId], [Name]);
+CREATE INDEX [IX_Groups_ParentId] ON [dbo].[Groups] ([ParentId]);
 GO
 
 -- Milestones: targets that tasks are aimed at (a release, an event day, a design delivery, a deadline).
@@ -74,9 +75,10 @@ CREATE TABLE [dbo].[Milestones] (
 );
 GO
 
--- Names are unique within a group, no group included (SQL Server treats NULL groups as equal in a
--- unique index, and its default collation ignores upper/lower case). Also serves lookups by GroupId.
-CREATE UNIQUE INDEX [IX_Milestones_GroupId_Name] ON [dbo].[Milestones] ([GroupId], [Name]);
+-- Names are unique per owner within a group, no group included (SQL Server treats NULL groups and owners
+-- as equal in a unique index, and its default collation ignores upper/lower case).
+CREATE UNIQUE INDEX [IX_Milestones_OwnerId_GroupId_Name] ON [dbo].[Milestones] ([OwnerId], [GroupId], [Name]);
+CREATE INDEX [IX_Milestones_GroupId] ON [dbo].[Milestones] ([GroupId]);
 GO
 
 -- Tasks: anything someone intends to get done. They nest (ParentId) and can follow up on an earlier task (LinkedTaskId).
@@ -147,10 +149,10 @@ CREATE INDEX [IX_Tasks_LinkedTaskId]  ON [dbo].[Tasks] ([LinkedTaskId]);
 CREATE INDEX [IX_Tasks_MilestoneId]   ON [dbo].[Tasks] ([MilestoneId]);
 GO
 
--- One task per Idempotency-Key. A filtered index needs QUOTED_IDENTIFIER ON, which sqlcmd leaves off unless started with -I.
+-- One task per owner and Idempotency-Key. A filtered index needs QUOTED_IDENTIFIER ON, which sqlcmd leaves off unless started with -I.
 SET QUOTED_IDENTIFIER ON;
 GO
-CREATE UNIQUE INDEX [IX_Tasks_ClientKey] ON [dbo].[Tasks] ([ClientKey]) WHERE [ClientKey] IS NOT NULL;
+CREATE UNIQUE INDEX [IX_Tasks_ClientKey] ON [dbo].[Tasks] ([OwnerId], [ClientKey]) WHERE [ClientKey] IS NOT NULL;
 GO
 
 -- A milestone's finish task. Deleting the task only clears the link.
@@ -307,7 +309,7 @@ CREATE TABLE [dbo].[AspNetUserTokens] (
 );
 GO
 
--- Who created each group, milestone and task. Nothing filters by it yet. No cascade: deleting an account never deletes data.
+-- Who created each group, milestone and task: with accounts on a request sees only its own. No cascade: deleting an account never deletes data.
 -- Added after AspNetUsers, which these keys point at.
 ALTER TABLE [dbo].[Groups]     ADD CONSTRAINT [FK_Groups_AspNetUsers_OwnerId]     FOREIGN KEY ([OwnerId]) REFERENCES [dbo].[AspNetUsers] ([Id]) ON DELETE NO ACTION;
 ALTER TABLE [dbo].[Milestones] ADD CONSTRAINT [FK_Milestones_AspNetUsers_OwnerId] FOREIGN KEY ([OwnerId]) REFERENCES [dbo].[AspNetUsers] ([Id]) ON DELETE NO ACTION;
@@ -319,13 +321,37 @@ CREATE INDEX [IX_Milestones_OwnerId] ON [dbo].[Milestones] ([OwnerId]);
 CREATE INDEX [IX_Tasks_OwnerId]      ON [dbo].[Tasks] ([OwnerId]);
 GO
 
--- The calendar feed's secret address, at most one. Only the SHA-256 of the secret is kept.
+-- A calendar feed's secret address, at most one per account. Only the SHA-256 of the secret is kept.
 CREATE TABLE [dbo].[CalendarFeeds] (
-    [Id]        INT        NOT NULL,
-    [TokenHash] BINARY(32) NOT NULL,
-    [CreatedAt] DATETIME2  NOT NULL,
+    [Id]        INT           IDENTITY(1, 1) NOT NULL,
+    [OwnerId]   NVARCHAR(450) NULL,          -- AspNetUsers.Id; null with accounts off
+    [TokenHash] BINARY(32)    NOT NULL,
+    [CreatedAt] DATETIME2     NOT NULL,
 
     CONSTRAINT [PK_CalendarFeeds] PRIMARY KEY ([Id]),
-    CONSTRAINT [CK_CalendarFeeds_Single] CHECK ([Id] = 1)
+    CONSTRAINT [FK_CalendarFeeds_AspNetUsers_OwnerId] FOREIGN KEY ([OwnerId]) REFERENCES [dbo].[AspNetUsers] ([Id])
 );
+GO
+
+CREATE UNIQUE INDEX [IX_CalendarFeeds_OwnerId]   ON [dbo].[CalendarFeeds] ([OwnerId]);
+CREATE UNIQUE INDEX [IX_CalendarFeeds_TokenHash] ON [dbo].[CalendarFeeds] ([TokenHash]);
+GO
+
+-- The phones that are signed in. Only the SHA-256 of each token is kept; deleting an account signs its phones out.
+CREATE TABLE [dbo].[DeviceTokens] (
+    [Id]            INT           IDENTITY(1, 1) NOT NULL,
+    [UserId]        NVARCHAR(450) NOT NULL,
+    [TokenHash]     BINARY(32)    NOT NULL,
+    [SecurityStamp] NVARCHAR(256) NOT NULL,
+    [CreatedAt]     DATETIME2     NOT NULL,
+    [LastUsedAt]    DATETIME2     NOT NULL,
+
+    CONSTRAINT [PK_DeviceTokens] PRIMARY KEY ([Id]),
+    CONSTRAINT [FK_DeviceTokens_AspNetUsers_UserId] FOREIGN KEY ([UserId])
+        REFERENCES [dbo].[AspNetUsers] ([Id]) ON DELETE CASCADE
+);
+GO
+
+CREATE UNIQUE INDEX [IX_DeviceTokens_TokenHash] ON [dbo].[DeviceTokens] ([TokenHash]);
+CREATE INDEX [IX_DeviceTokens_UserId] ON [dbo].[DeviceTokens] ([UserId]);
 GO

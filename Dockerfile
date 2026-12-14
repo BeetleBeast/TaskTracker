@@ -27,5 +27,7 @@ FROM mcr.microsoft.com/dotnet/aspnet:9.0
 WORKDIR /app
 COPY --from=api /app ./
 COPY --from=web /app-update /app/app-update
+# Where the keys that sign the session cookies go (a volume), writable by the user the app runs as.
+RUN mkdir /keys && chown $APP_UID /keys
 USER $APP_UID
 ENTRYPOINT ["dotnet", "TaskTracker.Api.dll"]

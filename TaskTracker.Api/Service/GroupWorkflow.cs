@@ -25,7 +25,7 @@ public class GroupWorkflow(IGroupRepository groups)
         groups.Add(group);
 
         // A sibling with the same name created, or the parent deleted, since the check above
-        // (IX_Groups_ParentId_Name or the parent foreign key refuses it): the same conflict or
+        // (IX_Groups_OwnerId_ParentId_Name or the parent foreign key refuses it): the same conflict or
         // validation problem it gives now.
         if (await SaveGuard.SaveAsync(() => groups.SaveChangesAsync(ct), null, What,
                 recheck: () => CheckRequestAsync(null, request, ct)) is { } failed)

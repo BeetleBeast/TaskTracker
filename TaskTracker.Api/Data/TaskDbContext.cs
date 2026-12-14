@@ -4,13 +4,19 @@ using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using TaskTracker.Api.Infrastructure;
 using TaskTracker.Api.Model;
 
 namespace TaskTracker.Api.Data
 {
-    public class TaskDbContext(DbContextOptions<TaskDbContext> options, TimeProvider? time = null) : IdentityUserContext<AppUser>(options)
+    public class TaskDbContext(DbContextOptions<TaskDbContext> options, TimeProvider? time = null, ICurrentUser? currentUser = null)
+        : IdentityUserContext<AppUser>(options)
     {
         private readonly TimeProvider time = time ?? TimeProvider.System;
+
+        // Read by the query filters, on the context that runs the query.
+        private bool Unrestricted => currentUser is not { Restricted: true };
+        private string? CurrentId => currentUser?.Id;
 
         public DbSet<TaskItem> Tasks => Set<TaskItem>();
         public DbSet<Group> Groups => Set<Group>();
@@ -20,6 +26,7 @@ namespace TaskTracker.Api.Data
         public DbSet<Milestone> Milestones => Set<Milestone>();
         public DbSet<TaskDependency> Dependencies => Set<TaskDependency>();
         public DbSet<CalendarFeed> CalendarFeeds => Set<CalendarFeed>();
+        public DbSet<DeviceToken> DeviceTokens => Set<DeviceToken>();
 
         // Reminders are written with the anchor as its name ("Due"), so the database can read it (see TaskRepository).
         private static readonly JsonSerializerOptions ReminderJson = new() { Converters = { new JsonStringEnumConverter() } };
@@ -38,17 +45,62 @@ namespace TaskTracker.Api.Data
                 .HasColumnType("nvarchar(max)")
                 .IsRequired();
 
+        // With accounts on, a request reads, changes and deletes only its own account's rows: another account's
+        // row is as absent as one that was never there. Child rows follow the task they belong to. Raw SQL is not
+        // filtered, so it may only be used as part of a query over one of these sets.
+        private void FilterByAccount(ModelBuilder modelBuilder)
+        {
+            modelBuilder.Entity<TaskItem>().HasQueryFilter(t => Unrestricted || (CurrentId != null && t.OwnerId == CurrentId));
+            modelBuilder.Entity<Group>().HasQueryFilter(g => Unrestricted || (CurrentId != null && g.OwnerId == CurrentId));
+            modelBuilder.Entity<Milestone>().HasQueryFilter(m => Unrestricted || (CurrentId != null && m.OwnerId == CurrentId));
+            modelBuilder.Entity<CalendarFeed>().HasQueryFilter(f => Unrestricted || (CurrentId != null && f.OwnerId == CurrentId));
+
+            modelBuilder.Entity<TaskNote>().HasQueryFilter(n => Unrestricted
+                || Set<TaskItem>().Any(t => t.Id == n.TaskId && CurrentId != null && t.OwnerId == CurrentId));
+            modelBuilder.Entity<TaskCompletion>().HasQueryFilter(c => Unrestricted
+                || Set<TaskItem>().Any(t => t.Id == c.TaskId && CurrentId != null && t.OwnerId == CurrentId));
+            modelBuilder.Entity<TaskGroup>().HasQueryFilter(m => Unrestricted
+                || Set<TaskItem>().Any(t => t.Id == m.TaskId && CurrentId != null && t.OwnerId == CurrentId));
+            modelBuilder.Entity<TaskDependency>().HasQueryFilter(d => Unrestricted
+                || Set<TaskItem>().Any(t => t.Id == d.TaskId && CurrentId != null && t.OwnerId == CurrentId));
+        }
+
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);
+            FilterByAccount(modelBuilder);
 
-            // The secret address of the calendar feed: at most one row.
+            // The secret address of a calendar feed: at most one per account (the filter is off, so accounts off has one too).
             modelBuilder.Entity<CalendarFeed>(feed =>
             {
-                feed.ToTable("CalendarFeeds", t => t.HasCheckConstraint("CK_CalendarFeeds_Single", "[Id] = 1"));
+                feed.ToTable("CalendarFeeds");
                 feed.HasKey(f => f.Id);
-                feed.Property(f => f.Id).ValueGeneratedNever();
+                feed.Property(f => f.Id).ValueGeneratedOnAdd();
                 feed.Property(f => f.TokenHash).HasMaxLength(32).IsFixedLength().IsRequired();
+                feed.HasIndex(f => f.TokenHash).IsUnique();
+
+                feed.Property(f => f.OwnerId).HasMaxLength(450);
+                feed.HasOne<AppUser>()
+                    .WithMany()
+                    .HasForeignKey(f => f.OwnerId)
+                    .OnDelete(DeleteBehavior.Restrict);
+                feed.HasIndex(f => f.OwnerId).IsUnique().HasFilter(null);
+            });
+
+            // The phones that are signed in. Deleting an account signs them out.
+            modelBuilder.Entity<DeviceToken>(token =>
+            {
+                token.ToTable("DeviceTokens");
+                token.HasKey(t => t.Id);
+                token.Property(t => t.Id).ValueGeneratedOnAdd();
+                token.Property(t => t.UserId).HasMaxLength(450);
+                token.Property(t => t.TokenHash).HasMaxLength(32).IsFixedLength().IsRequired();
+                token.Property(t => t.SecurityStamp).HasMaxLength(256);
+                token.HasIndex(t => t.TokenHash).IsUnique();
+                token.HasOne<AppUser>()
+                    .WithMany()
+                    .HasForeignKey(t => t.UserId)
+                    .OnDelete(DeleteBehavior.Cascade);
             });
 
             modelBuilder.Entity<TaskItem>(task =>
@@ -144,8 +196,11 @@ namespace TaskTracker.Api.Data
                 task.HasIndex(t => new { t.ParentId, t.Rank });
                 task.HasIndex(t => t.LinkedTaskId);
                 task.HasIndex(t => t.MilestoneId);
-                // One task per Idempotency-Key: two racing creates with one key can't both save.
-                task.HasIndex(t => t.ClientKey).IsUnique().HasFilter("[ClientKey] IS NOT NULL").HasDatabaseName("IX_Tasks_ClientKey");
+                // One task per owner and Idempotency-Key: two racing creates with one key can't both save.
+                task.HasIndex(t => new { t.OwnerId, t.ClientKey })
+                    .IsUnique()
+                    .HasFilter("[ClientKey] IS NOT NULL")
+                    .HasDatabaseName("IX_Tasks_ClientKey");
 
                 // The creating account. No cascade: deleting an account never deletes data.
                 task.Property(x => x.OwnerId).HasMaxLength(450);
@@ -177,14 +232,14 @@ namespace TaskTracker.Api.Data
                     .HasForeignKey(g => g.ParentId)
                     .OnDelete(DeleteBehavior.Restrict);
 
-                // Sibling names are unique. The default filter on a unique index over a nullable
-                // column leaves NULLs unchecked, which would let two top-level groups share a
-                // name, so the filter is switched off. SQL Server then treats NULL parents as
-                // equal, and its default collation ignores upper/lower case. This index also
-                // serves lookups by ParentId.
-                group.HasIndex(g => new { g.ParentId, g.Name })
+                // Sibling names are unique per owner. The default filter on a unique index over a
+                // nullable column leaves NULLs unchecked, which would let two top-level groups share
+                // a name, so the filter is switched off. SQL Server then treats NULL parents (and
+                // NULL owners) as equal, and its default collation ignores upper/lower case.
+                group.HasIndex(g => new { g.OwnerId, g.ParentId, g.Name })
                     .IsUnique()
                     .HasFilter(null);
+                group.HasIndex(g => g.ParentId);
 
                 // The creating account. No cascade: deleting an account never deletes data.
                 group.Property(x => x.OwnerId).HasMaxLength(450);
@@ -216,11 +271,12 @@ namespace TaskTracker.Api.Data
                     .HasForeignKey(m => m.GroupId)
                     .OnDelete(DeleteBehavior.Restrict);
 
-                // Names are unique within a group, ignoring case, null group included (the filter is
-                // switched off for the same reason as on the group names). Also serves lookups by GroupId.
-                milestone.HasIndex(m => new { m.GroupId, m.Name })
+                // Names are unique per owner within a group, ignoring case, null group included (the
+                // filter is switched off for the same reason as on the group names).
+                milestone.HasIndex(m => new { m.OwnerId, m.GroupId, m.Name })
                     .IsUnique()
                     .HasFilter(null);
+                milestone.HasIndex(m => m.GroupId);
 
                 milestone.Property(m => m.ProgressOverride).HasColumnType("tinyint");
 

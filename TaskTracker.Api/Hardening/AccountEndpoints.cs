@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.EntityFrameworkCore;
+using TaskTracker.Api.Data;
 using TaskTracker.Api.Model;
 
 namespace TaskTracker.Api.Hardening;
@@ -16,7 +18,8 @@ public static class AccountEndpoints
     private const long MaxBodyBytes = 4 * 1024;
 
     /// <summary>
-    /// Maps <c>POST login?useCookies=true</c>, <c>GET</c>/<c>POST manage/info</c> (Identity's) and <c>POST logout</c>,
+    /// Maps <c>POST login?useCookies=true</c>, <c>GET</c>/<c>POST manage/info</c> (Identity's), <c>POST logout</c> and
+    /// <c>POST</c>/<c>DELETE device</c>,
     /// all behind a 4 KB body limit; <c>login</c> also has the <see cref="AccountDefaults.LoginRateLimitPolicy"/> throttle.
     /// Does nothing when accounts are off. Call after <c>MapControllers()</c> and before <c>UseWebAppFallback()</c>.
     /// </summary>
@@ -51,6 +54,8 @@ public static class AccountEndpoints
                 endpoint.Metadata.Add(new EnableRateLimitingAttribute(AccountDefaults.LoginRateLimitPolicy));
                 endpoint.FilterFactories.Add((_, next) => context => RequireCookies(context, next));
             }
+            if (path.EndsWith("/manage/info", StringComparison.OrdinalIgnoreCase))
+                endpoint.FilterFactories.Add((_, next) => context => KeepSignedIn(context, next));
             if (Reachable.Any(reachable => path.EndsWith(reachable, StringComparison.OrdinalIgnoreCase)))
                 return;
 
@@ -64,12 +69,74 @@ public static class AccountEndpoints
             };
         });
 
+        MapDeviceSignIn(account);
+
         account.MapPost("/logout", async (HttpContext context) =>
         {
             await context.SignOutAsync(IdentityConstants.ApplicationScheme);
             return Results.NoContent();
         });
         return app;
+    }
+
+    private sealed record DeviceSignIn(string? Email, string? Password);
+
+    private sealed record DeviceSignedIn(string Token, string Email);
+
+    /// <summary><c>POST device</c> signs a phone in and <c>DELETE device</c> signs that one out.</summary>
+    private static void MapDeviceSignIn(RouteGroupBuilder account)
+    {
+        account.MapPost("/device", async (
+                DeviceSignIn request, UserManager<AppUser> users, SignInManager<AppUser> signIn, TaskDbContext db, TimeProvider time) =>
+            {
+                if (request.Email is not { } email || request.Password is not { } password
+                    || await users.FindByEmailAsync(email) is not { } user
+                    || !(await signIn.CheckPasswordSignInAsync(user, password, lockoutOnFailure: true)).Succeeded)
+                    return Results.Problem(title: "Unauthorized", detail: "Wrong email or password.",
+                        statusCode: StatusCodes.Status401Unauthorized);
+
+                var token = DeviceTokenDefaults.NewToken();
+                var now = time.GetLocalNow().DateTime;
+                db.DeviceTokens.Add(new DeviceToken
+                {
+                    UserId = user.Id,
+                    TokenHash = DeviceTokenDefaults.Hash(token),
+                    SecurityStamp = await users.GetSecurityStampAsync(user),
+                    CreatedAt = now,
+                    LastUsedAt = now,
+                });
+                await db.SaveChangesAsync();
+                return Results.Ok(new DeviceSignedIn(token, user.Email!));
+            })
+            .AllowAnonymous()
+            .RequireRateLimiting(AccountDefaults.LoginRateLimitPolicy);
+
+        var onlyDeviceTokens = new AuthorizationPolicyBuilder(DeviceTokenDefaults.Scheme).RequireAuthenticatedUser().Build();
+        account.MapDelete("/device", async (HttpContext context, TaskDbContext db) =>
+            {
+                var hash = DeviceTokenDefaults.Hash(DeviceTokenDefaults.TokenOf(context.Request)!);
+                await db.DeviceTokens.Where(t => t.TokenHash == hash).ExecuteDeleteAsync(context.RequestAborted);
+                return Results.NoContent();
+            })
+            .RequireAuthorization(onlyDeviceTokens);
+    }
+
+    /// <summary>
+    /// A changed password ends every session, so the browser that changed it gets a new cookie.
+    /// </summary>
+    private static async ValueTask<object?> KeepSignedIn(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    {
+        var result = await next(context);
+        var http = context.HttpContext;
+        if (HttpMethods.IsPost(http.Request.Method)
+            && (result is INestedHttpResult nested ? nested.Result : result) is IStatusCodeHttpResult { StatusCode: StatusCodes.Status200OK }
+            && http.User.Identities.Any(i => i.AuthenticationType == IdentityConstants.ApplicationScheme))
+        {
+            var signIn = http.RequestServices.GetRequiredService<SignInManager<AppUser>>();
+            if (await signIn.UserManager.GetUserAsync(http.User) is { } user)
+                await signIn.RefreshSignInAsync(user);
+        }
+        return result;
     }
 
     /// <summary>

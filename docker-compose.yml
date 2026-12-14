@@ -50,9 +50,17 @@ services:
       TZ: "${TIME_ZONE}"
       # The phone app (Capacitor on Android) calls the API from this origin.
       Cors__AllowedOrigins__0: "https://localhost"
+      # Kept on a volume, so a rebuild signs nobody out.
+      DataProtection__KeysPath: /keys
+      # Sign-in accounts and the API keys (email=key) they name; off and none unless .env says otherwise.
+      Auth__Accounts__Enabled: "${ACCOUNTS_ENABLED:-false}"
+      Auth__ApiKeys: "${API_KEYS:-}"
+      # Every device reaches the app from Caddy's address, so they share this limit.
+      Auth__LoginAttemptsPerMinute: "30"
     # The phone app's APK, built on this PC by scripts/build-phone.ps1, offered at /app-update/apk/TaskTracker.apk.
     volumes:
       - ./phone-release:/app/app-update/apk:ro
+      - app-keys:/keys
     depends_on:
       db-init:
         condition: service_completed_successfully
@@ -102,3 +110,4 @@ volumes:
   tailscale-state:
   tailscale-socket:
   caddy-data:
+  app-keys:

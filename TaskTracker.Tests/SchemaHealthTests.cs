@@ -116,6 +116,16 @@ public class SchemaHealthTests : IClassFixture<ApiFixture>
             });
 
     [Fact]
+    public Task A_missing_device_token_table_names_the_V0_6_0_script() =>
+        WithDatabase("DROP TABLE [DeviceTokens]", async (http, log) =>
+        {
+            var message = await LoggedAtStart(log, "DeviceTokens");
+            Assert.Contains("upgrade-to-v0.6.0.sql", message);
+
+            await AssertSchemaUnhealthy(http, "DeviceTokens");
+        });
+
+    [Fact]
     public async Task A_database_built_from_schema_sql_passes_the_schema_check()
     {
         var response = await _api.CreateClient().GetAsync("/health");

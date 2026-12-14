@@ -3,7 +3,7 @@
   import { addressOf } from '../lib/address'
   import { filter } from '../state/filter.svelte'
   import { openPopover, popover } from '../state/popover.svelte'
-  import { session, signOut } from '../state/session.svelte'
+  import { phoneData, session, signOut } from '../state/session.svelte'
   import { chooseTheme, theme, THEME_LABELS, THEMES } from '../state/theme.svelte'
   import { reloadForNextUser } from '../state/view.svelte'
   import CalendarIcon from '../components/CalendarIcon.svelte'
@@ -40,6 +40,9 @@
 
   async function onsignout() {
     signOutError = ''
+    const waiting = phoneData.waiting()
+    const kept = waiting === 1 ? '1 task is not sent yet. It stays' : `${waiting} tasks are not sent yet. They stay`
+    if (waiting > 0 && !confirm(`${kept} on this phone until you sign in again.`)) return
     // A reload drops the signed-out user's drafts, filter and loaded data before anyone else signs in.
     if (await signOut()) reloadForNextUser()
     else signOutError = 'Could not sign out. Try again.'
@@ -152,7 +155,17 @@
       {#if session.accountsOn}
         <Dropdown class="account icon-button" title="Account">
           {#snippet label()}<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="5.5" r="2.75" /><path d="M2.75 14c.6-2.9 2.7-4.25 5.25-4.25S12.65 11.1 13.25 14" stroke-linecap="round" /></svg><span class="sr-only">Account</span>{/snippet}
-          {#snippet children()}
+          {#snippet children(close)}
+            <button
+              type="button"
+              class="option"
+              data-popover="password"
+              onclick={(event) => {
+                const opener = bar.querySelector<HTMLElement>('.account')
+                close()
+                openPopover('password', opener ?? event.currentTarget)
+              }}>Change password</button
+            >
             <button type="button" class="option" onclick={onsignout}>Sign out</button>
           {/snippet}
         </Dropdown>

@@ -51,7 +51,9 @@
 <svelte:window {onkeydown} onpointerdowncapture={onpointerdown} onclickcapture={onclick} />
 
 <div class={['popover', size]} role="dialog" aria-labelledby={titleId} tabindex="-1" bind:this={frame}>
-  <button type="button" class="popover-close" aria-label="Close {title}" onclick={onclose}>×</button>
-  <h2 id={titleId}>{title}</h2>
+  <div class="popover-head">
+    <h2 id={titleId}>{title}</h2>
+    <button type="button" class="popover-close" aria-label="Close {title}" onclick={onclose}>×</button>
+  </div>
   {@render children()}
 </div>

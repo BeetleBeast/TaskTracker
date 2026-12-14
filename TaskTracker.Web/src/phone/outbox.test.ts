@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { NewTask, Task } from '../api/types'
+import { UnauthorizedError } from '../api/client'
 import { ApiError } from '../api/unwrap'
 import { createOutbox, type Outbox } from './outbox'
 import type { KeyValue } from './storage'
@@ -30,9 +31,14 @@ function server(answers: ('ok' | Error)[] = []) {
 
 const offline = () => new TypeError('Failed to fetch')
 
-function outbox(store = memoryStore(), send = server().send, waitMs?: number): Outbox {
-  let n = 0
-  return createOutbox({ store, send, now: () => new Date('2026-12-10T14:32:00Z'), newKey: () => `key-${++n}`, waitMs })
+function outbox(
+  store = memoryStore(),
+  send = server().send,
+  waitMs?: number,
+  account: () => string | null = () => null,
+): Outbox {
+  let n = store.data.size === 0 ? 0 : 100 // a second outbox over the same store makes other keys
+  return createOutbox({ store, send, now: () => new Date('2026-12-10T14:32:00Z'), newKey: () => `key-${++n}`, waitMs, account })
 }
 
 /** A server that holds the send of `title` until `release` is called, and answers the rest at once. */
@@ -50,6 +56,68 @@ function gated(title: string) {
 }
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+describe('outbox accounts', () => {
+  const as = (name: string | null) => () => name
+
+  it('add stamps the current account', async () => {
+    const box = outbox(memoryStore(), server([offline()]).send, undefined, as('ann@example.com'))
+    await box.add({ title: 'A' })
+    expect(box.entries()).toMatchObject([{ account: 'ann@example.com' }])
+  })
+
+  it('flush skips another account’s entry and sends the rest', async () => {
+    const store = memoryStore()
+    await outbox(store, server([offline()]).send, undefined, as('ann@example.com')).add({ title: 'Ann’s' })
+    const bobs = server()
+    const box = outbox(store, bobs.send, undefined, as('bob@example.com'))
+    await box.load()
+
+    await box.add({ title: 'Bob’s' })
+
+    expect(bobs.calls.map((c) => c.title)).toEqual(['Bob’s'])
+    expect(box.entries()).toMatchObject([{ account: 'ann@example.com', state: 'waiting' }])
+  })
+
+  it('sends an entry when either account is not known', async () => {
+    const store = memoryStore()
+    await outbox(store, server([offline()]).send, undefined, as('ann@example.com')).add({ title: 'Ann’s' })
+    const s = server()
+    const box = outbox(store, s.send)
+    await box.load()
+
+    await box.flush()
+
+    expect(s.calls.map((c) => c.title)).toEqual(['Ann’s'])
+  })
+
+  it('a 401 leaves the entry waiting', async () => {
+    const box = outbox(memoryStore(), server([new UnauthorizedError()]).send, undefined, as('ann@example.com'))
+    await box.add({ title: 'A' })
+    expect(box.entries()).toMatchObject([{ state: 'waiting', problem: null }])
+  })
+
+  it('claim stamps only entries without an account', async () => {
+    const store = memoryStore()
+    let who: string | null = null
+    const box = outbox(store, server([offline(), offline()]).send, undefined, () => who)
+    await box.add({ title: 'before anyone signed in' })
+    who = 'ann@example.com'
+    await box.add({ title: 'Ann’s' })
+
+    await box.claim('bob@example.com')
+
+    expect(box.entries().map((e) => e.account)).toEqual(['bob@example.com', 'ann@example.com'])
+  })
+
+  it('loads entries stored before accounts as belonging to none', async () => {
+    const store = memoryStore()
+    store.data.set('tasktracker.outbox', JSON.stringify([{ key: 'k', task: { title: 'old' }, queuedAt: '', attempts: 0, state: 'waiting', problem: null }]))
+    const box = outbox(store)
+    await box.load()
+    expect(box.entries()).toMatchObject([{ key: 'k', account: null }])
+  })
+})
 
 describe('outbox', () => {
   it('add online sends once and leaves the outbox empty', async () => {
