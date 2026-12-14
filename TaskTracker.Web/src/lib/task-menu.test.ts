@@ -15,7 +15,7 @@ describe('a shared task', () => {
       { id: 2, name: 'Elsewhere', parentId: null, shared },
       { id: 3, name: 'Mine', parentId: null },
     ] as unknown as Parameters<typeof taskMenu>[1]
-    const theirs = taskMenu([task(1, 'ToDo', { access: 'member', groupIds: [1] })], all, all, new Date(2026, 6, 1))
+    const theirs = taskMenu([task(1, 'ToDo', { access: 'member', groupIds: [1], projectIds: [1] })], all, all, new Date(2026, 6, 1))
     expect(labels(theirs)).not.toContain('Delete…')
     expect(find(theirs, 'Groups')!.items!.map((i) => i.label).sort()).toEqual(['Mine', 'Project'])
     expect(labels(taskMenu([task(1, 'ToDo', { access: 'coOwner' })], [], [], new Date(2026, 6, 1)))).toContain('Delete…')

@@ -31,7 +31,7 @@
   import FormProblems from './FormProblems.svelte'
   import HoldingTasks from './HoldingTasks.svelte'
   import Dropdown from './task/Dropdown.svelte'
-  import { canManage, offeredGroups } from '../lib/sharing'
+  import { canManage, moveTargets, offeredGroups, offeredMilestones, projectOf } from '../lib/sharing'
 
   const picks = dayPicks(new Date())
   const milestone = $derived(editor.item)
@@ -43,7 +43,8 @@
   /** In a project of another account, it stays among that project's groups. */
   const theirs = $derived(!!group?.shared && group.shared.role !== 'owner')
   const groups = $derived.by(() => {
-    const offered = offeredGroups({ access: theirs ? 'coOwner' : null, groupIds: group ? [group.id] : [] }, data.groups)
+    const projectIds = group?.shared ? [projectOf(group, allGroups).id] : []
+    const offered = offeredGroups({ access: theirs ? 'coOwner' : null, groupIds: group ? [group.id] : [], projectIds }, data.groups)
     return theirs ? offered.filter((g) => g.shared) : offered
   })
   const unsaved = $derived(milestone && form ? changedFields(milestoneFormOf(milestone), form).length : 0)
@@ -51,7 +52,9 @@
   const typed = $derived(
     milestone && form ? { ...milestone, groupId: form.groupId, targetDate: milestoneUpdate(milestone, form).targetDate ?? null } : null,
   )
-  const choices = $derived(typed ? milestoneOptions(moveChoices(typed, data.milestones), allGroups) : [])
+  const choices = $derived(
+    typed ? milestoneOptions(moveTargets(typed, moveChoices(typed, data.milestones), allGroups), allGroups) : [],
+  )
   const next = $derived(typed ? nextMilestone(typed, data.milestones) : undefined)
 
   const isOpen = (t: Task) => (OPEN_STATUSES as readonly string[]).includes(t.status)
@@ -131,7 +134,9 @@
     if (!text.trim()) return (found = [])
     try {
       const page = await listTasks({ search: text.trim(), status: [...OPEN_STATUSES], limit: 8 })
-      if (mine === searching) found = page.items.filter((t) => t.milestoneId !== milestone?.id)
+      // Only those that may be aimed at it: a task stays in its project, and with its owner.
+      if (mine === searching && milestone)
+        found = page.items.filter((t) => t.milestoneId !== milestone.id && offeredMilestones(t, [milestone], allGroups).length > 0)
     } catch {
       if (mine === searching) found = []
     }

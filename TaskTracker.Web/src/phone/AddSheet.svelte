@@ -2,6 +2,7 @@
   import type { Group } from '../api/types'
   import GroupMark from '../components/GroupMark.svelte'
   import { dayLabel, dayPicks } from '../lib/day-picks'
+  import { groupsForNew } from '../lib/sharing'
   import { data } from '../state/data.svelte'
   import { formFrom, newTaskFrom, type AddForm } from './add'
   import { outbox, phone, say } from './app-state.svelte'
@@ -45,7 +46,12 @@
   // Groups that no longer exist are dropped from the remembered ones.
   const known = $derived(new Map(data.groups.map((g) => [g.id, g])))
   const chosen = $derived(form.groupIds.map((id) => known.get(id)).filter((g): g is Group => !!g))
-  const others = $derived([...data.groups].filter((g) => !form.groupIds.includes(g.id)).sort((a, b) => a.name.localeCompare(b.name)))
+  // Once a shared group is chosen, only what can go with it.
+  const others = $derived(
+    groupsForNew(form.groupIds, data.groups)
+      .filter((g) => !form.groupIds.includes(g.id))
+      .sort((a, b) => a.name.localeCompare(b.name)),
+  )
   const otherDay = $derived(form.day && !picks.some((p) => p.date === form.day) ? form.day : null)
 
   $effect(() => {
@@ -156,7 +162,7 @@
             <GroupMark groups={[group]} size={12} />{group.name}
           </button>
         {:else}
-          <p class="quiet">{data.groups.length === 0 ? 'No groups on this phone yet.' : 'All groups are chosen.'}</p>
+          <p class="quiet">{data.groups.length === 0 ? 'No groups on this phone yet.' : 'No more groups to add.'}</p>
         {/each}
       </div>
     {/if}

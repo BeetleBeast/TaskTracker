@@ -61,6 +61,9 @@ namespace TaskTracker.Api.Dtos
         [Description("What you may do with a task in a shared project: owner, coOwner or member. Null for a task that is not in one.")]
         public string? Access { get; set; }
 
+        [Description("The shared groups this task is in, directly or through a parent task. Empty for a task in no shared project.")]
+        public IReadOnlyList<int> ProjectIds { get; set; } = [];
+
         [Description("How many tasks in this task's blockers you may not see. They are left out of blockedBy and still count towards blocked.")]
         public int HiddenBlockers { get; set; }
 

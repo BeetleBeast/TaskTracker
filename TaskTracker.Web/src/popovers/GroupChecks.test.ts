@@ -38,7 +38,7 @@ describe('GroupChecks', () => {
   it('The_group_picker_of_a_shared_task_offers_the_project_groups_and_your_own', () => {
     const shared = { role: 'member', ownerName: 'anna' }
     data.groups = [{ ...group(1, 'Project'), shared }, { ...group(2, 'Elsewhere'), shared }, group(3, 'Mine')]
-    const body = render(GroupChecks, { props: { selected: [1], offered: offeredGroups({ access: 'member', groupIds: [1] }, data.groups) } }).body
+    const body = render(GroupChecks, { props: { selected: [1], offered: offeredGroups({ access: 'member', groupIds: [1], projectIds: [1] }, data.groups) } }).body
     expect(body).toContain('title="Project"')
     expect(body).toContain('title="Mine"')
     expect(body).not.toContain('Elsewhere')

@@ -1,5 +1,5 @@
 import { api } from '../api/client'
-import { getUsername, handOver, listMembers, removeMember, setMember, type Members } from '../api/groups'
+import { findCandidates, getUsername, handOver, listMembers, removeMember, setMember, type Members } from '../api/groups'
 import { reasonOf } from '../api/unwrap'
 import { data, loadReference } from './data.svelte'
 import { discardGroup, forgetGroup } from './manage.svelte'
@@ -17,6 +17,28 @@ export const sharing = $state({
   problem: '',
 })
 
+/** Who was found to add: the answer to `searched`, while `text` is what was last asked about. */
+export const peopleSearch = $state({ text: '', names: [] as string[], searched: '' })
+
+const noSearch = () => Object.assign(peopleSearch, { text: '', names: [], searched: '' })
+
+export async function findPeople(text: string, client = api): Promise<void> {
+  const groupId = sharing.groupId
+  const wanted = text.trim()
+  if (groupId === null || wanted.length < 2) return void noSearch()
+  peopleSearch.text = wanted
+  const stale = () => peopleSearch.text !== wanted || sharing.groupId !== groupId
+  try {
+    const names = await findCandidates(groupId, wanted, client)
+    if (!stale()) Object.assign(peopleSearch, { names, searched: wanted })
+  } catch (e) {
+    // Nothing is said: a name written out in full can still be added.
+    if (handleApiError(e) || stale()) return
+    console.error('Could not search for people.', e)
+    noSearch()
+  }
+}
+
 const everyGroup = () => [...data.groups, ...data.archivedGroups]
 
 /** Reads the groups, milestones and tasks again, and lets go of any group that is gone. */
@@ -29,7 +51,10 @@ export async function reloadShared(client = api): Promise<void> {
 }
 
 export async function openSharing(groupId: number, client = api): Promise<void> {
-  if (sharing.groupId !== groupId) Object.assign(sharing, { groupId, people: null, problem: '' })
+  if (sharing.groupId !== groupId) {
+    Object.assign(sharing, { groupId, people: null, problem: '' })
+    noSearch()
+  }
   try {
     const [people, me] = await Promise.all([listMembers(groupId, client), getUsername(client)])
     if (sharing.groupId !== groupId) return
@@ -65,7 +90,10 @@ async function change(doing: string, work: (groupId: number) => Promise<unknown>
 export function addMember(username: string, coOwner: boolean, client = api): Promise<boolean> {
   return change(
     'add them',
-    async (groupId) => (sharing.people = await setMember(groupId, { username: username.trim(), coOwner }, client)),
+    async (groupId) => {
+      sharing.people = await setMember(groupId, { username: username.trim(), coOwner }, client)
+      noSearch() // whoever was added is no longer to be found
+    },
     client,
   )
 }

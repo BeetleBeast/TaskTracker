@@ -60,6 +60,7 @@ public sealed class AccessResultFilter(TaskDbContext db) : IAsyncResultFilter
         foreach (var task in found.Tasks)
         {
             task.Access = access.Tasks.TryGetValue(task.Id, out var role) ? Name(role) : null;
+            task.ProjectIds = access.ProjectsOf(task.Id);
             task.GroupIds = task.GroupIds.Where(groups.Contains).Union(filings?[task.Id] ?? []).Order().ToList();
 
             var blockers = task.BlockedBy.Where(tasks.Contains).ToList();

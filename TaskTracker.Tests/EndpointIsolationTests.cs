@@ -79,6 +79,7 @@ public class EndpointIsolationTests
         yield return new("DELETE api/Groups/{id:int}", $"/api/groups/{other.Group}");
         const string members = "api/groups/{id:int}/members";
         yield return Get(members, $"/api/groups/{other.Group}/members");
+        yield return Get(members + "/candidates", $"/api/groups/{other.Group}/members/candidates?search=an");
         yield return new("PUT " + members, $"/api/groups/{other.Group}/members", new { username = "anyone", coOwner = false });
         yield return new("DELETE " + members + "/{memberId}", $"/api/groups/{other.Group}/members/anyone");
         yield return new("POST api/groups/{id:int}/owner", $"/api/groups/{other.Group}/owner", new { memberId = "anyone" });
@@ -374,6 +375,7 @@ public class EndpointIsolationTests
         yield return Manage("POST api/Milestones/{id:int}/reach", $"/api/milestones/{r.EmptyMilestone}/reach", ok, new { });
         // It has a task of the owner's that nobody else may see, so only the owner can reach it.
         yield return Manage("POST api/Milestones/{id:int}/reach", $"/api/milestones/{r.Milestone}/reach", HttpStatusCode.Conflict, new { });
+        yield return Manage("GET " + members + "/candidates", $"/api/groups/{r.Project}/members/candidates?search=th", ok);
         yield return Manage("PUT " + members, $"/api/groups/{r.Project}/members", ok, new { username = "third", coOwner = false });
         yield return Manage("DELETE " + members + "/{memberId}", $"/api/groups/{r.Project}/members/{thirdId}", gone);
         yield return Both("POST api/groups/{id:int}/owner", $"/api/groups/{r.Project}/owner", no, new { memberId = me });

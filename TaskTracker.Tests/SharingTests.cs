@@ -370,6 +370,66 @@ public class SharingTests
     }
 
     // anna (A, the owner), bert (B, a member) and a third account carol with no part in anything yet.
+    // An account with a username, written directly: nothing here signs in as it.
+    private static async Task NamedAsync(SharedSetup s, string username, DateTimeOffset? lockedUntil = null)
+    {
+        var id = await CreateUserAsync(s.Factory, $"{username.ToLowerInvariant()}@share.test");
+        await WriteAsync(s.Factory, db =>
+        {
+            var user = db.Users.Single(u => u.Id == id);
+            user.Handle = username;
+            user.LockoutEnd = lockedUntil;
+        });
+    }
+
+    private static async Task<IEnumerable<string>> FoundAsync(HttpClient http, int group, string? search) =>
+        (await JsonAsync(http, $"/api/groups/{group}/members/candidates" + (search is null ? "" : $"?search={Uri.EscapeDataString(search)}")))
+            .EnumerateArray().Select(name => name.GetString()!).ToList();
+
+    [Fact]
+    public async Task Searching_finds_who_can_be_added_by_a_part_of_their_username()
+    {
+        await using var s = await StartAsync();
+        await NameAsync(s.A, "cara");
+        await NameAsync(s.B, "carlos");
+        await NamedAsync(s, "oscar");
+        await NamedAsync(s, "carol");
+        await NamedAsync(s, "Carl");
+        await NamedAsync(s, "carmen", DateTimeOffset.MaxValue); // disabled
+        await NamedAsync(s, "carin", DateTimeOffset.UtcNow.AddMinutes(5)); // locked by wrong passwords only
+        await NamedAsync(s, "bert");
+
+        // Not yourself (the owner), not the member, not a disabled account; those starting with it come first.
+        Assert.Equal(["carin", "Carl", "carol", "oscar"], await FoundAsync(s.A, s.Project, " CAR "));
+        Assert.Equal(["carin", "Carl", "carol", "oscar"], await FoundAsync(s.A, s.Sub, "car"));
+        Assert.Empty(await FoundAsync(s.A, s.Project, "nobody"));
+    }
+
+    [Fact]
+    public async Task A_search_needs_two_characters_and_takes_them_literally()
+    {
+        await using var s = await StartAsync();
+        await NamedAsync(s, "carol");
+        await NamedAsync(s, "c_rew");
+
+        foreach (var short_ in new[] { null, "", "c", "  c  " })
+            Assert.Empty(await FoundAsync(s.A, s.Project, short_));
+        Assert.Equal(["c_rew"], await FoundAsync(s.A, s.Project, "c_"));
+        Assert.Empty(await FoundAsync(s.A, s.Project, "c%"));
+    }
+
+    [Fact]
+    public async Task A_search_shows_at_most_eight_and_never_an_email()
+    {
+        await using var s = await StartAsync();
+        for (var i = 1; i <= 9; i++)
+            await NamedAsync(s, $"dave{i}");
+
+        Assert.Equal(8, (await FoundAsync(s.A, s.Project, "dave")).Count());
+        Assert.Empty(await FoundAsync(s.A, s.Project, "@share.test"));
+        Assert.DoesNotContain("@share.test", await Text(s.A.GetAsync($"/api/groups/{s.Project}/members/candidates?search=dave")));
+    }
+
     private static async Task<HttpClient> ThreeAsync(SharedSetup s)
     {
         await CreateUserAsync(s.Factory, EmailC);

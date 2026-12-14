@@ -38,6 +38,8 @@
   const unsaved = $derived(group && editor.form ? changedFields(groupFormOf(group), editor.form).length : 0)
 
   let askingDelete = $state(false)
+  /** Save sits below People, outside the form it submits. */
+  const formId = $props.id()
 
   $effect(() => {
     void editor.id
@@ -84,34 +86,39 @@
     </div>
   </div>
 {:else}
-  <form class="manage" {onsubmit}>
-    {#if editor.changedElsewhere}
-      <p class="error" role="alert">This group changed elsewhere. Check and try again.</p>
-    {/if}
-    {#if group.archived}
-      <p class="note">Archived: hidden from the views and pickers. Its tasks stay in it.</p>
-    {/if}
-    <input class="big-input" type="text" autocomplete="off" aria-label="Group name" aria-required="true" bind:value={editor.form.name} />
-    <textarea rows="2" maxlength="500" aria-label="Description" placeholder="What is it for?" bind:value={editor.form.description}></textarea>
-    <ColorPicker bind:value={editor.form.color} except={group.id} />
-    {#if shared && shared.role !== 'owner'}<p class="note">Shared by {shared.ownerName}</p>{/if}
-    {#if !fixed}
-    <div class="chip-row">
-      <Dropdown class="chip" filled={editor.form.parentId !== null} title="Put it inside another group">
-        {#snippet label()}↳ {parentName ? `Inside: ${parentName}` : 'Top level'}{/snippet}
-        {#snippet children(close)}
-          {#if shared?.role !== 'coOwner'}
-            <button type="button" class="option" role="menuitemradio" aria-checked={editor.form?.parentId === null} onclick={() => ((editor.form!.parentId = null), close())}>Top level</button>
-          {/if}
-          {#each parents as { id, label } (id)}
-            <button type="button" class="option" role="menuitemradio" aria-checked={editor.form?.parentId === id} onclick={() => ((editor.form!.parentId = id), close())}>{label}</button>
-          {/each}
-        {/snippet}
-      </Dropdown>
-    </div>
-    {/if}
+  <div class="manage editing">
+    <form id={formId} {onsubmit}>
+      {#if editor.changedElsewhere}
+        <p class="error" role="alert">This group changed elsewhere. Check and try again.</p>
+      {/if}
+      {#if group.archived}
+        <p class="note">Archived: hidden from the views and pickers. Its tasks stay in it.</p>
+      {/if}
+      <input class="big-input" type="text" autocomplete="off" aria-label="Group name" aria-required="true" bind:value={editor.form.name} />
+      <textarea rows="2" maxlength="500" aria-label="Description" placeholder="What is it for?" bind:value={editor.form.description}></textarea>
+      <ColorPicker bind:value={editor.form.color} except={group.id} />
+      {#if shared && shared.role !== 'owner'}<p class="note">Shared by {shared.ownerName}</p>{/if}
+      {#if !fixed}
+      <div class="chip-row">
+        <Dropdown class="chip" filled={editor.form.parentId !== null} title="Put it inside another group">
+          {#snippet label()}↳ {parentName ? `Inside: ${parentName}` : 'Top level'}{/snippet}
+          {#snippet children(close)}
+            {#if shared?.role !== 'coOwner'}
+              <button type="button" class="option" role="menuitemradio" aria-checked={editor.form?.parentId === null} onclick={() => ((editor.form!.parentId = null), close())}>Top level</button>
+            {/if}
+            {#each parents as { id, label } (id)}
+              <button type="button" class="option" role="menuitemradio" aria-checked={editor.form?.parentId === id} onclick={() => ((editor.form!.parentId = id), close())}>{label}</button>
+            {/each}
+          {/snippet}
+        </Dropdown>
+      </div>
+      {/if}
 
-    <FormProblems problems={editor.problems} />
+      <FormProblems problems={editor.problems} />
+    </form>
+
+    <!-- Outside the group's form: adding a person is its own. -->
+    {#if session.accountsOn && live}<Sharing group={live} />{/if}
 
     {#if askingDelete}
       <div class="ask" role="group" aria-label="Delete this group" tabindex="-1" {@attach (node) => node.focus()}>
@@ -173,12 +180,18 @@
       <span class="spacer"></span>
       {#if unsaved > 0}
         <button type="button" class="quiet" onclick={discardGroup}>Discard</button>
-        <button type="submit" class="primary" disabled={editor.busy}>Save</button>
+        <button type="submit" form={formId} class="primary" disabled={editor.busy}>Save</button>
       {:else}
         <button type="button" class="quiet" onclick={closeGroup}>Close</button>
       {/if}
     </div>
-  </form>
-  <!-- Outside the group's form: adding a person is its own. -->
-  {#if session.accountsOn && live}<Sharing group={live} />{/if}
+  </div>
 {/if}
+
+<style>
+  /* The fields, People and the buttons, in that order. */
+  .editing {
+    display: grid;
+    gap: 0.75rem;
+  }
+</style>

@@ -32,6 +32,11 @@ export async function listMembers(id: number, client = api): Promise<Members> {
   return unwrap(await client.GET('/api/groups/{id}/members', { params: { path: { id } } }))
 }
 
+/** Usernames that could be added, for two or more letters of one. */
+export async function findCandidates(id: number, search: string, client = api): Promise<string[]> {
+  return unwrap(await client.GET('/api/groups/{id}/members/candidates', { params: { path: { id }, query: { search } } }))
+}
+
 /** Adds a person by username, or changes whether they are a co-owner. */
 export async function setMember(id: number, body: { username: string; coOwner: boolean }, client = api): Promise<Members> {
   return unwrap(await client.PUT('/api/groups/{id}/members', { params: { path: { id } }, body }))

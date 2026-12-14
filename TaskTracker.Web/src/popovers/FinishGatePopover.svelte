@@ -6,6 +6,7 @@
   import { validateMilestone } from '../lib/forms'
   import { milestoneOptions } from '../lib/groups'
   import { moveChoices, nextMilestone } from '../lib/manage'
+  import { moveTargets } from '../lib/sharing'
   import { STATUS_LABELS } from '../lib/status'
   import { data, refreshMilestones } from '../state/data.svelte'
   import { finishGate } from '../state/finish-gate.svelte'
@@ -16,7 +17,9 @@
   // Asked once, so it is read once: what it is about does not change while it is open.
   const asking = untrack(() => finishGate.asking)
   const allGroups = [...data.groups, ...data.archivedGroups]
-  const choices = asking ? milestoneOptions(moveChoices(asking.milestone, data.milestones), allGroups) : []
+  const choices = asking
+    ? milestoneOptions(moveTargets(asking.milestone, moveChoices(asking.milestone, data.milestones), allGroups), allGroups)
+    : []
   const next = asking ? nextMilestone(asking.milestone, data.milestones) : undefined
 
   let moveTo = $state<number | null>(next?.id ?? choices[0]?.id ?? null)
