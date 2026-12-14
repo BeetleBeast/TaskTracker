@@ -333,6 +333,8 @@ Set-Content TaskTracker.Phone\android\keystore.properties "storeFile=tasktracker
 
 Both files are git-ignored, and the password is never written to a file: the build reads it from `TASKTRACKER_KEYSTORE_PASSWORD`. **Back up the `.jks` and its password somewhere other than this PC.** Without them a new APK can't be installed over the old one: the app has to be uninstalled first, which loses any task still waiting on the phone.
 
+The app is left out of Android backups and phone-to-phone transfers, so its sign-in token never leaves the phone. On a new phone, sign in again, after any task still waiting on the old one has been sent.
+
 **Building the APK:**
 
 ```powershell
