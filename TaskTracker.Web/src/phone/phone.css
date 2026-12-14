@@ -210,6 +210,12 @@
   height: 1.375rem;
 }
 
+/* While a popup or a menu is open the tab bar goes under it: a menu can reach down that far, and popups and the top
+   bar stack below the bar, taking their menus with them. */
+.phone-app:has(.popover, .dropdown .panel) .tabbar {
+  z-index: 9;
+}
+
 /* The message at the bottom sits above the tab bar. */
 .phone-notice {
   position: fixed;
