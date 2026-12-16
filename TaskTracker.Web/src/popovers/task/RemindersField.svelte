@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../../i18n'
   import { emptyReminder, MAX_REMINDERS, type ReminderRow } from '../../lib/reminders'
   import { alerts } from '../../state/alerts.svelte'
 
@@ -8,27 +9,27 @@
 <div class="reminders">
   {#each rows as row, i (i)}
     <div class="row">
-      <input type="text" inputmode="numeric" aria-label="How long before" class="amount" {disabled} bind:value={row.amount} />
-      <select aria-label="Unit" {disabled} bind:value={row.unit}>
-        <option value="minutes">min</option>
-        <option value="hours">hours</option>
-        <option value="days">days</option>
+      <input type="text" inputmode="numeric" aria-label={t.form.howLong} class="amount" {disabled} bind:value={row.amount} />
+      <select aria-label={t.form.unit} {disabled} bind:value={row.unit}>
+        <option value="minutes">{t.form.reminderUnits.minutes}</option>
+        <option value="hours">{t.form.reminderUnits.hours}</option>
+        <option value="days">{t.form.reminderUnits.days}</option>
       </select>
-      <select aria-label="Before which date" {disabled} bind:value={row.of}>
-        <option value="Due">before due</option>
-        <option value="Scheduled">before scheduled</option>
+      <select aria-label={t.form.beforeWhich} {disabled} bind:value={row.of}>
+        <option value="Due">{t.form.beforeDue}</option>
+        <option value="Scheduled">{t.form.beforeScheduled}</option>
       </select>
-      <button type="button" class="remove" aria-label="Remove this reminder" {disabled} onclick={() => (rows = rows.filter((_, j) => j !== i))}>×</button>
+      <button type="button" class="remove" aria-label={t.form.removeReminder} {disabled} onclick={() => (rows = rows.filter((_, j) => j !== i))}>×</button>
     </div>
   {/each}
   {#if !disabled && rows.length < MAX_REMINDERS}
-    <button type="button" class="link" onclick={() => (rows = [...rows, emptyReminder()])}>+ Add reminder</button>
+    <button type="button" class="link" onclick={() => (rows = [...rows, emptyReminder()])}>{t.form.addReminder}</button>
   {/if}
   {#if rows.length > 0}
     <small>
       {alerts.on && alerts.permission === 'granted'
-        ? 'Alerts show while the app is open.'
-        : 'For alerts, switch them on with the bell in the top bar.'}
+        ? t.form.alertsOn
+        : t.form.alertsOff}
     </small>
   {/if}
 </div>

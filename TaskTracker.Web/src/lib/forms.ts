@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import type { NewGroup, NewMilestone, NewTask } from '../api/types'
 import { createRequestOf, emptyForm, validateEdit, type TaskForm } from './task-edit'
 import type { NewPerson } from './new-people'
@@ -33,12 +34,12 @@ export function emptyMilestoneDraft(): MilestoneDraft {
   return { name: '', targetDate: '', groupId: null }
 }
 
-function validateName(raw: string, what: string): string[] {
+function validateName(raw: string, what: 'group' | 'milestone'): string[] {
   const name = raw.trim()
-  if (name === '') return [`Give the ${what} a name.`]
+  if (name === '') return [t.shell.names.missing(what)]
   const problems: string[] = []
-  if (name.length > NAME_MAX) problems.push(`The ${what} name can be at most ${NAME_MAX} characters.`)
-  if (name.includes('/')) problems.push(`The ${what} name cannot contain a slash.`)
+  if (name.length > NAME_MAX) problems.push(t.shell.names.tooLong(what, NAME_MAX))
+  if (name.includes('/')) problems.push(t.shell.names.slash(what))
   return problems
 }
 

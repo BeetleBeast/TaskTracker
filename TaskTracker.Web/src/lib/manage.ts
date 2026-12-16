@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import type { Group, Milestone, NewGroup, NewMilestone } from '../api/types'
 import { SWATCHES } from './colors'
 import { validateGroup, validateMilestone } from './forms'
@@ -99,19 +100,18 @@ export function parentChoices(group: Group, all: readonly Group[]): Option[] {
       const g = byId.get(id)!
       return !isInside(g) && (!g.archived || id === group.parentId)
     })
-    .map(({ id, label }) => ({ id, label: byId.get(id)!.archived ? `${label} (archived)` : label }))
+    .map(({ id, label }) => ({ id, label: byId.get(id)!.archived ? t.manage.archived(label) : label }))
 }
 
-const counted = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`
 
 /** What stops `group` being deleted, as "2 subgroups"; empty when nothing known does. */
 export function groupBlockers(group: Group, groups: readonly Group[], milestones: readonly Milestone[]): string[] {
   const subgroups = groups.filter((g) => g.parentId === group.id).length
   const inIt = milestones.filter((m) => m.groupId === group.id).length
   return [
-    ...(subgroups ? [counted(subgroups, 'subgroup')] : []),
-    ...(group.taskCount ? [counted(group.taskCount, 'task')] : []),
-    ...(inIt ? [counted(inIt, 'milestone')] : []),
+    ...(subgroups ? [t.manage.subgroups(subgroups)] : []),
+    ...(group.taskCount ? [t.tasks.count(group.taskCount)] : []),
+    ...(inIt ? [t.manage.milestones(inIt)] : []),
   ]
 }
 

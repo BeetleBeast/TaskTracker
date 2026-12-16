@@ -4,6 +4,7 @@
   import Login from '../account/Login.svelte'
   import App from '../App.svelte'
   import Toast from '../components/Toast.svelte'
+  import { t } from '../i18n'
   import ConnectionProblem from '../shell/ConnectionProblem.svelte'
   import PopoverHost from '../shell/PopoverHost.svelte'
   import { bump, data, loadReference } from '../state/data.svelte'
@@ -106,10 +107,10 @@
     <!-- The whole web app, with its own windows and messages. -->
     <App />
     {#if !session.needsLogin && !popover.open && selected.size === 0}
-      <button type="button" class="fab" aria-label="Add a task, group or milestone" onclick={() => openPopover('task', null, true)}>+</button>
+      <button type="button" class="fab" aria-label={t.phone.addAny} onclick={() => openPopover('task', null, true)}>+</button>
     {/if}
   {:else if session.needsLogin}
-    <section class="screen sign-in" aria-label="Sign in">
+    <section class="screen sign-in" aria-label={t.phone.signIn}>
       <ConnectionProblem retry={false} />
       <Login {onsignedin} />
     </section>
@@ -120,7 +121,7 @@
       <ProgressScreen />
     {/if}
     {#if !phone.adding && !phone.progressTask && !phone.outboxOpen && !popover.open}
-      <button type="button" class="fab" aria-label="Add a task, group or milestone" onclick={() => openAdd()}>+</button>
+      <button type="button" class="fab" aria-label={t.phone.addAny} onclick={() => openAdd()}>+</button>
     {/if}
     {#if phone.adding}
       {#key phone.editing?.key}

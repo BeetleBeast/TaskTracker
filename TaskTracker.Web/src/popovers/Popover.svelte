@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, type Snippet } from 'svelte'
+  import { t } from '../i18n'
 
   let {
     title,
@@ -55,7 +56,7 @@
 <div class={['popover', size]} role="dialog" aria-labelledby={titleId} tabindex="-1" bind:this={frame}>
   <div class="popover-head">
     <h2 id={titleId}>{title}</h2>
-    <button type="button" class="popover-close" aria-label="Close {title}" onclick={onclose}>×</button>
+    <button type="button" class="popover-close" aria-label={t.shell.closeWindow(title)} onclick={onclose}>×</button>
   </div>
   {@render children()}
 </div>

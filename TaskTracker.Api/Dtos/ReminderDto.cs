@@ -33,21 +33,21 @@ namespace TaskTracker.Api.Dtos
                 var reminder = reminders[i];
                 if (reminder is null)
                 {
-                    yield return new ValidationResult($"Reminder {i} is null.", [field]);
+                    yield return new ValidationResult(Messages.ReminderIsNull(i), [field]);
                     continue;
                 }
 
                 if (reminder.MinutesBefore is not { } minutes)
-                    yield return new ValidationResult($"Reminder {i}: minutesBefore is required.", [field]);
+                    yield return new ValidationResult(Messages.ReminderNeedsMinutes(i), [field]);
                 else if (minutes < 0 || minutes > MaxMinutesBefore)
-                    yield return new ValidationResult($"Reminder {i}: minutesBefore must be from 0 to {MaxMinutesBefore} (one year).", [field]);
+                    yield return new ValidationResult(Messages.ReminderMinutesRange(i, MaxMinutesBefore), [field]);
 
                 if (reminder.Of is { } anchor && !Enum.IsDefined(anchor))
-                    yield return new ValidationResult($"Reminder {i}: of must be Due or Scheduled.", [field]);
+                    yield return new ValidationResult(Messages.ReminderOf(i), [field]);
             }
 
             if (Merge(reminders).Count > MaxReminders)
-                yield return new ValidationResult($"A task can have at most {MaxReminders} reminders.", [field]);
+                yield return new ValidationResult(Messages.TooManyReminders(MaxReminders), [field]);
         }
 
         // Converts the request's reminders (validated by Validate first): Of defaults to Due, duplicates are merged,

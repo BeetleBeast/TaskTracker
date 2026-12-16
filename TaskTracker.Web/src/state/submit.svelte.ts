@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { api } from '../api/client'
 import { createGroup, setMember } from '../api/groups'
 import { createMilestone } from '../api/milestones'
@@ -28,7 +29,7 @@ async function submit(kind: Kind, invalid: string[], create: () => Promise<unkno
   } catch (e) {
     // On a 401 the draft and the popover stay, to be sent again after signing in.
     if (!handleApiError(e)) {
-      const message = [`Could not add the ${kind}.`, reasonOf(e)].filter(Boolean).join(' ')
+      const message = [t.form.addFailed[kind], reasonOf(e)].filter(Boolean).join(' ')
       console.error(message, e)
       form.problems = [message]
       if (popover.open !== kind) unseenFailures.add(kind)
@@ -84,7 +85,7 @@ export async function submitGroup(client = api): Promise<boolean> {
       } catch (e) {
         handleApiError(e)
         console.error(`Could not add ${person.username} to the group.`, e)
-        failed.push([`The group was added, but not ${person.username}:`, reasonOf(e) || 'it could not be done.'].join(' '))
+        failed.push([t.changes.addedButNot(person.username), reasonOf(e) || t.changes.couldNotBeDone].join(' '))
       }
     }
   }

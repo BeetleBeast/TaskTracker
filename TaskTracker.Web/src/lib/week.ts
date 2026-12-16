@@ -1,11 +1,12 @@
+import { t } from '../i18n'
 import { OPEN_STATUSES, type Task, type TaskPatch } from '../api/types'
 import { dueTime, isOverdue } from './due'
 
 // Where a task sits in the Dashboard's week, and how late it is. All dates are local wall-clock values,
 // written as `YYYY-MM-DD` for a day.
 
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const WEEKDAYS = t.views.weekdaysShort
+const MONTHS = t.tasks.repeat.monthsShort
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
 const DAY = 24 * HOUR
@@ -21,14 +22,13 @@ export function daysBetween(from: string, to: string): number {
   return Math.round((Date.UTC(ty, tm - 1, td) - Date.UTC(fy, fm - 1, fd)) / DAY)
 }
 
-/** `Fri 11`, or `Fri 11 Dec` with the month. Fixed English names, as the rest of the card text. */
+/** `Fri 11`, or `Fri 11 Dec` with the month. */
 export function dayName(day: string, month: boolean): string {
   const [y, m, d] = partsOf(day)
   const weekday = WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]
   return `${weekday} ${d}${month ? ` ${MONTHS[m - 1]}` : ''}`
 }
 
-const plural = (n: number, unit: string) => `${n} ${unit}${n === 1 ? '' : 's'} overdue`
 
 /** The day the task is planned for: its follow-up day if it is Waiting and has one, else its scheduled day. */
 export function plannedDay(task: Task): string | null {
@@ -55,7 +55,7 @@ export function placementOf(task: Task, now: Date): Placement {
   if (isOverdue(task, now)) return { kind: 'overdue' }
   const planned = plannedDay(task)
   const waiting = task.status === 'Waiting' && task.followUpDate
-  return { kind: 'day', day: today, carried: planned ? `${waiting ? 'chase up since' : 'planned'} ${dayName(planned, false)}` : null }
+  return { kind: 'day', day: today, carried: planned ? (waiting ? t.views.chaseSince : t.views.planned)(dayName(planned, false)) : null }
 }
 
 /** Seven days from today, and seven more for each week on. */
@@ -104,16 +104,16 @@ export function dueLine(task: Task, shownOn: string | null, now: Date): DueLine 
   if (column <= today) {
     const elapsed = now.getTime() - new Date(task.dueDate).getTime()
     if (elapsed > 0) {
-      if (elapsed < HOUR) late = `${Math.max(1, Math.floor(elapsed / MINUTE))} min overdue`
-      else if (elapsed < DAY) late = plural(Math.floor(elapsed / HOUR), 'hour')
-      else late = plural(daysBetween(dueDay, today), 'day')
+      if (elapsed < HOUR) late = t.views.minutesOverdue(Math.max(1, Math.floor(elapsed / MINUTE)))
+      else if (elapsed < DAY) late = t.views.overdueBy(Math.floor(elapsed / HOUR), 'hour')
+      else late = t.views.overdueBy(daysBetween(dueDay, today), 'day')
     }
-  } else if (column > dueDay) late = plural(daysBetween(dueDay, column), 'day')
+  } else if (column > dueDay) late = t.views.overdueBy(daysBetween(dueDay, column), 'day')
 
   const time = dueTime(task.dueDate)
-  if (!late && dueDay === column) return { late, due: time ? `due ${time}` : 'due this day' }
+  if (!late && dueDay === column) return { late, due: time ? t.views.dueAt(time) : t.views.dueThisDay }
   const month = Math.abs(daysBetween(today, dueDay)) > 6
-  return { late, due: `due ${dayName(dueDay, month)}${time ? ` ${time}` : ''}` }
+  return { late, due: t.views.dueOn(dayName(dueDay, month), time ?? '') }
 }
 
 /** The change that plans a task for `day`, or takes its planned day away for null. Null: nothing to change. */

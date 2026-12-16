@@ -133,7 +133,7 @@ public partial class TaskWorkflow
     {
         if (top is null || top.Count == 0)
         {
-            errors.Add(TasksField, "Send at least one task.");
+            errors.Add(TasksField, Messages.SendOneTask);
             return [];
         }
 
@@ -149,7 +149,7 @@ public partial class TaskWorkflow
 
         if (total > ImportRequest.MaxTasks)
         {
-            errors.Add(TasksField, $"An import can create at most {ImportRequest.MaxTasks} tasks, counting subtasks at every level; this one has {total}.");
+            errors.Add(TasksField, Messages.ImportTooLarge(ImportRequest.MaxTasks, total));
             return [];
         }
 
@@ -162,13 +162,13 @@ public partial class TaskWorkflow
                 var path = $"{prefix}[{i}]";
                 if (list[i] is not { } source)
                 {
-                    errors.Add(path, "A task can't be null.");
+                    errors.Add(path, Messages.TaskIsNull);
                     continue;
                 }
 
                 if (depth > ImportRequest.MaxDepth)
                 {
-                    errors.Add(path, $"Subtasks can nest at most {ImportRequest.MaxDepth} levels below a top-level task.");
+                    errors.Add(path, Messages.NestingAtMost(ImportRequest.MaxDepth));
                     continue;
                 }
 
@@ -198,22 +198,22 @@ public partial class TaskWorkflow
         var status = node.Request.Status;
         if (CannotBeUnderDone(status) && node.Ancestors().FirstOrDefault(a => a.Request.Status == StatusType.Done) is { } done)
             Add(nameof(ImportTaskRequest.Status),
-                $"{done.Path}, above this task, is Done, so this task can't be {status}: a Done task can't have open work. Make it Done or Cancelled, or the task above it open.");
+                Messages.UnderDoneTask(done.Path, status.ToString()));
 
         if (node.Source.Notes is not { } notes) return;
 
         if (notes.Count > ImportNoteRequest.MaxPerTask)
-            Add(nameof(ImportTaskRequest.Notes), $"A task of an import can have at most {ImportNoteRequest.MaxPerTask} notes.");
+            Add(nameof(ImportTaskRequest.Notes), Messages.TooManyNotes(ImportNoteRequest.MaxPerTask));
 
         for (var i = 0; i < notes.Count; i++)
         {
             var path = $"{node.Path}.notes[{i}]";
             if (notes[i] is not { } note)
-                errors.Add(path, "A note can't be null.");
+                errors.Add(path, Messages.NoteIsNull);
             else if (NoteWorkflow.BodyProblem(note.Body, out _) is { } problem)
                 errors.Add($"{path}.body", problem);
             else if (note.CreatedAt > now + FutureTolerance)
-                errors.Add($"{path}.createdAt", "A note's createdAt can't be in the future.");
+                errors.Add($"{path}.createdAt", Messages.NoteInFuture);
         }
     }
 
@@ -228,11 +228,11 @@ public partial class TaskWorkflow
 
             var field = node.Field(nameof(ImportTaskRequest.Key));
             if (string.IsNullOrWhiteSpace(key))
-                errors.Add(field, "A key can't be empty: leave it out instead.");
+                errors.Add(field, Messages.EmptyKey);
             else if (key.Length > MaxKeyLength)
-                errors.Add(field, $"A key can be at most {MaxKeyLength} characters.");
+                errors.Add(field, Messages.KeyTooLong(MaxKeyLength));
             else if (byKey.TryGetValue(key, out var other))
-                errors.Add(field, $"The key '{key}' is already the key of {other.Path}: each key can be used once in an import.");
+                errors.Add(field, Messages.KeyUsedTwice(key, other.Path));
             else
                 byKey[key] = node;
 
@@ -252,11 +252,11 @@ public partial class TaskWorkflow
             foreach (var key in blockedBy.Distinct(StringComparer.Ordinal))
             {
                 if (string.IsNullOrWhiteSpace(key))
-                    errors.Add(field, "A key in blockedBy can't be empty.");
+                    errors.Add(field, Messages.EmptyBlockerKey);
                 else if (!byKey.TryGetValue(key, out var blocker))
-                    errors.Add(field, $"No task of this import has the key '{key}'.");
+                    errors.Add(field, Messages.NoSuchKey(key));
                 else if (blocker == node)
-                    errors.Add(field, "A task cannot be blocked by itself.");
+                    errors.Add(field, Messages.BlockedByItself);
                 else
                 {
                     node.Blockers.Add(blocker);
@@ -269,7 +269,7 @@ public partial class TaskWorkflow
         var (_, stuck) = BatchOrder.Sort(nodes.Select(n => n.Index).ToList(), mustGoBefore);
         foreach (var index in stuck)
             errors.Add(nodes[index].Field(nameof(ImportTaskRequest.BlockedBy)),
-                "It is in a loop of tasks of this import that block each other (or is blocked by a task in one): none of them could ever be started.");
+                Messages.ImportBlockLoop);
 
         foreach (var node in nodes.Where(n => n.Request.Status == StatusType.InProgress))
             if (node.Blockers.Where(b => StatusMoves.IsOpen(b.Request.Status)).Select(b => b.Path).ToList() is { Count: > 0 } open)

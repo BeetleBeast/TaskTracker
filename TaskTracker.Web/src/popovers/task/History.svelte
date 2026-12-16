@@ -1,31 +1,33 @@
 <script lang="ts">
+  import { t } from '../../i18n'
+  import { formatDateTime } from '../../i18n/format'
   import type { Task } from '../../api/types'
   import { extras } from '../../state/task-extras.svelte'
 
   let { task }: { task: Task } = $props()
 
   const day = (value: string) =>
-    new Date(value).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+    formatDateTime(new Date(value), { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
   const log = $derived(extras.of === task.id ? extras.completions : [])
 </script>
 
 <dl>
-  <dt>Created</dt>
+  <dt>{t.form.created}</dt>
   <dd>{day(task.createdAt)}</dd>
   {#if task.updatedAt}
-    <dt>Last changed</dt>
+    <dt>{t.form.lastChanged}</dt>
     <dd>{day(task.updatedAt)}</dd>
   {/if}
   {#if task.completedAt}
-    <dt>Completed</dt>
-    <dd>{day(task.completedAt)}{task.completionCount > 1 ? ` (${task.completionCount} times in all)` : ''}</dd>
+    <dt>{t.form.completed}</dt>
+    <dd>{day(task.completedAt)}{task.completionCount > 1 ? t.form.timesInAll(task.completionCount) : ''}</dd>
   {/if}
 </dl>
 {#if log.length > 0}
   <ul>
     {#each log as entry (entry.id)}
       <li>
-        <span>{entry.skipped ? 'Skipped' : 'Completed'} {day(entry.completedAt)}</span>
+        <span>{entry.skipped ? t.form.skippedOn(day(entry.completedAt)) : t.form.completedOn(day(entry.completedAt))}</span>
         {#if entry.note}<p>{entry.note}</p>{/if}
       </li>
     {/each}

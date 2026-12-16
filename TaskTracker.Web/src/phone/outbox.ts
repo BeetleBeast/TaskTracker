@@ -9,6 +9,7 @@
 //   is answered with the task as first sent. It can only be removed.
 // - An entry belongs to the account that added it: while another is signed in it is neither sent nor shown.
 
+import { t } from '../i18n'
 import { ChangedElsewhereError } from '../api/client'
 import type { NewTask, Task } from '../api/types'
 import { ApiError } from '../api/unwrap'
@@ -48,7 +49,7 @@ const STORAGE_KEY = 'tasktracker.outbox'
 
 /** The reason the server refused a send for good, or null when it may take it later. */
 function refusal(e: unknown): string | null {
-  if (e instanceof ChangedElsewhereError) return e.detail || 'The server refused it.'
+  if (e instanceof ChangedElsewhereError) return e.detail || t.phone.refused
   if (e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429)
     return e.detail || e.message
   return null

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte'
+  import { t } from '../../i18n'
   import { listTasks, type TaskQuery } from '../../api/tasks'
   import type { Status, Task } from '../../api/types'
   import StatusGlyph from '../../components/StatusGlyph.svelte'
@@ -224,7 +225,7 @@
           {#if row.heading}
             <!-- The parent is in another column, or filtered out. -->
             <button type="button" class="parent" title={task.title} onclick={(event) => void openTask(task.id, event.currentTarget, undefined, task)}>
-              {task.title}<span class="sr-only">, parent of the tasks below</span>
+              {task.title}<span class="sr-only">{t.views.parentBelow}</span>
             </button>
           {:else}
             <TaskCard
@@ -244,20 +245,20 @@
     </ul>
 
     {#if shown.failed}
-      <p class="error" role="alert">Could not load.</p>
-      <button type="button" onclick={() => pager?.next()}>Retry</button>
+      <p class="error" role="alert">{t.views.columnFailed}</p>
+      <button type="button" onclick={() => pager?.next()}>{t.views.retry}</button>
     {:else if !column.done}
       {#if column.loading || column.items.length === 0}
-        <p class="muted">Loading…</p>
+        <p class="muted">{t.form.loading}</p>
       {/if}
       {#if !column.loading}
         <div class="end" {@attach watchEnd}></div>
       {/if}
     {:else if column.items.length === 0}
-      <p class="muted">No tasks.</p>
+      <p class="muted">{t.views.noTasks}</p>
     {/if}
     {#if byHand && manual.truncated}
-      <p class="muted">Manual order loads only the first {MANUAL_MAX} open tasks.</p>
+      <p class="muted">{t.views.manualLimit(MANUAL_MAX)}</p>
     {/if}
   </div>
 </section>

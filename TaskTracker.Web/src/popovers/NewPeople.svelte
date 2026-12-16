@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { getUsername, searchPeople } from '../api/groups'
+  import { t } from '../i18n'
   import { withPerson } from '../lib/new-people'
   import { drafts, openPopover, popover } from '../state/popover.svelte'
   import { handleApiError } from '../state/session.svelte'
@@ -69,19 +70,19 @@
   }
 </script>
 
-<section class="new-people" aria-label="People">
-  <h3>People</h3>
+<section class="new-people" aria-label={t.manage.people}>
+  <h3>{t.manage.people}</h3>
   {#if drafts.group.members.length > 0}
     <ul>
       {#each drafts.group.members as person (person.username)}
         <li>
           <span class="name">{person.username}</span>
-          <span class="role">{person.coOwner ? 'Co-owner' : 'Member'}</span>
+          <span class="role">{person.coOwner ? t.manage.coOwner : t.manage.member}</span>
           <button
             type="button"
             class="link"
-            aria-label="Remove {person.username}"
-            onclick={() => (drafts.group.members = drafts.group.members.filter((p) => p !== person))}>Remove</button
+            aria-label={t.manage.removeNamed(person.username)}
+            onclick={() => (drafts.group.members = drafts.group.members.filter((p) => p !== person))}>{t.manage.remove}</button
           >
         </li>
       {/each}
@@ -89,8 +90,8 @@
   {/if}
   {#if me === ''}
     <p class="note">
-      Choose a username before you share: it is what others see.
-      <button type="button" class="link" onclick={chooseUsername}>Choose a username</button>
+      {t.manage.usernameFirst}
+      <button type="button" class="link" onclick={chooseUsername}>{t.manage.chooseUsername}</button>
     </p>
   {:else}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -98,8 +99,8 @@
       <div class="who">
         <PeopleField bind:value={drafts.group.username} names={found} {searched} onsearch={(text) => void find(text)} />
       </div>
-      <Dropdown class="role-menu" name="Role of the person to add">
-        {#snippet label()}{drafts.group.coOwner ? 'Co-owner' : 'Member'} <span aria-hidden="true">▾</span>{/snippet}
+      <Dropdown class="role-menu" name={t.manage.roleToAdd}>
+        {#snippet label()}{drafts.group.coOwner ? t.manage.coOwner : t.manage.member} <span aria-hidden="true">▾</span>{/snippet}
         {#snippet children(close)}
           <RoleChoices
             coOwner={drafts.group.coOwner}
@@ -110,7 +111,7 @@
           />
         {/snippet}
       </Dropdown>
-      <button type="button" class="submit" disabled={!drafts.group.username.trim()} onclick={add}>Add</button>
+      <button type="button" class="submit" disabled={!drafts.group.username.trim()} onclick={add}>{t.manage.add}</button>
     </div>
   {/if}
 </section>

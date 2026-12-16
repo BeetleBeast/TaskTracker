@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { t } from '../i18n'
   import { MIN_PASSWORD } from '../state/session.svelte'
+  import LanguageChoice from './LanguageChoice.svelte'
   import { signUp } from './sign-up-state.svelte'
 
   let { onback }: { onback: () => void } = $props()
@@ -23,24 +25,25 @@
 </script>
 
 <form onsubmit={submit}>
-  <h1>Create account</h1>
+  <h1>{t.account.createTitle}</h1>
   {#if sent}
-    <p role="status">Waiting for approval. You can sign in once it is approved.</p>
+    <p role="status">{t.account.sent}</p>
   {:else}
     <label>
-      Email
+      {t.account.email}
       <input type="email" autocomplete="email" required bind:value={email} />
     </label>
     <label>
-      Username
+      {t.account.username}
       <input type="text" autocomplete="username" autocapitalize="off" spellcheck="false" required minlength="3" maxlength="30" bind:value={username} />
     </label>
     <label>
-      Password
+      {t.account.password}
       <input type="password" autocomplete="new-password" required minlength={MIN_PASSWORD} bind:value={password} />
     </label>
-    <button type="submit" disabled={busy}>Ask for access</button>
+    <button type="submit" disabled={busy}>{t.account.askForAccess}</button>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
   {/if}
-  <button type="button" class="link" onclick={onback}>Back to sign in</button>
+  <button type="button" class="link" onclick={onback}>{t.account.back}</button>
+  <LanguageChoice />
 </form>

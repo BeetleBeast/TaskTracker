@@ -2,6 +2,7 @@
   import { tick } from 'svelte'
   import type { Group } from '../api/types'
   import GroupMark from '../components/GroupMark.svelte'
+  import { t } from '../i18n'
   import { dayLabel, dayPicks } from '../lib/day-picks'
   import { groupsForNew } from '../lib/sharing'
   import AddGroupPopover from '../popovers/AddGroupPopover.svelte'
@@ -21,7 +22,7 @@
   let { open, editing, onclose }: { open: boolean; editing?: OutboxEntry; onclose: () => void } = $props()
 
   const LAST_GROUPS = 'tasktracker.phone.lastGroups'
-  const KEPT = 'Saved on the phone. It will be sent when the server is back.'
+  const KEPT = t.phone.keptOnPhone
 
   function lastGroups(): number[] {
     try {
@@ -80,7 +81,7 @@
   async function add(another: boolean) {
     const task = newTaskFrom({ ...form, groupIds: chosen.map((g) => g.id) })
     if (!task) {
-      problem = 'Give it a title first.'
+      problem = t.phone.giveTitle
       title?.focus()
       return
     }
@@ -91,7 +92,7 @@
       keepGroups(task.groupIds ?? [])
       const sent = (editing ? await outbox.resend(editing.key, task) : await outbox.add(task)).sent !== null
       if (sent) phone.revision++
-      say(sent ? 'Added' : KEPT)
+      say(sent ? t.phone.added : KEPT)
       if (another && !editing) {
         form.title = ''
         title?.focus()
@@ -99,7 +100,7 @@
         onclose()
       }
     } catch (error) {
-      problem = `Not added: ${error instanceof Error ? error.message : String(error)}`
+      problem = t.phone.notAdded(error instanceof Error ? error.message : String(error))
     } finally {
       busy = false
     }
@@ -127,38 +128,38 @@
   }
 </script>
 
-<BottomSheet {open} {onclose} label={editing ? 'Fix the task' : `Add a ${kind}`}>
+<BottomSheet {open} {onclose} label={editing ? t.phone.fixTask : t.phone.addKind[kind]}>
   {#if !editing}
     <AddSwitch {kind} away={phone.offline || health.problem !== null} onpick={(wanted) => void pick(wanted)} />
   {/if}
   <div bind:this={body}>
     {#if kind === 'group'}
-      <AddGroupPopover onadded={() => added('Group added')} onleave={onclose} />
+      <AddGroupPopover onadded={() => added(t.phone.groupAdded)} onleave={onclose} />
     {:else if kind === 'milestone'}
-      <AddMilestonePopover onadded={() => added('Milestone added')} />
+      <AddMilestonePopover onadded={() => added(t.phone.milestoneAdded)} />
     {:else}
       <form class="add-sheet" {onsubmit}>
         {#if editing?.state === 'needs-look'}
-          <p class="problem" role="alert">The server refused it: {editing.problem}</p>
+          <p class="problem" role="alert">{t.phone.refusedBecause(editing.problem)}</p>
         {/if}
-        <label class="sr-only" for="add-title">Title</label>
+        <label class="sr-only" for="add-title">{t.phone.title}</label>
         <input
           id="add-title"
           class="title"
           type="text"
           enterkeyhint="done"
           autocomplete="off"
-          placeholder="What needs doing?"
+          placeholder={t.phone.whatNeeds}
           bind:this={title}
           bind:value={form.title}
         />
 
-        <div class="chips" role="group" aria-label="When">
-          <button type="button" class="chip" aria-pressed={form.day === null} onclick={() => (form.day = null)}>No day</button>
+        <div class="chips" role="group" aria-label={t.phone.when}>
+          <button type="button" class="chip" aria-pressed={form.day === null} onclick={() => (form.day = null)}>{t.phone.noDay}</button>
           {#each picks as pick (pick.date)}
             <button type="button" class="chip" aria-pressed={form.day === pick.date} onclick={() => (form.day = pick.date)}>{pick.label}</button>
           {/each}
-          <button type="button" class="chip" aria-pressed={otherDay !== null} aria-label={otherDay ? `On ${dayLabel(otherDay)}` : 'Pick a day'} onclick={pickDate}>
+          <button type="button" class="chip" aria-pressed={otherDay !== null} aria-label={otherDay ? t.phone.onDay(dayLabel(otherDay)) : t.phone.pickDay} onclick={pickDate}>
             {otherDay ? dayLabel(otherDay) : '📅'}
           </button>
           <input
@@ -172,29 +173,29 @@
           />
         </div>
 
-        <div class="chips" role="group" aria-label="Groups and priority">
+        <div class="chips" role="group" aria-label={t.phone.groupsAndPriority}>
           {#each chosen as group (group.id)}
             <button type="button" class="chip" aria-pressed="true" onclick={() => toggleGroup(group.id)}>
               <GroupMark groups={[group]} size={12} />{group.name}
             </button>
           {/each}
-          <button type="button" class="chip" aria-expanded={choosingGroups} onclick={() => (choosingGroups = !choosingGroups)}>+ Group</button>
+          <button type="button" class="chip" aria-expanded={choosingGroups} onclick={() => (choosingGroups = !choosingGroups)}>{t.phone.addGroupChip}</button>
           <button
             type="button"
             class="chip"
             aria-pressed={form.priority === 'high'}
-            onclick={() => (form.priority = form.priority === 'high' ? 'none' : 'high')}>! High</button
+            onclick={() => (form.priority = form.priority === 'high' ? 'none' : 'high')}>{t.phone.highChip}</button
           >
         </div>
 
         {#if choosingGroups}
-          <div class="chips more" role="group" aria-label="More groups">
+          <div class="chips more" role="group" aria-label={t.phone.moreGroups}>
             {#each others as group (group.id)}
               <button type="button" class="chip" aria-pressed="false" onclick={() => toggleGroup(group.id)}>
                 <GroupMark groups={[group]} size={12} />{group.name}
               </button>
             {:else}
-              <p class="quiet">{data.groups.length === 0 ? 'No groups on this phone yet.' : 'No more groups to add.'}</p>
+              <p class="quiet">{data.groups.length === 0 ? t.phone.noGroupsHere : t.phone.noMoreGroups}</p>
             {/each}
           </div>
         {/if}
@@ -205,9 +206,9 @@
 
         <div class="two">
           {#if !editing}
-            <button type="button" class="ghost" disabled={busy} onclick={() => void add(true)}>Add another</button>
+            <button type="button" class="ghost" disabled={busy} onclick={() => void add(true)}>{t.phone.addAnother}</button>
           {/if}
-          <button type="submit" class="primary" disabled={busy}>{editing ? 'Send again' : 'Add'}</button>
+          <button type="submit" class="primary" disabled={busy}>{editing ? t.phone.sendAgain : t.phone.add}</button>
         </div>
       </form>
     {/if}

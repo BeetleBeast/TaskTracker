@@ -47,7 +47,7 @@ public static class SaveGuard
 
             return ServiceProblem.Conflict(
                 "Conflicting change",
-                "Another request changed related data at the same time, so nothing was saved. Retry the request.");
+                Messages.ConflictingChange);
         }
     }
 }

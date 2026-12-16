@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte'
+  import { t } from '../../i18n'
   import type { Status, Task } from '../../api/types'
   import { moveChoices } from '../../lib/board-selection'
   import { isRepeatClick } from '../../lib/card'
@@ -17,8 +18,6 @@
 
   const tasks = $derived(selectedCards())
   const elsewhere = $derived(selected.size - tasks.length)
-  const them = $derived(tasks.length === 1 ? 'it' : 'them')
-  const count = $derived(`${tasks.length} ${tasks.length === 1 ? 'task' : 'tasks'}`)
 
   // A change under way is about to replace the versions the next one would be based on.
   const busy = $derived(statusNotice.busy || changes.busy)
@@ -71,18 +70,18 @@
 {#if tasks.length > 0}
   <!-- Using it must not close a popover it opened, nor lose the cards' selection. -->
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-  <div class={['bar', { covered }]} role="group" aria-label="Selected tasks" {onkeydown}>
+  <div class={['bar', { covered }]} role="group" aria-label={t.views.selectedTasks} {onkeydown}>
     {#if confirming}
-      <span class="question" role="alert">Delete {count}? This cannot be undone.</span>
-      <button type="button" class="danger" disabled={busy} onclick={doDelete}>Delete</button>
-      <button type="button" bind:this={keep} onclick={keepThem}>Keep {them}</button>
+      <span class="question" role="alert">{t.views.confirmDeleteMany(tasks.length)}</span>
+      <button type="button" class="danger" disabled={busy} onclick={doDelete}>{t.common.delete}</button>
+      <button type="button" bind:this={keep} onclick={keepThem}>{t.tasks.menu.keep(tasks.length)}</button>
     {:else}
-      <span class="count" role="status">{tasks.length} selected</span>
+      <span class="count" role="status">{t.views.selectedCount(tasks.length)}</span>
       {#if elsewhere > 0}
-        <span class="elsewhere">{elsewhere} more not on the Board {elsewhere === 1 ? 'stays as it is' : 'stay as they are'}</span>
+        <span class="elsewhere">{t.views.elsewhere(elsewhere)}</span>
       {/if}
       <Dropdown disabled={busy}>
-        {#snippet label()}Move to ▾{/snippet}
+        {#snippet label()}{t.views.moveToMenu}{/snippet}
         {#snippet children(close)}
           {#each moveChoices(tasks) as choice (choice.to)}
             <button
@@ -95,7 +94,7 @@
             >
               {STATUS_LABELS[choice.to]}
               {#if choice.tasks.length < tasks.length}
-                <span class="hint">{choice.tasks.length} of {tasks.length}</span>
+                <span class="hint">{t.tasks.of(choice.tasks.length, tasks.length)}</span>
               {/if}
             </button>
           {/each}
@@ -107,12 +106,12 @@
         aria-expanded={popover.open === 'addToGroup'}
         onclick={(event) => openPopover('addToGroup', event.currentTarget)}
       >
-        Add to group
+        {t.views.addToGroup}
       </button>
       {#if tasks.every(canDelete)}
-        <button type="button" bind:this={remove} disabled={busy} onclick={askDelete}>Delete…</button>
+        <button type="button" bind:this={remove} disabled={busy} onclick={askDelete}>{t.tasks.menu.deleteMore}</button>
       {/if}
-      <button type="button" class="quiet" aria-keyshortcuts="Escape" onclick={clearSelection}>Clear</button>
+      <button type="button" class="quiet" aria-keyshortcuts="Escape" onclick={clearSelection}>{t.manage.clear}</button>
     {/if}
   </div>
 {/if}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../i18n'
   import type { AddKind } from '../state/popover.svelte'
 
   // Task, group or milestone: at the top of what the phone's + opens.
@@ -6,20 +7,20 @@
   let { kind, away, onpick }: { kind: AddKind; away: boolean; onpick: (kind: AddKind) => void } = $props()
 
   const kinds: { kind: AddKind; label: string }[] = [
-    { kind: 'task', label: 'Task' },
-    { kind: 'group', label: 'Group' },
-    { kind: 'milestone', label: 'Milestone' },
+    { kind: 'task', label: t.form.addKinds.task },
+    { kind: 'group', label: t.form.addKinds.group },
+    { kind: 'milestone', label: t.form.addKinds.milestone },
   ]
 </script>
 
-<div class="add-switch" role="group" aria-label="What to add">
+<div class="add-switch" role="group" aria-label={t.form.whatToAdd}>
   {#each kinds as choice (choice.kind)}
     <button type="button" aria-pressed={kind === choice.kind} onclick={() => kind !== choice.kind && onpick(choice.kind)}>{choice.label}</button>
   {/each}
 </div>
 <!-- Only tasks are kept on the phone to send later. -->
 {#if away && kind !== 'task'}
-  <p class="needs" role="status">Adding a {kind} needs a connection to the server.</p>
+  <p class="needs" role="status">{t.form.needsConnection[kind]}</p>
 {/if}
 
 <style>

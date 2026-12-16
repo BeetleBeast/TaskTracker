@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import type { Group, Milestone, Task } from '../api/types'
 
 export type Option = { id: number; label: string }
@@ -45,8 +46,8 @@ export function chosenGroupNames(ids: readonly number[], groups: readonly NamedG
   const gone = ids.some((id) => !options.some((o) => o.id === id))
   return [
     ...options.filter((o) => !isArchived(o.id)).map((o) => o.label),
-    ...options.filter((o) => isArchived(o.id)).map((o) => `${o.label} (archived)`),
-    ...(gone ? ['Unknown group'] : []),
+    ...options.filter((o) => isArchived(o.id)).map((o) => t.manage.archived(o.label)),
+    ...(gone ? [t.manage.unknownGroup] : []),
   ]
 }
 
@@ -57,7 +58,7 @@ export function chosenMilestoneName(
   groups: readonly NamedGroup[],
 ): string {
   if (id === null || milestones.length === 0) return ''
-  return milestoneOptions(milestones, groups).find((o) => o.id === id)?.label ?? 'Unknown milestone'
+  return milestoneOptions(milestones, groups).find((o) => o.id === id)?.label ?? t.manage.unknownMilestone
 }
 
 /** The groups the task is directly in, for its card's mark. Ids that are not loaded are left out. */

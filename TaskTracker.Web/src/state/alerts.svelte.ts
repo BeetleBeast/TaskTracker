@@ -1,6 +1,7 @@
 // Reminder alerts: browser notifications for the reminders that come due. There is no push server, so
 // the app itself asks every half minute, and alerts appear only while it is open.
 
+import { t } from '../i18n'
 import { api } from '../api/client'
 import { listTasks, type TaskQuery } from '../api/tasks'
 import type { Task } from '../api/types'
@@ -83,7 +84,7 @@ async function showAll(shown: readonly Alert[], deps: Deps): Promise<void> {
       alerts.problem = ''
     } catch (e) {
       console.warn('Could not show a reminder.', e)
-      alerts.problem = 'This browser could not show the alert.'
+      alerts.problem = t.tasks.alerts.failed
     }
   }
 }
@@ -139,7 +140,7 @@ export function switchAlertsOff(deps: Deps = real): void {
 }
 
 export async function testAlert(deps: Deps = real): Promise<void> {
-  await showAll([{ taskId: null, tag: 'test', title: 'Test alert', body: 'Reminder alerts work on this device.' }], deps)
+  await showAll([{ taskId: null, tag: 'test', title: t.tasks.alerts.testTitle, body: t.tasks.alerts.testBody }], deps)
 }
 
 /** Looks for due reminders while the app is open, and opens the task of a clicked one. */

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../i18n'
   import type { Group } from '../api/types'
   import { groupColor } from '../lib/colors'
   import { groupTree, pickState, searchGroups } from '../lib/groups'
@@ -31,12 +32,12 @@
 </script>
 
 <fieldset class="group-checks">
-  <legend class="sr-only">Groups</legend>
+  <legend class="sr-only">{t.tasks.facts.groups}</legend>
   {#if rows.length === 0}
-    <p class="none">No groups yet.</p>
+    <p class="none">{t.manage.noGroupsYet}</p>
   {:else}
     {#if rows.length >= SEARCH_FROM}
-      <input type="search" class="find" autocomplete="off" aria-label="Find a group" placeholder="Find a group…" bind:value={query} {onkeydown} />
+      <input type="search" class="find" autocomplete="off" aria-label={t.manage.findGroup} placeholder={t.manage.findGroupHint} bind:value={query} {onkeydown} />
     {/if}
     <div class="list">
       {#each shown as row (row.id)}
@@ -53,13 +54,13 @@
           <span class="name">{searching ? row.path : row.name}</span>
         </label>
       {:else}
-        <p class="none">No group matches.</p>
+        <p class="none">{t.manage.noGroupMatches}</p>
       {/each}
     </div>
     <div class="foot">
-      <span>{selected.length === 0 ? 'None chosen' : `${selected.length} chosen`}</span>
+      <span>{selected.length === 0 ? t.manage.noneChosen : t.manage.chosen(selected.length)}</span>
       {#if selected.length > 0}
-        <button type="button" class="link" onclick={() => (selected = [])}>Clear</button>
+        <button type="button" class="link" onclick={() => (selected = [])}>{t.manage.clear}</button>
       {/if}
     </div>
   {/if}

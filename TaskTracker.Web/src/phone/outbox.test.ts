@@ -3,6 +3,7 @@ import type { NewTask, Task } from '../api/types'
 import { UnauthorizedError } from '../api/client'
 import { ApiError } from '../api/unwrap'
 import { createOutbox, type Outbox } from './outbox'
+import { loadIn } from '../i18n/load-in'
 import type { KeyValue } from './storage'
 
 function memoryStore(): KeyValue & { data: Map<string, string> } {
@@ -289,5 +290,22 @@ describe('outbox', () => {
     box.subscribe((entries) => seen.push(entries.length))
     await box.add({ title: 'A' })
     expect(seen.at(-1)).toBe(1)
+  })
+})
+
+describe('outbox in Dutch', () => {
+  it('words a refusal that came without a reason', async () => {
+    const [box, client] = await loadIn('nl', () => Promise.all([import('./outbox'), import('../api/client')]))
+    const made = box.createOutbox({
+      store: memoryStore(),
+      send: server([new client.ChangedElsewhereError(undefined, 409)]).send,
+      now: () => new Date('2026-12-10T14:32:00Z'),
+      newKey: () => 'key-1',
+      account: () => null,
+    })
+
+    await made.add({ title: 'Huur' })
+
+    expect(made.entries()).toMatchObject([{ state: 'needs-look', problem: 'De server heeft de taak geweigerd.' }])
   })
 })

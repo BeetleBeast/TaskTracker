@@ -147,10 +147,10 @@ namespace TaskTracker.Api.Dtos
         public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
         {
             if (IsSet(nameof(Title)) && Title is null)
-                yield return new ValidationResult("Title can't be cleared. Leave it out to keep the current title.", [nameof(Title)]);
+                yield return new ValidationResult(Messages.TitleStays, [nameof(Title)]);
 
             if (IsSet(nameof(Status)) && Status is null)
-                yield return new ValidationResult("Status can't be cleared. Leave it out to keep the current status.", [nameof(Status)]);
+                yield return new ValidationResult(Messages.StatusStays, [nameof(Status)]);
         }
     }
 }

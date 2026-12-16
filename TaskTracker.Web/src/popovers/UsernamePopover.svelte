@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte'
+  import { t } from '../i18n'
   import { getUsername, setUsername } from '../api/groups'
   import { reasonOf } from '../api/unwrap'
   import { closePopover } from '../state/popover.svelte'
@@ -25,7 +26,7 @@
       await setUsername(username.trim())
       done = true
     } catch (e) {
-      if (!handleApiError(e)) problems = [reasonOf(e) || 'Could not save the username.']
+      if (!handleApiError(e)) problems = [reasonOf(e) || t.account.usernameFailed]
     } finally {
       busy = false
     }
@@ -33,21 +34,21 @@
 </script>
 
 {#if done}
-  <p role="status">Saved. Others can add you as “{username.trim()}”.</p>
+  <p role="status">{t.account.usernameSaved(username.trim())}</p>
   <div class="form-footer">
     <span></span>
-    <button type="button" class="primary" onclick={closePopover}>Close</button>
+    <button type="button" class="primary" onclick={closePopover}>{t.common.close}</button>
   </div>
 {:else}
   <form {onsubmit}>
     <label>
-      Username
+      {t.account.username}
       <input type="text" autocomplete="off" autocapitalize="off" spellcheck="false" required minlength="3" maxlength="30" bind:value={username} />
     </label>
     <FormProblems {problems} />
     <div class="form-footer">
-      <span>What others see; you still sign in with your email.</span>
-      <button type="submit" class="primary" disabled={busy}>Save</button>
+      <span>{t.account.usernameHint}</span>
+      <button type="submit" class="primary" disabled={busy}>{t.common.save}</button>
     </div>
   </form>
 {/if}

@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { api, ChangedElsewhereError } from '../api/client'
 import { getTask, patchTask, setTaskAssignee, setTaskBlockedBy, setTaskGroups, setTaskMilestone } from '../api/tasks'
 import type { Task } from '../api/types'
@@ -98,7 +99,7 @@ async function load(kind: 'view' | 'edit', id: number, opener: HTMLElement | nul
     // The card's copy is still there to work with; a save checks its version.
     if (known) return console.warn('Could not refresh the task.', e)
     console.error('Could not open the task.', e)
-    editor.problems = ['Could not open the task.']
+    editor.problems = [t.form.openFailed]
   } finally {
     if (mine === opening) editor.loading = false
   }
@@ -170,7 +171,7 @@ export async function saveTask(client = api, { keepStatus = false } = {}): Promi
     if (!unsaved) done()
     else if (editor.task?.id === task.id) {
       editor.task = saved
-      editor.problems = ['Only groups, milestone, assignee and blockers were saved: reopen the task to save the rest.']
+      editor.problems = [t.form.partlySaved]
       // A move button goes on to reopen it; the typing is kept as a draft.
       if (keepStatus) closeTask()
     }
@@ -185,9 +186,9 @@ export async function saveTask(client = api, { keepStatus = false } = {}): Promi
     if (editor.task?.id !== task.id) {
       // Closed while saving: the popover cannot say it, so the notice does.
       statusNotice.undoable = false
-      statusNotice.message = `“${task.title}” was not saved. What you typed is kept: open it again.`
+      statusNotice.message = t.form.notSaved(task.title)
     } else if (e instanceof ChangedElsewhereError) await takeNewer(task, form, e.detail, client)
-    else editor.problems = [['Could not save the task.', reasonOf(e)].filter(Boolean).join(' ')]
+    else editor.problems = [[t.form.saveFailed, reasonOf(e)].filter(Boolean).join(' ')]
     return null
   } finally {
     editor.saving = false
@@ -199,13 +200,13 @@ async function takeNewer(task: Task, form: TaskForm, detail: string | undefined,
   try {
     const latest = await getTask(task.id, client)
     if (editor.task?.id !== task.id) return
-    if (latest.version === task.version) editor.problems = [detail ?? 'Could not save the task.']
+    if (latest.version === task.version) editor.problems = [detail ?? t.form.saveFailed]
     else {
       editor.form = rebase(task, form, latest)
       editor.task = latest
       editor.changedElsewhere = true
     }
   } catch (e) {
-    if (!handleApiError(e)) editor.problems = [detail ?? 'Could not save the task.']
+    if (!handleApiError(e)) editor.problems = [detail ?? t.form.saveFailed]
   }
 }

@@ -1,3 +1,5 @@
+import { t } from '../i18n'
+import { formatDate } from '../i18n/format'
 import type { Group, Milestone, Task } from '../api/types'
 import { dueTime } from './due'
 import { groupOptions, milestoneOptions } from './groups'
@@ -24,44 +26,45 @@ export type FactContext = {
 function day(value: string | null | undefined): string {
   if (!value) return ''
   const [year, month, date] = value.slice(0, 10).split('-').map(Number)
-  return new Date(year, month - 1, date).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
+  return formatDate(new Date(year, month - 1, date), { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
 }
 
 export function taskFacts(task: Task, context: FactContext): Fact[] {
+  const names = t.tasks.facts
   const facts: Fact[] = []
   const add = (label: string, value: string | null | undefined, href?: string | null) => {
     if (value) facts.push({ label, value, ...(href && { href }) })
   }
 
-  add('Status', STATUS_LABELS[task.status])
+  add(names.status, STATUS_LABELS[task.status])
   if (task.status === 'Waiting') {
-    add('Waiting on', task.waitingOn)
-    add('Chase up', day(task.followUpDate))
+    add(names.waitingOn, task.waitingOn)
+    add(names.chaseUp, day(task.followUpDate))
   }
-  add('Due', [day(task.dueDate), dueTime(task.dueDate)].filter(Boolean).join(' '))
-  add('Scheduled', day(task.scheduledDate))
-  add('Repeat', describeRepeat(task.recurrence, task.dueDate ?? task.scheduledDate, task.repeatFrom))
-  add('Reminders', (task.reminders ?? []).map(reminderLabel).join(', '))
-  if (task.priority != null) add('Priority', priorityLabel(Number(task.priority)))
+  add(names.due, [day(task.dueDate), dueTime(task.dueDate)].filter(Boolean).join(' '))
+  add(names.scheduled, day(task.scheduledDate))
+  add(names.repeat, describeRepeat(task.recurrence, task.dueDate ?? task.scheduledDate, task.repeatFrom))
+  add(names.reminders, (task.reminders ?? []).map(reminderLabel).join(', '))
+  if (task.priority != null) add(names.priority, priorityLabel(Number(task.priority)))
   add(
-    'Groups',
+    names.groups,
     groupOptions(context.groups)
       .filter((g) => task.groupIds?.includes(g.id))
       .map((g) => g.label)
       .join(', '),
   )
   const milestone = milestoneOptions(context.milestones, context.groups).find((m) => m.id === task.milestoneId)?.label
-  add('Milestone', task.hiddenMilestone ? 'A private milestone' : milestone)
-  add('Tags', (task.tags ?? []).join(', '))
-  add('Assignee', task.assignee)
+  add(names.milestone, task.hiddenMilestone ? names.privateMilestone : milestone)
+  add(names.tags, (task.tags ?? []).join(', '))
+  add(names.assignee, task.assignee)
   const unit = task.progressUnit ?? ''
-  if (task.progressTarget != null) add('Progress', `${task.progress ?? 0} of ${task.progressTarget} ${unit}`.trim())
-  else if (task.progress != null) add('Progress', `${task.progress} ${unit}`.trim())
+  if (task.progressTarget != null) add(names.progress, `${t.tasks.of(task.progress ?? 0, task.progressTarget)} ${unit}`.trim())
+  else if (task.progress != null) add(names.progress, `${t.tasks.facts.number(task.progress)} ${unit}`.trim())
   const coordinates = coordinatesText(task)
-  add('Place', task.location || coordinates, mapLink(task.location ?? '', coordinates))
-  const blockers = (task.blockedBy ?? []).map((id) => context.blockers.get(id) ?? `Task ${id}`)
+  add(names.place, task.location || coordinates, mapLink(task.location ?? '', coordinates))
+  const blockers = (task.blockedBy ?? []).map((id) => context.blockers.get(id) ?? t.tasks.number(id))
   if (task.hiddenBlockers) blockers.push(privateTasks(Number(task.hiddenBlockers)))
-  add('Blocked by', blockers.join(', '))
-  if (task.hiddenLink) add('Linked to', privateTasks(1))
+  add(names.blockedBy, blockers.join(', '))
+  if (task.hiddenLink) add(names.linkedTo, privateTasks(1))
   return facts
 }

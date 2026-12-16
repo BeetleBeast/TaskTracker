@@ -63,7 +63,7 @@ namespace TaskTracker.Api.Service
             ArgumentNullException.ThrowIfNull(task);
 
             if (!HasRecurrence(task))
-                throw new InvalidOperationException($"Task {task.Id} does not repeat, so there is no occurrence to skip.");
+                throw new InvalidOperationException(Messages.NotRepeating(task.Id));
 
             return Advance(task, skipped: true, cancellationToken, mayFinish);
         }
@@ -73,7 +73,7 @@ namespace TaskTracker.Api.Service
         {
             ArgumentNullException.ThrowIfNull(task);
 
-            if (task.Status is StatusType.Done or StatusType.Cancelled) throw new InvalidOperationException($"Task {task.Id} is already {task.Status}.");
+            if (task.Status is StatusType.Done or StatusType.Cancelled) throw new InvalidOperationException(Messages.AlreadyIs(task.Id, task.Status));
 
             var now = Now();
 
@@ -144,7 +144,7 @@ namespace TaskTracker.Api.Service
 
         private Step? FindNext(TaskItem task, DateTime now, bool skipped, CancellationToken cancellationToken)
         {
-            var anchor = Anchor(task) ?? throw new InvalidOperationException($"Task {task.Id} is recurring but has neither a DueDate nor a ScheduledDate.");
+            var anchor = Anchor(task) ?? throw new InvalidOperationException(Messages.NoDateToRepeat(task.Id));
 
             var rule = RulePrefix.Replace(task.Recurrence!, "").Trim();
             var pattern = ParsePattern(rule);
@@ -193,14 +193,14 @@ namespace TaskTracker.Api.Service
             foreach (var occurrence in evt.GetOccurrences())
             {
                 if (++scanned > _limits.MaxOccurrencesScanned)
-                    throw new InvalidOperationException($"Task recurrence '{task.Recurrence}' scanned more than {_limits.MaxOccurrencesScanned} occurrences without finding the next date.");
+                    throw new InvalidOperationException(Messages.TooManyOccurrences(task.Recurrence!, _limits.MaxOccurrencesScanned));
 
                 // A request must not run unbounded: stop when the caller went away or the time budget is spent.
                 if (scanned % ScanCheckInterval == 0)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     if (_limits.ScanTimeBudgetMs > 0 && Stopwatch.GetElapsedTime(started).TotalMilliseconds > _limits.ScanTimeBudgetMs)
-                        throw new InvalidOperationException($"Task recurrence '{task.Recurrence}' took longer than {_limits.ScanTimeBudgetMs} ms to find the next date.");
+                        throw new InvalidOperationException(Messages.RecurrenceTookTooLong(task.Recurrence!, _limits.ScanTimeBudgetMs));
                 }
 
                 var date = occurrence.Period.StartTime.Value;
@@ -244,7 +244,7 @@ namespace TaskTracker.Api.Service
             }
 
             if (CountPart.Match(cleaned) is { Success: true } m && (!int.TryParse(m.Groups["n"].Value, out var count) || count < 1))
-                return $"'{rule}': COUNT must be a whole number of at least 1.";
+                return Messages.CountAtLeastOne(rule);
 
             return null;
         }
@@ -307,14 +307,14 @@ namespace TaskTracker.Api.Service
             }
             catch (Exception ex)
             {
-                throw new InvalidOperationException($"'{rule}' is not a valid recurrence rule.", ex);
+                throw new InvalidOperationException(Messages.NotARecurrence(rule), ex);
             }
 
             if (!rule.Contains("FREQ=", StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException($"'{rule}' is not a valid recurrence rule.");
+                throw new InvalidOperationException(Messages.NotARecurrence(rule));
 
             if (pattern.Frequency is FrequencyType.Secondly)
-                throw new InvalidOperationException($"'{rule}': the shortest repeat is every minute (FREQ=MINUTELY), so SECONDLY is not supported.");
+                throw new InvalidOperationException(Messages.NoSecondly(rule));
 
             return pattern;
         }

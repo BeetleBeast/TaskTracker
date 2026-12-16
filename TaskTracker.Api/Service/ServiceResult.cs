@@ -60,13 +60,13 @@ public sealed record ServiceProblem
     public static ServiceProblem PreconditionFailed(string what) => new(
         ProblemKind.PreconditionFailed,
         $"{what} has changed",
-        $"The If-Match header does not match the {what.ToLowerInvariant()}'s current version, so nothing was saved. Fetch it again, reapply your change and send the new ETag.",
+        Messages.VersionMismatch(what),
         NoErrors);
 
     /// <summary>A racing request changed or deleted the thing while this one was being saved (no If-Match was sent).</summary>
     public static ServiceProblem ChangedMeanwhile(string what) => Conflict(
         $"{what} was changed by another request",
-        $"Another request changed or deleted the {what.ToLowerInvariant()} while this one was being handled, so nothing was saved. Fetch it again and retry.");
+        Messages.ChangedMeanwhile(what));
 
     public static ServiceProblem Validation(IReadOnlyDictionary<string, string[]> errors) =>
         new(ProblemKind.Validation, null, null, errors);

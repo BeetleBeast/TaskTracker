@@ -1,3 +1,5 @@
+import { language } from '../i18n/language'
+import { t } from '../i18n'
 import { authFetch, currentAccount, forgetToken, signIn } from '../account/auth'
 import { UnauthorizedError } from '../api/client'
 import { apiBase, isPhone } from '../phone/config'
@@ -88,26 +90,26 @@ export async function signOut(fetchFn: typeof fetch = fetch): Promise<boolean> {
 
 /** Returns null when the password was changed, otherwise what to show. */
 export async function changePassword(current: string, next: string, fetchFn: typeof fetch = fetch): Promise<string | null> {
-  if (next.length < MIN_PASSWORD) return `The new password needs at least ${MIN_PASSWORD} characters.`
+  if (next.length < MIN_PASSWORD) return t.account.tooShort(MIN_PASSWORD)
   try {
     const send = authFetch(isPhone ? withTimeout(REQUEST_TIMEOUT_MS, fetchFn) : fetchFn)
     const response = await send(`${apiBase}/api/account/manage/info`, {
       method: 'POST',
       credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'Accept-Language': language },
       body: JSON.stringify({ oldPassword: current, newPassword: next }),
     })
     if (response.status === 401) {
       handleApiError(new UnauthorizedError())
-      return 'You are signed out. Sign in and try again.'
+      return t.account.signedOut
     }
     if (response.status === 400) {
       const problem = (await response.json().catch(() => null)) as { errors?: Record<string, string[]> } | null
-      return Object.values(problem?.errors ?? {}).flat().join(' ') || 'The password was not accepted.'
+      return Object.values(problem?.errors ?? {}).flat().join(' ') || t.account.notAccepted
     }
-    if (!response.ok) return `Could not change the password (${response.status}).`
+    if (!response.ok) return t.account.changeFailed(response.status)
   } catch {
-    return 'Could not reach the server.'
+    return t.account.noServer
   }
   // The phone's token ended with the old password; the browser got a new cookie with the answer.
   const email = currentAccount()

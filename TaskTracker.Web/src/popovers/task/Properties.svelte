@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../../i18n'
   import type { Task } from '../../api/types'
   import CalendarIcon from '../../components/CalendarIcon.svelte'
   import { eventsOf } from '../../lib/calendar'
@@ -36,7 +37,7 @@
 
 <div class="props">
   <label class="prop">
-    <span>Status</span>
+    <span>{t.tasks.facts.status}</span>
     <select disabled={locked} bind:value={form.status}>
       {#each statuses as status (status)}
         <option value={status}>{STATUS_LABELS[status]}</option>
@@ -45,35 +46,35 @@
   </label>
   {#if form.status === 'Waiting'}
     <label class="prop">
-      <span>Waiting on</span>
+      <span>{t.tasks.facts.waitingOn}</span>
       <input type="text" autocomplete="off" maxlength="200" bind:value={form.waitingOn} />
     </label>
     <label class="prop">
-      <span>Chase up</span>
+      <span>{t.tasks.facts.chaseUp}</span>
       <input type="date" bind:value={form.followUpDate} />
     </label>
   {/if}
   <label class="prop">
-    <span>Due</span>
+    <span>{t.tasks.facts.due}</span>
     <input type="date" disabled={locked} bind:value={form.dueDate} />
   </label>
   <label class="prop">
-    <span>Time</span>
+    <span>{t.form.time}</span>
     <input type="time" disabled={locked || form.dueDate === ''} bind:value={form.dueTime} />
   </label>
   {#if eventsOf(task).length > 0}
     <div class="prop">
       <span></span>
-      <Dropdown title="Add this task to Google Calendar, Outlook or another calendar">
-        {#snippet label()}<CalendarIcon /> Add to calendar ▾{/snippet}
+      <Dropdown title={t.form.addToCalendarTitle}>
+        {#snippet label()}<CalendarIcon /> {t.form.addToCalendar}{/snippet}
         {#snippet children(close)}<CalendarChoices {task} onchoose={close} />{/snippet}
       </Dropdown>
     </div>
   {/if}
   <label class="prop">
-    <span>Priority</span>
+    <span>{t.tasks.facts.priority}</span>
     <select disabled={locked} bind:value={form.priority}>
-      <option value="">None</option>
+      <option value="">{t.tasks.menu.none}</option>
       {#each PRIORITY_BANDS as { label, values } (label)}
         <optgroup {label}>
           {#each values as n (n)}<option value={String(n)}>{priorityLabel(n)}</option>{/each}
@@ -82,16 +83,16 @@
     </select>
   </label>
   <div class="prop">
-    <span>Groups</span>
-    <Dropdown class="value" title="Change the groups">
-      {#snippet label()}{groupNames || 'None'}{/snippet}
+    <span>{t.tasks.facts.groups}</span>
+    <Dropdown class="value" title={t.form.changeGroups}>
+      {#snippet label()}{groupNames || t.form.noGroup}{/snippet}
       {#snippet children()}<GroupChecks bind:selected={form.groupIds} offered={offeredGroups(task, data.groups)} />{/snippet}
     </Dropdown>
   </div>
   <label class="prop">
-    <span>Milestone</span>
+    <span>{t.tasks.facts.milestone}</span>
     <select bind:value={form.milestoneId}>
-      <option value={null}>{task.hiddenMilestone ? 'A private milestone' : 'None'}</option>
+      <option value={null}>{task.hiddenMilestone ? t.tasks.facts.privateMilestone : t.form.noMilestone}</option>
       {#each milestoneOptions(milestones, data.groups) as { id, label } (id)}
         <option value={id}>{label}</option>
       {/each}

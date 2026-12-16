@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../i18n'
   import type { Task } from '../api/types'
   import GroupMark from '../components/GroupMark.svelte'
   import { matchGroups } from '../lib/group-map/find'
@@ -19,7 +20,6 @@
   let text = $state('')
 
   const onBoard = $derived(view.current === 'board')
-  const where = $derived(onBoard ? 'the Board' : 'the map')
   const tasks = $derived<Task[]>(onBoard ? selectedCards() : [...selected].flatMap((id) => map.tasks.get(id) ?? []))
   const notShown = $derived(selected.size - tasks.length)
   const groupsById = $derived(new Map(data.groups.map((g) => [g.id, g])))
@@ -28,7 +28,6 @@
   const matches = $derived(matchGroups(groupOptions(data.groups).filter((g) => allowed.has(g.id)), text))
   const blocked = $derived(changes.busy || tasks.length === 0)
 
-  const count = (n: number) => `${n} selected ${n === 1 ? 'task' : 'tasks'}`
 
   function add(groupId: number) {
     if (blocked) return
@@ -50,28 +49,28 @@
 <form {onsubmit}>
   {#if tasks.length === 0}
     <p>
-      {selected.size === 0 ? `Select tasks on ${where} first.` : `None of the selected tasks is on ${where}.`}
+      {selected.size === 0 ? t.manage.selectFirst(onBoard) : t.manage.noneSelectedHere(onBoard)}
     </p>
   {:else}
     <p>
-      Adds to {count(tasks.length)} and keeps their other groups.
+      {t.manage.addsTo(tasks.length)}
       {#if notShown > 0}
-        {count(notShown)} not on {where} {notShown === 1 ? 'stays as it is' : 'stay as they are'}.
+        {t.manage.notHere(notShown, onBoard)}
       {/if}
     </p>
   {/if}
   {#if changes.busy}
-    <p role="status">The last change is still saving.</p>
+    <p role="status">{t.manage.stillSaving}</p>
   {/if}
   <label>
-    Group name
+    {t.manage.groupName}
     <input type="text" autocomplete="off" bind:value={text} />
   </label>
   <p class="hint" role="status">
     {#if matches.length === 0}
-      {data.groups.length === 0 ? 'No groups yet.' : 'No group matches.'}
+      {data.groups.length === 0 ? t.manage.noGroupsYet : t.manage.noGroupMatches}
     {:else if text.trim()}
-      Enter adds {matches[0].label}.
+      {t.manage.enterAdds(matches[0].label)}
     {/if}
   </p>
   <ul>

@@ -1,3 +1,4 @@
+import { t } from '../../i18n'
 import { groupTokens } from '../colors'
 import { intersect, overlaps, subtractAll, type Rect } from './geometry'
 import { cardBox, type Placed } from './place-tasks'
@@ -88,9 +89,8 @@ export function milestoneText(milestone: { name: string; targetDate: string | nu
   // As UTC dates, so that a change to or from summer time does not shorten a day.
   const day = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86_400_000
   const left = day(target) - day(today)
-  if (left === 0) return `${milestone.name}: due today`
-  const count = Math.abs(left)
-  return `${milestone.name}: ${count} ${count === 1 ? 'day' : 'days'} ${left > 0 ? 'left' : 'late'}`
+  if (left === 0) return t.views.milestoneToday(milestone.name)
+  return t.views.milestoneDays(milestone.name, Math.abs(left), left < 0)
 }
 
 /** A group's fill and outline colours, following the light or dark theme by themselves. */

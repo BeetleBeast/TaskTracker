@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte'
+  import { t } from '../i18n'
   import type { Group } from '../api/types'
   import { data } from '../state/data.svelte'
   import { openPopover, popover } from '../state/popover.svelte'
@@ -42,7 +43,7 @@
     })
   })
 
-  const nameOf = (person: { username?: string | null }) => person.username ?? 'someone without a username'
+  const nameOf = (person: { username?: string | null }) => person.username ?? t.manage.noUsername
 
   async function onsubmit(event: SubmitEvent) {
     event.preventDefault()
@@ -61,24 +62,24 @@
   }
 </script>
 
-<section class="sharing" aria-label="People">
-  <h3>People</h3>
+<section class="sharing" aria-label={t.manage.people}>
+  <h3>{t.manage.people}</h3>
   {#if inside}
-    <p class="note">Shared with the project it is in.</p>
+    <p class="note">{t.manage.sharedWithProject}</p>
   {/if}
   {#if people}
     <ul>
       <li>
-        <span class="name">{nameOf(people.owner)}{people.owner.username === sharing.me ? ' (you)' : ''}</span>
-        <span class="role">Owner</span>
+        <span class="name">{people.owner.username === sharing.me ? t.manage.you(nameOf(people.owner)) : nameOf(people.owner)}</span>
+        <span class="role">{t.manage.owner}</span>
       </li>
       {#each people.members as member (member.id)}
         {@const you = member.username === sharing.me}
         <li>
-          <span class="name">{nameOf(member)}{you ? ' (you)' : ''}</span>
+          <span class="name">{you ? t.manage.you(nameOf(member)) : nameOf(member)}</span>
           {#if manages && role === 'owner'}
-            <Dropdown class="role-menu" name="Role of {nameOf(member)}" disabled={sharing.busy}>
-              {#snippet label()}{member.coOwner ? 'Co-owner' : 'Member'} <span aria-hidden="true">▾</span>{/snippet}
+            <Dropdown class="role-menu" name={t.manage.roleOf(nameOf(member))} disabled={sharing.busy}>
+              {#snippet label()}{member.coOwner ? t.manage.coOwner : t.manage.member} <span aria-hidden="true">▾</span>{/snippet}
               {#snippet children(close)}
                 <RoleChoices
                   coOwner={member.coOwner}
@@ -98,23 +99,23 @@
               {/snippet}
             </Dropdown>
           {:else}
-            <span class="role">{member.coOwner ? 'Co-owner' : 'Member'}</span>
+            <span class="role">{member.coOwner ? t.manage.coOwner : t.manage.member}</span>
             {#if manages && !you && !member.coOwner}
-              <button type="button" class="link" aria-label="Remove {nameOf(member)}" disabled={sharing.busy} onclick={() => void removePerson(member.id)}>Remove</button>
+              <button type="button" class="link" aria-label={t.manage.removeNamed(nameOf(member))} disabled={sharing.busy} onclick={() => void removePerson(member.id)}>{t.manage.remove}</button>
             {/if}
           {/if}
         </li>
       {/each}
     </ul>
   {:else if !sharing.problem}
-    <p class="note">Loading…</p>
+    <p class="note">{t.form.loading}</p>
   {/if}
 
   {#if manages}
     {#if people && !sharing.me}
       <p class="note">
-        Choose a username before you share: it is what others see.
-        <button type="button" class="link" onclick={() => openPopover('username', popover.opener)}>Choose a username</button>
+        {t.manage.usernameFirst}
+        <button type="button" class="link" onclick={() => openPopover('username', popover.opener)}>{t.manage.chooseUsername}</button>
       </p>
     {:else}
       <form class="add" {onsubmit}>
@@ -122,8 +123,8 @@
           <PeopleField bind:value={username} names={peopleSearch.names} searched={peopleSearch.searched} onsearch={(text) => void findPeople(text)} />
         </div>
         {#if role === 'owner'}
-          <Dropdown class="role-menu" name="Role of the person to add">
-            {#snippet label()}{coOwner ? 'Co-owner' : 'Member'} <span aria-hidden="true">▾</span>{/snippet}
+          <Dropdown class="role-menu" name={t.manage.roleToAdd}>
+            {#snippet label()}{coOwner ? t.manage.coOwner : t.manage.member} <span aria-hidden="true">▾</span>{/snippet}
             {#snippet children(close)}
               <RoleChoices
                 {coOwner}
@@ -135,30 +136,27 @@
             {/snippet}
           </Dropdown>
         {/if}
-        <button type="submit" class="submit" disabled={sharing.busy || !username.trim()}>Add</button>
+        <button type="submit" class="submit" disabled={sharing.busy || !username.trim()}>{t.manage.add}</button>
       </form>
     {/if}
   {/if}
 
   {#if asking}
-    <div class="ask" role="group" aria-label="Confirm" tabindex="-1" {@attach (node) => node.focus()}>
+    <div class="ask" role="group" aria-label={t.manage.confirm} tabindex="-1" {@attach (node) => node.focus()}>
       {#if asking.what === 'leave'}
-        <p>Leave “{group.name}”? Its tasks stay with the project; your own groups and tasks stay yours.</p>
+        <p>{t.manage.confirmLeave(group.name)}</p>
       {:else}
-        <p>
-          Make {asking.name} the owner of “{group.name}”? You stay on as co-owner. Connections to your other groups,
-          tasks and milestones are cut.
-        </p>
+        <p>{t.manage.confirmHand(asking.name, group.name)}</p>
       {/if}
       <div class="row">
-        <button type="button" class="danger" disabled={sharing.busy} onclick={confirm}>{asking.what === 'leave' ? 'Leave' : 'Make owner'}</button>
-        <button type="button" onclick={() => (asking = null)}>Not now</button>
+        <button type="button" class="danger" disabled={sharing.busy} onclick={confirm}>{asking.what === 'leave' ? t.manage.leave : t.manage.makeOwner}</button>
+        <button type="button" onclick={() => (asking = null)}>{t.manage.notNow}</button>
       </div>
     </div>
   {/if}
 
   {#if !inside && role !== 'owner'}
-    <button type="button" class="link leave" disabled={sharing.busy} onclick={() => (asking = { what: 'leave' })}>Leave this project</button>
+    <button type="button" class="link leave" disabled={sharing.busy} onclick={() => (asking = { what: 'leave' })}>{t.manage.leaveProject}</button>
   {/if}
   {#if sharing.problem}<p class="error" role="alert">{sharing.problem}</p>{/if}
 </section>

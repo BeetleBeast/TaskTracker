@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte'
+  import { t } from '../i18n'
   import { isRepeatClick } from '../lib/card'
   import { taskMenu, type MenuItem } from '../lib/task-menu'
   import { data } from '../state/data.svelte'
@@ -22,8 +23,9 @@
     open ? taskMenu(open.tasks, data.groups, [...data.groups, ...data.archivedGroups], new Date()) : [],
   )
   const subItem = $derived(sections.flat().find((item) => item.label === sub && item.items))
+  const words = t.tasks.menu
   const several = $derived((open?.tasks.length ?? 0) > 1)
-  const name = $derived(several ? `${open!.tasks.length} tasks` : `“${open?.tasks[0].title}”`)
+  const name = $derived(several ? t.tasks.count(open!.tasks.length) : `“${open?.tasks[0].title}”`)
   const busy = $derived(menuBusy())
 
   const buttons = (panel: HTMLElement | undefined) => [...(panel?.querySelectorAll('button') ?? [])]
@@ -188,7 +190,7 @@
     class="menu"
     role="menu"
     tabindex="-1"
-    aria-label="Actions for {several ? name : open.tasks[0].title}"
+    aria-label={words.actionsFor(several ? name : open.tasks[0].title)}
     data-keeps-popover
     style:left="{place.x}px"
     style:top="{place.y}px"
@@ -197,9 +199,9 @@
     oncontextmenu={(event) => event.preventDefault()}
   >
     {#if confirming}
-      <p>Delete {name}? This cannot be undone.</p>
-      <button type="button" role="menuitem" class="danger" aria-disabled={busy || undefined} onclick={doDelete}>Delete</button>
-      <button type="button" role="menuitem" data-keep onclick={() => closeTaskMenu(true)}>Keep {several ? 'them' : 'it'}</button>
+      <p>{words.confirmDelete(name)}</p>
+      <button type="button" role="menuitem" class="danger" aria-disabled={busy || undefined} onclick={doDelete}>{t.common.delete}</button>
+      <button type="button" role="menuitem" data-keep onclick={() => closeTaskMenu(true)}>{words.keep(open.tasks.length)}</button>
     {:else}
       {#if several}<p class="count">{name}</p>{/if}
       {#each sections as section, i (i)}

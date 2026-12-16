@@ -151,13 +151,13 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
         var latest = now + FutureTolerance;
 
         if (createdAt > latest)
-            add(nameof(CreateTaskRequest.CreatedAt), "CreatedAt can't be in the future.");
+            add(nameof(CreateTaskRequest.CreatedAt), Messages.CreatedInFuture);
 
         if (completedAt > latest)
-            add(nameof(CreateTaskRequest.CompletedAt), "CompletedAt can't be in the future.");
+            add(nameof(CreateTaskRequest.CompletedAt), Messages.CompletedInFuture);
 
         if (createdAt > completedAt)
-            add(nameof(CreateTaskRequest.CreatedAt), "CreatedAt must be on or before CompletedAt: a task can't be completed before it was created.");
+            add(nameof(CreateTaskRequest.CreatedAt), Messages.CreatedBeforeCompleted);
     }
 
     // The dates of a create as CheckHistoryDates sees them. CompletedAt only counts on a Done task (the body's
@@ -167,8 +167,7 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
 
     // Why a new task can't start as InProgress: starting it would be refused while these (ids, or an import's paths) are open.
     private static string StartsBlocked(IEnumerable<string> openBlockers) =>
-        $"It is blocked by open tasks: {string.Join(", ", openBlockers)}, so it can't start as InProgress. " +
-        "Create it as ToDo, or finish or cancel its blockers first.";
+        Messages.StartsBlocked(string.Join(", ", openBlockers));
 
     // Whether a task with this status can't sit under a Done task (its parent, or any task above that): a Done
     // task can't have open work. A Done or Cancelled one can.
@@ -272,7 +271,7 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
     /// </summary>
     public Task<ServiceResult<TaskItem>> MoveAsync(
         int id, StatusType to, StatusType[] from, string done, string allowed, string? ifMatch = null, CancellationToken ct = default) =>
-        MoveCoreAsync(id, new StatusMove(to, from, done, allowed), wait: null, ifMatch, ct);
+        MoveCoreAsync(id, new StatusMove(to, from, done, () => allowed), wait: null, ifMatch, ct);
 
     /// <summary>One of the moves in <see cref="StatusMoves"/>, as <see cref="MoveAsync(int, StatusType, StatusType[], string, string, string?, CancellationToken)"/>.</summary>
     public Task<ServiceResult<TaskItem>> MoveAsync(int id, StatusMove move, string? ifMatch = null, CancellationToken ct = default) =>
@@ -305,12 +304,12 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
 
         // A move from a status it isn't allowed from is a conflict, whatever the body says.
         if (task.Status != move.To && !move.From.Contains(task.Status))
-            return ServiceProblem.Conflict($"Task cannot be {move.Done}", $"Task {id} is {task.Status}. {move.Allowed}");
+            return ServiceProblem.Conflict($"Task cannot be {move.Done}", Messages.TaskIs(id, task.Status, move.Allowed()));
 
         // Unlike the other moves, wait has a body that can be wrong: that is the caller's to fix (400).
         if (wait?.WaitingOn is { } waitingOn && waitingOn.Trim().Length > TaskItem.MaxWaitingOnLength)
             return ServiceProblem.Validation(nameof(WaitRequest.WaitingOn),
-                $"The WaitingOn field can be at most {TaskItem.MaxWaitingOnLength} characters (after trimming spaces).");
+                Messages.TooLongTrimmed("WaitingOn", TaskItem.MaxWaitingOnLength));
 
         var merged = task.ToMoveRequest(move.To);
         wait?.ApplyTo(merged);
@@ -384,12 +383,12 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
     private async Task<ServiceProblem?> DeleteBlockerAsync(int id, CancellationToken ct)
     {
         if (await tasks.HasSubtasksAsync(id, ct))
-            return ServiceProblem.Conflict("Task has subtasks", "Delete or move its subtasks first.");
+            return ServiceProblem.Conflict("Task has subtasks", Messages.HasSubtasks);
 
         if (await tasks.HasLinkedTasksAsync(id, ct))
             return ServiceProblem.Conflict(
                 "Task is linked from other tasks",
-                "Other tasks link back to it. Delete those tasks, or remove their link, first.");
+                Messages.LinkedFromOthers);
 
         return null;
     }
@@ -516,7 +515,7 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
             if (TaskMappings.AsFloating(request.CreatedAt) is { } newCreatedAt)
                 createdAt = newCreatedAt;
             else
-                errors.Add(nameof(HistoryRequest.CreatedAt), "CreatedAt can't be cleared: every task was created at some point. Leave it out to keep it.");
+                errors.Add(nameof(HistoryRequest.CreatedAt), Messages.CreatedAtStays);
         }
 
         if (request.IsSet(nameof(HistoryRequest.CompletedAt)))
@@ -524,7 +523,7 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
             completedAt = TaskMappings.AsFloating(request.CompletedAt);
             if (completedAt is not null && task.CompletionCount == 0 && task.Status != StatusType.Done)
                 errors.Add(nameof(HistoryRequest.CompletedAt),
-                    $"Task {id} has never been completed, so it can't have a completedAt. Complete it instead.");
+                    Messages.NeverCompleted(id));
         }
 
         if (errors.IsEmpty)
@@ -535,7 +534,7 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
         if (errors.IsEmpty && request.IsSet(nameof(HistoryRequest.CreatedAt))
             && await tasks.GetEarliestCompletionAsync(id, ct) is { } firstEntry && createdAt > firstEntry)
             errors.Add(nameof(HistoryRequest.CreatedAt),
-                $"CreatedAt must be on or before the first entry of the task's completion log ({firstEntry:yyyy-MM-ddTHH:mm:ss}): a task can't be completed before it was created.");
+                Messages.CreatedAfterFirstCompletion(firstEntry));
 
         if (!errors.IsEmpty)
             return errors.ToProblem();
@@ -657,14 +656,14 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
     private async Task<ServiceResult<int>> FindSiblingAsync(int id, int referenceId, string field, List<TaskRank> others, CancellationToken ct)
     {
         if (referenceId == id)
-            return ServiceProblem.Validation(field, "A task cannot be moved relative to itself.");
+            return ServiceProblem.Validation(field, Messages.RelativeToItself);
 
         var place = others.FindIndex(s => s.Id == referenceId);
         if (place >= 0) return place;
 
         return ServiceProblem.Validation(field, await tasks.ExistsAsync(referenceId, ct)
-            ? $"Task {referenceId} is not a sibling of task {id}: it has another parent. Only tasks with the same parent can be ordered against each other."
-            : $"Task {referenceId} does not exist.");
+            ? Messages.NotASibling(referenceId, id)
+            : Messages.DoNotExist(RefKind.Task, [referenceId]));
     }
 
     // Gives every sibling a fresh rank with full gaps, with `task` at `index` among `others` (the
@@ -791,7 +790,7 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
 
         if (skip && string.IsNullOrWhiteSpace(task.Recurrence))
             return Refused(ServiceProblem.Conflict(cannot,
-                $"Task {task.Id} does not repeat, so there is no occurrence to skip. Complete or cancel it instead."));
+                Messages.NothingToSkip(task.Id)));
 
         // A parent can't be finished while its checklist isn't. Cancelled subtasks were dropped on
         // purpose, so they don't block; open ones (Backlog, ToDo, InProgress, Waiting, InReview) do.
@@ -803,14 +802,14 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
             // Completing is doing the work, so an open blocker stops it. Skipping isn't: it is
             // deciding not to do this occurrence.
             if (!skip && await open.OpenBlockersAsync(task, ct) is { Count: > 0 } openBlockers)
-                return Refused(Blocked(openBlockers), $"Task {task.Id} is blocked by open tasks: {shown.List(openBlockers)}.");
+                return Refused(Blocked(openBlockers), Messages.BlockedByOpen(task.Id, shown.List(openBlockers)));
 
             openSubtasks = await open.OpenSubtasksAsync(task, ct);
 
             if (openSubtasks.Count > 0 && !skip)
                 return Refused(
-                    ServiceProblem.Conflict("Task has open subtasks", $"Complete or cancel its subtasks first: {shown.List(openSubtasks)}."),
-                    $"Task {task.Id} has open subtasks: {shown.List(openSubtasks)}.");
+                    ServiceProblem.Conflict("Task has open subtasks", Messages.FinishSubtasksFirst(shown.List(openSubtasks))),
+                    Messages.HasOpenSubtasks(task.Id, shown.List(openSubtasks)));
 
             // A milestone's finish task is its last task: it waits for the milestone's other open tasks.
             if (!skip)
@@ -818,7 +817,10 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
                 hold = await open.FinishHoldAsync(task, ct);
                 if (hold is { OpenSiblings.Count: > 0 })
                     return Refused(MilestoneNotReady(task.Id, hold),
-                        $"Task {task.Id} finishes {(shown.SeesMilestone(hold.MilestoneId) ? $"milestone '{hold.MilestoneName}'" : "a private milestone")}, which still has open tasks: {shown.List(hold.OpenSiblings)}.");
+                        Messages.FinishesOpenMilestone(
+                            task.Id,
+                            shown.SeesMilestone(hold.MilestoneId) ? Messages.MilestoneNamed(hold.MilestoneName) : Messages.APrivateMilestone,
+                            shown.List(hold.OpenSiblings)));
             }
         }
 
@@ -837,7 +839,7 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
         {
             return Refused(ServiceProblem.Conflict(
                 "Task has open subtasks",
-                $"This is the last occurrence, so skipping it makes the task Done. Complete or cancel its subtasks first: {shown.List(openSubtasks)}."));
+                Messages.LastOccurrenceHasSubtasks(shown.List(openSubtasks))));
         }
         catch (InvalidOperationException ex)
         {
@@ -869,8 +871,10 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
 
     private ServiceProblem MilestoneNotReady(int taskId, FinishHold hold) => ServiceProblem.Conflict(
         "Milestone has open tasks",
-        $"Task {taskId} finishes {(shown.SeesMilestone(hold.MilestoneId) ? $"milestone '{hold.MilestoneName}' ({hold.MilestoneId})" : "a private milestone")}, which still has open tasks: {shown.List(hold.OpenSiblings)}. " +
-        "Send moveOpenTasksTo (the id of the milestone they move to), finish or cancel them, or take them off the milestone first.");
+        Messages.MoveOpenTasksFirst(Messages.FinishesOpenMilestone(
+            taskId,
+            shown.SeesMilestone(hold.MilestoneId) ? $"{Messages.MilestoneNamed(hold.MilestoneName)} ({hold.MilestoneId})" : Messages.APrivateMilestone,
+            shown.List(hold.OpenSiblings))));
 
     // Checks where the open tasks of milestone `from` are asked to go when its finish task is completed. Null when fine.
     private async Task<ServiceProblem?> CheckMoveTargetAsync(int from, int target, CancellationToken ct)
@@ -878,14 +882,14 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
         const string field = nameof(CompletionRequest.MoveOpenTasksTo);
 
         if (target == from)
-            return ServiceProblem.Validation(field, "The open tasks can't be moved to the milestone they are on.");
+            return ServiceProblem.Validation(field, Messages.MoveOffOwnMilestone);
 
         var milestone = await tasks.GetMilestoneAsync(target, ct);
         if (milestone is null)
-            return ServiceProblem.Validation(field, $"Milestone {target} does not exist.");
+            return ServiceProblem.Validation(field, Messages.DoNotExist(RefKind.Milestone, [target]));
 
         if (milestone.Status == MilestoneStatus.Reached)
-            return ServiceProblem.Validation(field, $"Milestone {target} is already Reached, so it can't take open tasks.");
+            return ServiceProblem.Validation(field, Messages.AlreadyReached(target));
 
         return null;
     }
@@ -934,7 +938,7 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
 
         return cleaned is { Length: > TaskCompletion.MaxNoteLength }
             ? ServiceProblem.Validation(nameof(CompletionRequest.Note),
-                $"The Note field can be at most {TaskCompletion.MaxNoteLength} characters (after trimming spaces).")
+                Messages.TooLongTrimmed("Note", TaskCompletion.MaxNoteLength))
             : null;
     }
 
@@ -942,13 +946,12 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
     // with the same 409 the endpoint would give. Done is left to the request's own validation.
     private static ServiceProblem? StatusEditRefused(TaskItem task, StatusType to) =>
         to != StatusType.Done && StatusMoves.RefusedEdit(task.Status, to) is { } move
-            ? ServiceProblem.Conflict($"Task cannot be {move.Done}", $"Task {task.Id} is {task.Status}. {move.Allowed}")
+            ? ServiceProblem.Conflict($"Task cannot be {move.Done}", Messages.TaskIs(task.Id, task.Status, move.Allowed()))
             : null;
 
     private static ServiceProblem DoneIsLocked() => ServiceProblem.Conflict(
         "Task is Done",
-        "A Done task is locked: it can't be edited, started, set to Waiting, sent for review or cancelled. Reopen it first (POST /api/tasks/{id}/reopen), " +
-        "or follow up on it with a new task whose linkedTaskId is this task's id.");
+        Messages.DoneIsLocked);
 
     // Runs the checks a PUT body gets on a request built by the server: the attributes and
     // IValidatableObject rules MVC would apply, then the reference checks PUT makes. Returns null
@@ -974,7 +977,7 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
 
         foreach (var result in results)
             foreach (var member in result.MemberNames.DefaultIfEmpty(string.Empty))
-                add(member, result.ErrorMessage ?? "Invalid value.");
+                add(member, result.ErrorMessage ?? Messages.InvalidValue);
 
         return false;
     }
@@ -1003,7 +1006,7 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
     private async Task CheckMilestoneExistsAsync(int? milestoneId, ValidationErrors errors, CancellationToken ct)
     {
         if (milestoneId is { } id && !await tasks.MilestoneExistsAsync(id, ct))
-            errors.Add(nameof(TaskInput.MilestoneId), $"Milestone {id} does not exist.");
+            errors.Add(nameof(TaskInput.MilestoneId), Messages.DoNotExist(RefKind.Milestone, [id]));
     }
 
     // Checks the ParentId, LinkedTaskId, MilestoneId and GroupIds of a create/update, collecting every
@@ -1026,9 +1029,9 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
         if (input.LinkedTaskId is { } linkedId)
         {
             if (linkedId == taskId)
-                errors.Add(nameof(TaskInput.LinkedTaskId), "A task cannot be linked to itself.");
+                errors.Add(nameof(TaskInput.LinkedTaskId), Messages.LinkedToItself);
             else if (!await tasks.ExistsAsync(linkedId, ct))
-                errors.Add(nameof(TaskInput.LinkedTaskId), $"Task {linkedId} does not exist.");
+                errors.Add(nameof(TaskInput.LinkedTaskId), Messages.DoNotExist(RefKind.Task, [linkedId]));
         }
 
         await CheckMilestoneExistsAsync(input.MilestoneId, errors, ct);
@@ -1060,7 +1063,7 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
         if (wanted.Count == 0) return;
 
         if (taskId is { } self && wanted.Remove(self))
-            errors.Add(nameof(TaskInput.BlockedBy), "A task cannot be blocked by itself.");
+            errors.Add(nameof(TaskInput.BlockedBy), Messages.BlockedByItself);
 
         if (wanted.Count == 0) return;
 
@@ -1068,7 +1071,7 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
 
         var missing = wanted.Except(found).Order().ToList();
         if (missing.Count > 0)
-            errors.Add(nameof(TaskInput.BlockedBy), DoNotExist("Task", missing));
+            errors.Add(nameof(TaskInput.BlockedBy), Messages.DoNotExist(RefKind.Task, missing));
 
         // A blocker that this task already blocks, directly or through other tasks, would make a loop:
         // each would wait for the other for ever.
@@ -1077,7 +1080,7 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
             var blockedByThis = await tasks.GetTasksBlockedByAsync(id, ct);
             foreach (var looping in found.Where(blockedByThis.Contains).Order())
                 errors.Add(nameof(TaskInput.BlockedBy),
-                    $"Task {looping} is blocked by this task (directly or through other tasks), so it can't also block it: that would be a loop.");
+                    Messages.BlockLoop(looping));
         }
     }
 
@@ -1098,7 +1101,7 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
 
     private ServiceProblem Blocked(IReadOnlyCollection<int> openBlockers) => ServiceProblem.Conflict(
         "Task is blocked",
-        $"It is blocked by open tasks: {shown.List(openBlockers)}. Finish or cancel them first, or take them off its blockedBy list.");
+        Messages.IsBlocked(shown.List(openBlockers)));
 
     // Adds an error on GroupIds naming the groups that don't exist.
     private async Task CheckGroupsExistAsync(IReadOnlyCollection<int>? groupIds, ValidationErrors errors, CancellationToken ct)
@@ -1111,15 +1114,12 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
         var missing = wanted.Except(found).Order().ToList();
         if (missing.Count == 0) return;
 
-        errors.Add(nameof(TaskInput.GroupIds), DoNotExist("Group", missing));
+        errors.Add(nameof(TaskInput.GroupIds), Messages.DoNotExist(RefKind.Group, missing));
     }
 
-    // "Task 9 does not exist." or "Tasks 9, 12 do not exist."
-    private static string DoNotExist(string noun, IReadOnlyList<int> missing) =>
-        missing.Count == 1 ? $"{noun} {missing[0]} does not exist." : $"{noun}s {string.Join(", ", missing)} do not exist.";
 
     // "Task 9", or for one the caller can't see, no number at all.
-    private string Named(int taskId) => shown.SeesTask(taskId) ? $"Task {taskId}" : "A private task";
+    private string Named(int taskId) => shown.SeesTask(taskId) ? Messages.ATask(taskId) : Messages.APrivateTask;
 
     // Returns a message if `parentId` can't be the parent of `taskId` (null taskId = new task).
     private async Task<string?> CheckParentAsync(int? taskId, int parentId, StatusType status, CancellationToken ct)
@@ -1130,24 +1130,24 @@ public partial class TaskWorkflow(ITaskRepository tasks, TaskService service, Ti
         {
             if (id == taskId)
                 return id == parentId
-                    ? "A task cannot be its own parent."
-                    : "That task is one of this task's own subtasks, which would create a loop.";
+                    ? Messages.OwnParent
+                    : Messages.ParentLoop;
 
             if (depth > MaxNesting)
-                return "Subtasks are nested too deeply.";
+                return Messages.SubtasksTooDeep;
 
             var row = await tasks.GetParentLinkAsync(id, ct);
 
             if (row is null)
-                return depth == 0 ? $"Task {parentId} does not exist." : null;
+                return depth == 0 ? Messages.DoNotExist(RefKind.Task, [parentId]) : null;
 
             // A Done task can't take on new open work until it is reopened, and that goes for the whole
             // chain above: a Done grandparent can't have open work under a Cancelled parent either.
             // (A Cancelled or Done subtask is fine: it isn't open work.)
             if (row.Status == StatusType.Done && CannotBeUnderDone(status))
                 return depth == 0
-                    ? $"{Named(parentId)} is Done, so it can't take new open subtasks."
-                    : $"{Named(id)}, above this task, is Done, so it can't take on open work. Reopen it first.";
+                    ? Messages.ParentIsDone(Named(parentId))
+                    : Messages.AncestorIsDone(Named(id));
 
             current = row.ParentId;
         }

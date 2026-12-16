@@ -1,3 +1,5 @@
+import { t } from '../i18n'
+
 /* Repeat rules (iCalendar RRULEs): read, put into words, and picked with the controls. */
 
 export type Weekday = 'MO' | 'TU' | 'WE' | 'TH' | 'FR' | 'SA' | 'SU'
@@ -18,26 +20,11 @@ export type Rule = {
 export type RepeatFrom = 'Schedule' | 'Completion'
 
 export const WEEKDAYS: readonly Weekday[] = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU']
-export const WEEKDAY_NAMES: Record<Weekday, string> = {
-  MO: 'Monday',
-  TU: 'Tuesday',
-  WE: 'Wednesday',
-  TH: 'Thursday',
-  FR: 'Friday',
-  SA: 'Saturday',
-  SU: 'Sunday',
-}
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
-export const NTH_NAMES: Record<number, string> = { 1: 'first', 2: 'second', 3: 'third', 4: 'fourth', [-1]: 'last' }
+const words = t.tasks.repeat
+export const WEEKDAY_NAMES: Record<Weekday, string> = words.weekdays
+export const NTH_NAMES: Record<number, string> = words.nth
 
-const FREQS: Record<Freq, { once: string; unit: string }> = {
-  MINUTELY: { once: 'Every minute', unit: 'minute' },
-  HOURLY: { once: 'Every hour', unit: 'hour' },
-  DAILY: { once: 'Daily', unit: 'day' },
-  WEEKLY: { once: 'Weekly', unit: 'week' },
-  MONTHLY: { once: 'Monthly', unit: 'month' },
-  YEARLY: { once: 'Yearly', unit: 'year' },
-}
+const FREQS: readonly string[] = ['MINUTELY', 'HOURLY', 'DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'] satisfies Freq[]
 
 const PARTS = ['FREQ', 'INTERVAL', 'COUNT', 'UNTIL', 'BYDAY', 'BYMONTHDAY', 'WKST']
 
@@ -63,7 +50,7 @@ const dayBefore = (day: string) => isoDay(new Date(utc(day).getTime() - 86_400_0
 const weekdayOf = (day: string): Weekday => WEEKDAYS[(utc(day).getUTCDay() + 6) % 7]
 const shortDate = (day: string) => {
   const date = utc(day)
-  return `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()].slice(0, 3)} ${date.getUTCFullYear()}`
+  return `${date.getUTCDate()} ${words.monthsShort[date.getUTCMonth()]} ${date.getUTCFullYear()}`
 }
 /** The time of `YYYY-MM-DDTHH:mm[:ss]` as `HH:mm:ss`, or '' without one. */
 const timeOf = (anchor: string) => (anchor.length > 10 ? `${anchor.slice(11, 16)}:${anchor.slice(17, 19) || '00'}` : '')
@@ -84,7 +71,7 @@ export function parseRule(text: string): Rule | null {
   }
 
   const freq = parts.get('FREQ') as Freq | undefined
-  if (!freq || !(freq in FREQS)) return null
+  if (!freq || !FREQS.includes(freq)) return null
   if (parts.has('WKST') && parts.get('WKST') !== 'MO') return null
 
   const interval = positive(parts.get('INTERVAL') ?? '1')
@@ -115,20 +102,19 @@ export function parseRule(text: string): Rule | null {
   return rule
 }
 
-const list = (items: string[]) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`)
 
 /** What follows "Weekly", "Monthly" or "Yearly": the days it falls on, from the rule or else the date. */
 function onDays(rule: Rule, day: string): string {
   if (rule.freq === 'WEEKLY') {
     const days = rule.weekdays.length > 0 ? rule.weekdays : day ? [weekdayOf(day)] : []
-    return days.length > 0 ? ` on ${list(days.map((d) => WEEKDAY_NAMES[d]))}` : ''
+    return days.length > 0 ? words.onWeekdays(days.map((d) => WEEKDAY_NAMES[d])) : ''
   }
   if (rule.freq === 'MONTHLY') {
-    if (rule.nth) return ` on the ${NTH_NAMES[rule.nth.n]} ${WEEKDAY_NAMES[rule.nth.day]}`
+    if (rule.nth) return words.onNth(NTH_NAMES[rule.nth.n], WEEKDAY_NAMES[rule.nth.day])
     const date = rule.monthDay ?? (day ? utc(day).getUTCDate() : null)
-    return date === null ? '' : date === -1 ? ' on the last day' : ` on day ${date}`
+    return date === null ? '' : date === -1 ? words.onLastDay : words.onDay(date)
   }
-  if (rule.freq === 'YEARLY' && day) return ` on ${utc(day).getUTCDate()} ${MONTHS[utc(day).getUTCMonth()]}`
+  if (rule.freq === 'YEARLY' && day) return words.onDate(utc(day).getUTCDate(), words.months[utc(day).getUTCMonth()])
   return ''
 }
 
@@ -140,28 +126,28 @@ export function describeRepeat(rule: string | null | undefined, anchor: string |
   const text = (rule ?? '').trim()
   if (!text) return ''
   const parsed = parseRule(text)
-  if (!parsed) return `Custom: ${text}`
+  if (!parsed) return words.custom(text)
 
   const date = anchor ?? ''
   const { freq, interval, count, until } = parsed
-  const { once, unit } = FREQS[freq]
+
   const subDaily = freq === 'MINUTELY' || freq === 'HOURLY'
   const named = parsed.weekdays.length > 0 || parsed.monthDay !== null || parsed.nth !== null
 
   let sentence: string
-  if (from === 'Completion' && !named) sentence = `${interval} ${unit}${interval === 1 ? '' : 's'} after completion`
-  else if (interval === 1 && parsed.weekdays.join() === 'MO,TU,WE,TH,FR') sentence = 'Every weekday'
-  else sentence = (interval === 1 ? once : `Every ${interval} ${unit}s`) + onDays(parsed, date.slice(0, 10))
+  if (from === 'Completion' && !named) sentence = words.afterCompletion(interval, freq)
+  else if (interval === 1 && parsed.weekdays.join() === 'MO,TU,WE,TH,FR') sentence = words.everyWeekday
+  else sentence = words.every(interval, freq) + onDays(parsed, date.slice(0, 10))
 
   // 00:00 and 23:59 mean the whole day.
   const time = timeOf(date).slice(0, 5)
-  if (!subDaily && time && time !== '00:00' && time !== '23:59') sentence += ` at ${time}`
-  if (from === 'Completion' && named) sentence += ', counted from completion'
+  if (!subDaily && time && time !== '00:00' && time !== '23:59') sentence += words.at(time)
+  if (from === 'Completion' && named) sentence += words.fromCompletion
   if (until) {
     const end = untilParts(until)!
-    sentence += subDaily ? `, until ${shortDate(end.day)} ${end.time.slice(0, 5)}` : `, until ${shortDate(lastDay(end, date))}`
+    sentence += words.until(subDaily ? `${shortDate(end.day)} ${end.time.slice(0, 5)}` : shortDate(lastDay(end, date)))
   }
-  if (count !== null) sentence += count === 1 ? ', last time' : `, ${count} times left`
+  if (count !== null) sentence += words.left(count)
   return sentence
 }
 
@@ -285,30 +271,30 @@ export function skippedDay(draft: RepeatDraft, anchor: string): number | null {
   return date >= 29 ? date : null
 }
 
-export const NEEDS_DATE = 'A repeating task needs a due or scheduled date.'
+export const NEEDS_DATE = words.needsDate
 
 const inRange = (text: string) => (positive(text.trim()) ?? Infinity) <= MOST
 
 export function validateRepeat(draft: RepeatDraft, anchor: string): string[] {
   if (draft.mode === 'never') return []
-  if (draft.mode === 'text' && !draft.text.trim()) return ['Type a repeat rule, such as FREQ=WEEKLY;BYDAY=MO.']
+  if (draft.mode === 'text' && !draft.text.trim()) return [words.typeRule]
   const problems: string[] = []
   if (!anchor) problems.push(NEEDS_DATE)
   if (draft.mode === 'text') return problems
-  if (!inRange(draft.interval)) problems.push(`The repeat interval must be a whole number from 1 to ${MOST}.`)
-  if (draft.ends === 'count' && !inRange(draft.count)) problems.push(`The number of times must be a whole number from 1 to ${MOST}.`)
+  if (!inRange(draft.interval)) problems.push(words.interval(MOST))
+  if (draft.ends === 'count' && !inRange(draft.count)) problems.push(words.times(MOST))
   if (draft.ends === 'date') {
     // A stored end that has passed must not block saving other fields.
     const changed = draft.kept?.day !== draft.until || (draft.dates.due || draft.dates.scheduled).slice(0, 10) !== anchor.slice(0, 10)
-    if (!draft.until) problems.push('Pick the date the repeat ends.')
-    else if (anchor && changed && draft.until < anchor.slice(0, 10)) problems.push("The repeat cannot end before the task's date.")
+    if (!draft.until) problems.push(words.pickEnd)
+    else if (anchor && changed && draft.until < anchor.slice(0, 10)) problems.push(words.endBeforeTask)
   }
   return problems
 }
 
 /** What the repeat button reads. A missing date is said in its panel, so it does not hide the sentence. */
 export function repeatSummary(draft: RepeatDraft, anchor: string, from: RepeatFrom): string {
-  if (draft.mode === 'never') return 'Never'
-  if (validateRepeat(draft, anchor).some((problem) => problem !== NEEDS_DATE)) return 'Check the repeat'
+  if (draft.mode === 'never') return words.never
+  if (validateRepeat(draft, anchor).some((problem) => problem !== NEEDS_DATE)) return words.check
   return describeRepeat(ruleOfDraft(draft), anchor, from)
 }

@@ -1,3 +1,4 @@
+import { loadIn } from '../i18n/load-in'
 import { describe, expect, it } from 'vitest'
 import type { Task } from '../api/types'
 import { alertsFor, alertWindow, gather, wallClock } from './alerts'
@@ -79,5 +80,25 @@ describe('gather', () => {
     const [one, ...rest] = gather([1, 2, 3, 4, 5].map(alert))
     expect(rest).toEqual([])
     expect(one).toEqual({ taskId: null, tag: 'reminders-t5', title: '5 reminders', body: 'Task 1, Task 2, Task 3 and 2 more' })
+  })
+})
+
+describe('alerts in other languages', () => {
+  const window = { from: '2026-12-05T15:29:20', to: '2026-12-05T15:30:20' }
+
+  const said = async (language: 'nl' | 'fr') => {
+    const alerts = await loadIn(language, () => import('./alerts'))
+    const { t } = await loadIn(language, () => import('../i18n'))
+    const [one] = alerts.alertsFor([task({ dueDate: '2026-12-06T16:00:00' })], window, now)
+    const many = alerts.gather(['A', 'B', 'C', 'D'].map((title) => ({ ...one, title })))
+    return { body: one.body, title: many[0].title, list: many[0].body, none: t.tasks.count(0), single: t.tasks.count(1) }
+  }
+
+  it('reads as Dutch', async () => {
+    expect(await said('nl')).toEqual({ body: 'Deadline morgen 16:00', title: '4 herinneringen', list: 'A, B, C en 1 andere', none: '0 taken', single: '1 taak' })
+  })
+
+  it('reads as French, where none is singular', async () => {
+    expect(await said('fr')).toEqual({ body: 'Échéance demain 16:00', title: '4 rappels', list: 'A, B, C et 1 autre', none: '0 tâche', single: '1 tâche' })
   })
 })

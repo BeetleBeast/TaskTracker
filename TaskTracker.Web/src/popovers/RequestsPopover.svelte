@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { formatDate } from '../i18n/format'
   import { onMount } from 'svelte'
+  import { t } from '../i18n'
   import { approveRequest, declineRequest, loadRequests, requests, type SignUpRequest } from '../state/requests.svelte'
 
   let busy = $state(false)
@@ -10,7 +12,7 @@
   })
 
   const asked = (request: SignUpRequest) =>
-    new Date(request.requestedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+    formatDate(new Date(request.requestedAt), { day: 'numeric', month: 'short' })
 
   async function act(work: () => Promise<void>) {
     busy = true
@@ -19,13 +21,13 @@
   }
 
   function decline(request: SignUpRequest) {
-    if (confirm(`Decline the request from ${request.email}?`)) void act(() => declineRequest(request.id))
+    if (confirm(t.account.declineConfirm(request.email))) void act(() => declineRequest(request.id))
   }
 </script>
 
 {#if requests.problem}<p class="error" role="alert">{requests.problem}</p>{/if}
 {#if requests.waiting.length === 0}
-  <p>Nobody is waiting.</p>
+  <p>{t.account.nobodyWaiting}</p>
 {:else}
   <ul>
     {#each requests.waiting as request (request.id)}
@@ -33,11 +35,11 @@
         <div class="who">
           <strong>{request.username}</strong>
           <span>{request.email}</span>
-          <span class="when">Asked {asked(request)}</span>
+          <span class="when">{t.account.asked(asked(request))}</span>
         </div>
         <div class="actions">
-          <button type="button" class="primary" disabled={busy} onclick={() => act(() => approveRequest(request.id))}>Approve</button>
-          <button type="button" disabled={busy} onclick={() => decline(request)}>Decline</button>
+          <button type="button" class="primary" disabled={busy} onclick={() => act(() => approveRequest(request.id))}>{t.account.approve}</button>
+          <button type="button" disabled={busy} onclick={() => decline(request)}>{t.account.decline}</button>
         </div>
       </li>
     {/each}

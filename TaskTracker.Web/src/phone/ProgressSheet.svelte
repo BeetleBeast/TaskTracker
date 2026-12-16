@@ -2,6 +2,8 @@
   import { ChangedElsewhereError } from '../api/client'
   import { getTask, patchTask } from '../api/tasks'
   import type { Task } from '../api/types'
+  import { shownError } from '../api/unwrap'
+  import { t } from '../i18n'
   import { bump } from '../state/data.svelte'
   import { handleApiError } from '../state/session.svelte'
   import { phone, say } from './app-state.svelte'
@@ -87,7 +89,7 @@
       const saved = await patchTask(base, { progress })
       onsaved(saved)
       bump()
-      say('Saved', () => void undo(saved, before))
+      say(t.phone.saved, () => void undo(saved, before))
       onclose()
     } catch (error) {
       if (handleApiError(error)) return
@@ -97,13 +99,13 @@
           conflict = { server: base.progress ?? 0, mine: progress }
           form.value = progress
         } catch {
-          problem = 'Changed on another device, and reading it again failed. Try again.'
+          problem = t.phone.readFailed
         }
       } else if (error instanceof TypeError) {
         phone.offline = true
-        problem = 'Needs the server. Try again when you’re connected.'
+        problem = t.phone.needsServer
       } else {
-        problem = `Not saved: ${error instanceof Error ? error.message : String(error)}`
+        problem = t.phone.notSaved(shownError(error))
       }
     } finally {
       saving = false
@@ -114,10 +116,10 @@
     try {
       await patchTask(saved, { progress: before })
       bump()
-      say(`Back to ${before}`)
+      say(t.phone.backTo(before))
     } catch (error) {
       if (handleApiError(error)) return
-      say('Couldn’t undo: the task changed again, or the server can’t be reached.')
+      say(t.phone.couldNotUndo)
     }
   }
 
@@ -128,16 +130,16 @@
   }
 </script>
 
-<BottomSheet open {onclose} label="Progress of {base.title}">
+<BottomSheet open {onclose} label={t.phone.progressOf(base.title)}>
   <form class="progress-sheet" {onsubmit}>
     <h3 class="sheet-title">{base.title}</h3>
-    <p class="sheet-hint">{target != null ? `Target ${target}${unit ? ` ${unit}` : ''}` : 'No target'}</p>
+    <p class="sheet-hint">{target != null ? t.phone.target(target, unit) : t.phone.noTarget}</p>
 
     <div class="stepper">
       <button
         type="button"
         class="step"
-        aria-label="One less"
+        aria-label={t.phone.oneLess}
         disabled={!online || shown <= 0}
         onpointerdown={() => press(-1)}
         onpointerup={release}
@@ -147,19 +149,19 @@
       >
       {#if form.typing}
         <label class="big">
-          <span class="sr-only">New progress</span>
+          <span class="sr-only">{t.phone.newProgress}</span>
           <input type="text" inputmode="decimal" autocomplete="off" bind:this={field} bind:value={form.text} aria-invalid={!valid} />
-          <small>{unit}{percent != null && valid ? ` · ${percent}%` : ''}</small>
+          <small>{unit}{percent != null && valid ? ` · ${t.tasks.progressBar.value(percent)}` : ''}</small>
         </label>
       {:else}
         <div class="big" aria-live="polite">
-          {form.value}<small>{unit}{percent != null ? `${unit ? ' · ' : ''}${percent}%` : ''}</small>
+          {t.tasks.facts.number(form.value)}<small>{unit}{percent != null ? `${unit ? ' · ' : ''}${t.tasks.progressBar.value(percent)}` : ''}</small>
         </div>
       {/if}
       <button
         type="button"
         class="step"
-        aria-label="One more"
+        aria-label={t.phone.oneMore}
         disabled={!online}
         onpointerdown={() => press(1)}
         onpointerup={release}
@@ -174,25 +176,25 @@
     {/if}
 
     {#if !online}
-      <p class="note">Needs the server. Try again when you’re connected.</p>
+      <p class="note">{t.phone.needsServer}</p>
     {:else}
       {#if !form.typing}
-        <button type="button" class="link" onclick={startTyping}>Type a number</button>
+        <button type="button" class="link" onclick={startTyping}>{t.phone.typeNumber}</button>
       {:else if !valid}
-        <p class="note" role="alert">A number of 0 or more.</p>
+        <p class="note" role="alert">{t.phone.zeroOrMore}</p>
       {/if}
 
       {#if conflict}
         <div class="conflict" role="alert">
-          <p>Changed on another device: now {conflict.server}. Your {conflict.mine} was not saved.</p>
-          <button type="button" class="ghost" disabled={saving} onclick={() => conflict && void save(conflict.mine)}>Use {conflict.mine}</button>
+          <p>{t.phone.changedOnOther(conflict.server, conflict.mine)}</p>
+          <button type="button" class="ghost" disabled={saving} onclick={() => conflict && void save(conflict.mine)}>{t.phone.use(conflict.mine)}</button>
         </div>
       {/if}
       {#if problem}
         <p class="note" role="alert">{problem}</p>
       {/if}
 
-      <button type="submit" class="primary" disabled={saving || !valid}>{saving ? 'Saving…' : 'Save'}</button>
+      <button type="submit" class="primary" disabled={saving || !valid}>{saving ? t.phone.saving : t.common.save}</button>
     {/if}
   </form>
 </BottomSheet>

@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import type { Milestone, Task } from '../api/types'
 import { dayLabel } from './day-picks'
 import { localDate } from './dashboard'
@@ -42,14 +43,14 @@ export function forecastNote(m: Milestone, today: Date): Note | null {
   if (m.progressOverride !== null) {
     const pace = paceOf(m, today)
     if (pace === null) return null
-    return m.progressOverride >= pace ? { text: 'On pace', late: false } : { text: 'Behind', late: true }
+    return m.progressOverride >= pace ? { text: t.manage.onPace, late: false } : { text: t.manage.behind, late: true }
   }
   if (!m.forecastDate) return null
   const forecast = m.forecastDate.slice(0, 10)
-  if (!m.targetDate) return { text: `At this pace: ${dayLabel(forecast, today)}`, late: false }
+  if (!m.targetDate) return { text: t.manage.atThisPace(dayLabel(forecast, today)), late: false }
   const late = daysBetween(m.targetDate.slice(0, 10), forecast)
-  if (late <= 0) return { text: 'On pace', late: false }
-  return { text: `On pace for ${dayLabel(forecast, today)} · ${late} ${late === 1 ? 'day' : 'days'} late`, late: true }
+  if (late <= 0) return { text: t.manage.onPace, late: false }
+  return { text: t.manage.paceLate(dayLabel(forecast, today), late), late: true }
 }
 
 export type TimelineItem = { id: number; x: number; percent: number; forecastX: number | null; undated: boolean }

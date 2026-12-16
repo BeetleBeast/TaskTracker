@@ -34,7 +34,7 @@ namespace TaskTracker.Api.Dtos
         public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
         {
             if (Title is not null && string.IsNullOrWhiteSpace(Title))
-                yield return new ValidationResult("Title can't be blank: leave it out to keep the template's title.", [nameof(Title)]);
+                yield return new ValidationResult(Messages.BlankCopyTitle, [nameof(Title)]);
 
             if (GroupIds is { } groupIds && TaskInput.TooManyGroups(groupIds.Distinct().Count()) is { } problem)
                 yield return new ValidationResult(problem, [nameof(GroupIds)]);

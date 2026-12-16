@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../i18n'
   import AddGroupPopover from '../popovers/AddGroupPopover.svelte'
   import AddMilestonePopover from '../popovers/AddMilestonePopover.svelte'
   import AddSwitch from '../popovers/AddSwitch.svelte'
@@ -22,24 +23,7 @@
   import { closePopover, openPopover, popover, type PopoverKind } from '../state/popover.svelte'
   import { closeTask } from '../state/task-popover.svelte'
 
-  const titles: Record<PopoverKind, string> = {
-    task: 'Add task',
-    group: 'Add group',
-    milestone: 'Add milestone',
-    addToGroup: 'Add to group',
-    view: 'Task',
-    edit: 'Edit task',
-    editGroup: 'Group',
-    editMilestone: 'Milestone',
-    waiting: 'Waiting on',
-    shortcuts: 'Keyboard and mouse shortcuts',
-    calendar: 'Calendar feed',
-    app: 'Alerts and app',
-    finishGate: 'Can’t finish yet',
-    password: 'Change password',
-    username: 'Username',
-    requests: 'Waiting for approval',
-  }
+  const titles: Record<PopoverKind, string> = t.shell.popovers
 
   /** Closing an open task, group or milestone keeps what was typed about it. */
   const closers: Partial<Record<PopoverKind, () => void>> = { view: closeTask, edit: closeTask, editGroup: closeGroup, editMilestone: closeMilestone }

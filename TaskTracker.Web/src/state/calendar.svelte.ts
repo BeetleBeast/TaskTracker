@@ -1,5 +1,6 @@
 import { createFeedAddress, deleteFeed, getFeedStatus } from '../api/calendar'
 import { api } from '../api/client'
+import { t } from '../i18n'
 import { reasonOf } from '../api/unwrap'
 import type { FeedDates } from '../lib/calendar'
 import { handleApiError } from './session.svelte'
@@ -39,7 +40,7 @@ export async function loadFeed(client = api): Promise<void> {
   }
 }
 
-async function change(what: string, run: () => Promise<void>): Promise<void> {
+async function change(failed: string, run: () => Promise<void>): Promise<void> {
   if (feed.busy) return
   feed.busy = true
   feed.problem = ''
@@ -49,8 +50,8 @@ async function change(what: string, run: () => Promise<void>): Promise<void> {
     feed.loadFailed = false
   } catch (e) {
     if (!handleApiError(e)) {
-      console.error(`Could not ${what}.`, e)
-      feed.problem = [`Could not ${what}.`, reasonOf(e)].filter(Boolean).join(' ')
+      console.error(failed, e)
+      feed.problem = [failed, reasonOf(e)].filter(Boolean).join(' ')
     }
   } finally {
     feed.busy = false
@@ -58,7 +59,7 @@ async function change(what: string, run: () => Promise<void>): Promise<void> {
 }
 
 export const newFeedAddress = (client = api) =>
-  change('make the address', async () => {
+  change(t.manage.addressFailed, async () => {
     const made = await createFeedAddress(client)
     feed.enabled = true
     feed.createdAt = made.createdAt
@@ -66,7 +67,7 @@ export const newFeedAddress = (client = api) =>
   })
 
 export const switchFeedOff = (client = api) =>
-  change('switch the feed off', async () => {
+  change(t.manage.switchOffFailed, async () => {
     await deleteFeed(client)
     feed.enabled = false
     feed.createdAt = null

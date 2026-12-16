@@ -104,6 +104,7 @@ public static class AccountsExtensions
                 options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(5);
             })
             .AddEntityFrameworkStores<TaskDbContext>()
+            .AddErrorDescriber<LocalizedIdentityErrors>()
             .AddApiEndpoints(); // sign-in manager, token providers and the (unused) email sender MapIdentityApi needs
         return services;
     }
@@ -257,7 +258,7 @@ public static class AccountTool
     private static async Task<string?> UsernameProblemAsync(string username, TaskDbContext db)
     {
         if (UsernameRuleProblem(username) is { } rule) return rule;
-        return await db.Users.AnyAsync(u => u.Handle == username) ? $"The username {username} is taken." : null;
+        return await db.Users.AnyAsync(u => u.Handle == username) ? Messages.UsernameTaken(username) : null;
     }
 
     // Everything without an owner, all of it or none of it.

@@ -1,8 +1,9 @@
 <script lang="ts">
   import type { Milestone } from '../../api/types'
   import ProgressBar from '../../components/ProgressBar.svelte'
+  import { t } from '../../i18n'
   import { dayLabel } from '../../lib/day-picks'
-  import { milestoneDays, openMilestones } from '../../lib/dashboard'
+  import { localDate, milestoneDays, openMilestones } from '../../lib/dashboard'
   import { forecastNote, paceOf, progressOf } from '../../lib/milestones'
   import { daysBetween } from '../../lib/week'
   import { data } from '../../state/data.svelte'
@@ -23,16 +24,15 @@
   )
 
   const day = (value: string) => dayLabel(value.slice(0, 10), now)
-  const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
   /** "1 day early", "on the day" or "2 days late", for a reached milestone with a target. */
   function reachedNote(m: Milestone): string {
     if (!m.reachedAt) return ''
-    const text = ` on ${day(m.reachedAt)}`
-    if (!m.targetDate) return text
+    const date = day(m.reachedAt)
+    if (!m.targetDate) return t.views.reachedOn(date)
     const late = daysBetween(m.targetDate.slice(0, 10), m.reachedAt.slice(0, 10))
-    if (late === 0) return `${text}, on the day`
-    return `${text}, ${plural(Math.abs(late), 'day')} ${late > 0 ? 'late' : 'early'}`
+    if (late === 0) return t.views.reachedOnTarget(date)
+    return t.views.reachedOff(date, Math.abs(late), late > 0)
   }
 
   /** The row a diamond on the timeline was pressed for, lit for a moment. */
@@ -50,24 +50,24 @@
 
 {#snippet nameButton(m: Milestone)}
   {@const group = m.groupId === null ? undefined : groups.get(m.groupId)}
-  <button type="button" class="name" aria-haspopup="dialog" title="Edit, finish or delete" onclick={(event) => void openMilestone(m.id, event.currentTarget)}>
+  <button type="button" class="name" aria-haspopup="dialog" title={t.views.editMilestone} onclick={(event) => void openMilestone(m.id, event.currentTarget)}>
     {#if group}<span class="group" style:background={group.color ?? 'var(--muted)'} title={group.name}></span>{/if}{m.name}
   </button>
 {/snippet}
 
 <section>
   <div class="head">
-    <h2 tabindex="-1" data-focus="milestones">Milestones</h2>
-    <button type="button" class="link" aria-haspopup="dialog" onclick={(event) => openPopover('milestone', event.currentTarget)}>+ New</button>
+    <h2 tabindex="-1" data-focus="milestones">{t.views.milestones}</h2>
+    <button type="button" class="link" aria-haspopup="dialog" onclick={(event) => openPopover('milestone', event.currentTarget)}>{t.views.newMore}</button>
   </div>
   {#if milestones.length === 0}
     <p class="empty">
       {#if data.loading}
-        Loading…
+        {t.form.loading}
       {:else if filter.milestoneId === null}
-        No open milestones.
+        {t.views.noOpenMilestones}
       {:else}
-        The filtered milestone is not open.
+        {t.views.filteredNotOpen}
       {/if}
     </p>
   {:else}
@@ -81,36 +81,36 @@
           <div class="top">
             {@render nameButton(m)}
             {#if m.targetDate}
-              <span class="when">{day(m.targetDate)} · <span class:late={left?.endsWith('late')} class="empty">{left}</span></span>
+              <span class="when">{day(m.targetDate)} · <span class:late={daysBetween(localDate(now), m.targetDate.slice(0, 10)) < 0} class="empty">{left}</span></span>
             {:else}
-              <span class="when empty">No date</span>
+              <span class="when empty">{t.form.noDate}</span>
             {/if}
           </div>
           <ProgressBar
             percent={progress.percent}
             manual={progress.manual}
             pace={paceOf(m, now)}
-            label="{m.name} progress"
+            label={t.views.progressNamed(m.name)}
             onset={(value) => void setMilestoneProgress(m, value)}
           />
           <div class="meta">
             {#if progress.manual}
-              <span>{progress.percent}% · set by you</span>
-              <button type="button" class="link" title="Count progress from its tasks again" onclick={() => void setMilestoneProgress(m, null)}>
-                ↺ from tasks ({progress.done} of {progress.total})
+              <span>{t.views.setByYou(progress.percent)}</span>
+              <button type="button" class="link" title={t.views.countAgain} onclick={() => void setMilestoneProgress(m, null)}>
+                {t.manage.fromTasks(progress.done, progress.total)}
               </button>
             {:else if progress.total === 0}
-              <span>No tasks yet</span>
+              <span>{t.views.noTasksYet}</span>
             {:else}
-              <span>{progress.done} of {plural(progress.total, 'task')} · {progress.percent}%</span>
+              <span>{t.manage.doneOfTasks(progress.done, progress.total, progress.percent)}</span>
             {/if}
             {#if note}<span class:late={note.late}>{note.text}</span>{/if}
-            {#if m.addedSinceTarget > 0}<span title="Tasks added after the target date was set">+{m.addedSinceTarget} since target set</span>{/if}
+            {#if m.addedSinceTarget > 0}<span title={t.views.addedAfterTarget}>{t.views.sinceTarget(m.addedSinceTarget)}</span>{/if}
           </div>
           {#if m.finishTaskId !== null}
             <div class="meta">
-              <span class="pill" title="Finishing this task reaches the milestone">⚑ {m.finishTaskTitle}</span>
-              <span>{m.openBesideFinish > 0 ? `waits on ${plural(m.openBesideFinish, 'task')}` : 'ready to finish'}</span>
+              <span class="pill" title={t.views.finishPill}>⚑ {m.finishTaskTitle}</span>
+              <span>{m.openBesideFinish > 0 ? t.views.waitsOnTasks(m.openBesideFinish) : t.views.readyToFinish}</span>
             </div>
           {/if}
         </li>
@@ -119,12 +119,12 @@
   {/if}
   {#if reached.length > 0}
     <details class="more">
-      <summary>Reached ({reached.length}) · last: <b>{reached[0].name}</b>{reachedNote(reached[0])}</summary>
+      <summary>{t.views.reachedSummary(reached.length)} <b>{reached[0].name}</b>{reachedNote(reached[0])}</summary>
       <ul>
         {#each reached as m (m.id)}
           <li class="done">
             {@render nameButton(m)}
-            <span class="empty">{m.reachedAt ? `Reached${reachedNote(m)}` : 'Reached'}</span>
+            <span class="empty">{t.views.reachedWhen(reachedNote(m))}</span>
           </li>
         {/each}
       </ul>

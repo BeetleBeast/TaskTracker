@@ -50,7 +50,7 @@ internal static class RateLimitHardening
 
                 await Results.Problem(
                         title: "Too many requests",
-                        detail: "The rate limit was reached. Retry after the time in the Retry-After header.",
+                        detail: Messages.RateLimited,
                         statusCode: StatusCodes.Status429TooManyRequests)
                     .ExecuteAsync(context.HttpContext);
             };

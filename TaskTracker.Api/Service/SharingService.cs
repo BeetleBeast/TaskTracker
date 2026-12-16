@@ -50,7 +50,7 @@ public class SharingService(TaskDbContext db, ICurrentUser currentUser, Handover
     {
         if (await OwnerOfSeenAsync(groupId, ct) is not { } ownerId) return ServiceProblem.NotFound();
         if (RoleIn(groupId, ownerId) < ProjectRole.CoOwner)
-            return ServiceProblem.Forbidden("Only the project's owner or a co-owner may add people.");
+            return ServiceProblem.Forbidden(Messages.OnlyOwnerOrCoOwnerAdd);
         if (SearchText(search) is not { } text) return Array.Empty<string>();
 
         var project = db.Access?.ProjectOf.GetValueOrDefault(groupId, groupId) ?? groupId;
@@ -83,22 +83,22 @@ public class SharingService(TaskDbContext db, ICurrentUser currentUser, Handover
         if (await OwnerOfSeenAsync(groupId, ct) is not { } ownerId) return ServiceProblem.NotFound();
         var role = RoleIn(groupId, ownerId);
         if (role < ProjectRole.CoOwner)
-            return ServiceProblem.Forbidden("Only the project's owner or a co-owner may add people.");
+            return ServiceProblem.Forbidden(Messages.OnlyOwnerOrCoOwnerAdd);
 
         if (await NestedAsync(groupId, ownerId, ct) is { } nested) return nested;
 
         if (await db.Users.Where(u => u.Id == Me).Select(u => u.Handle).SingleAsync(ct) is null)
-            return ServiceProblem.Conflict("Choose a username first", "Choose a username first. The people you share with see it instead of your email.");
+            return ServiceProblem.Conflict("Choose a username first", Messages.ChooseUsernameFirst);
 
         var name = request.Username.Trim();
         var person = await db.Users.Where(u => u.Handle == name && u.RequestedAt == null).Select(u => new { u.Id, u.Handle }).SingleOrDefaultAsync(ct);
-        if (person is null) return Invalid($"Nobody has the username {name}.");
-        if (person.Id == Me) return Invalid("That is you.");
-        if (person.Id == ownerId) return Invalid($"{person.Handle} owns this project.");
+        if (person is null) return Invalid(Messages.NobodyHasUsername(name));
+        if (person.Id == Me) return Invalid(Messages.ThatIsYou);
+        if (person.Id == ownerId) return Invalid(Messages.OwnsThisProject(person.Handle!));
 
         var member = await db.GroupMembers.IgnoreQueryFilters().SingleOrDefaultAsync(m => m.GroupId == groupId && m.UserId == person.Id, ct);
         if (role != ProjectRole.Owner && (request.CoOwner || member?.CoOwner == true))
-            return ServiceProblem.Forbidden("Only the project's owner may make or change a co-owner.");
+            return ServiceProblem.Forbidden(Messages.OnlyOwnerSetsCoOwner);
 
         if (member is null)
             db.GroupMembers.Add(new GroupMember { GroupId = groupId, UserId = person.Id, CoOwner = request.CoOwner });
@@ -116,17 +116,17 @@ public class SharingService(TaskDbContext db, ICurrentUser currentUser, Handover
 
         if (memberId == ownerId)
             return memberId == Me
-                ? ServiceProblem.Conflict("You own this project", "Hand the project over first.")
+                ? ServiceProblem.Conflict("You own this project", Messages.HandOverFirst)
                 : ServiceProblem.NotFound();
 
         var role = RoleIn(groupId, ownerId);
         if (memberId != Me && role < ProjectRole.CoOwner)
-            return ServiceProblem.Forbidden("Only the project's owner or a co-owner may remove people.");
+            return ServiceProblem.Forbidden(Messages.OnlyOwnerOrCoOwnerRemove);
 
         var member = await db.GroupMembers.IgnoreQueryFilters().SingleOrDefaultAsync(m => m.GroupId == groupId && m.UserId == memberId, ct);
         if (member is null) return ServiceProblem.NotFound();
         if (memberId != Me && member.CoOwner && role != ProjectRole.Owner)
-            return ServiceProblem.Forbidden("Only the project's owner may remove a co-owner.");
+            return ServiceProblem.Forbidden(Messages.OnlyOwnerRemovesCoOwner);
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         db.GroupMembers.Remove(member);
@@ -141,7 +141,7 @@ public class SharingService(TaskDbContext db, ICurrentUser currentUser, Handover
     public async Task<ServiceResult> HandOverAsync(int groupId, string memberId, CancellationToken ct)
     {
         if (await OwnerOfSeenAsync(groupId, ct) is not { } ownerId) return ServiceProblem.NotFound();
-        if (ownerId != Me) return ServiceProblem.Forbidden("Only the project's owner may hand it over.");
+        if (ownerId != Me) return ServiceProblem.Forbidden(Messages.OnlyOwnerHandsOver);
 
         var result = await handover.RunAsync(groupId, memberId, ct);
         if (result.Succeeded)
@@ -177,10 +177,10 @@ public class SharingService(TaskDbContext db, ICurrentUser currentUser, Handover
         var parents = groups.ToDictionary(g => g.Id, g => g.ParentId);
         for (var above = parents.GetValueOrDefault(groupId); above is { } id; above = parents.GetValueOrDefault(id))
             if (shared.Contains(id))
-                return ServiceProblem.Conflict("Already shared", "This group is inside a shared project. Its people are added there.");
+                return ServiceProblem.Conflict("Already shared", Messages.InsideSharedProject);
 
         return new GroupTree(groups).SubtreeOf(groupId).Any(id => id != groupId && shared.Contains(id))
-            ? ServiceProblem.Conflict("A group inside is shared", "A group inside this one is shared already, and a shared project can't hold another.")
+            ? ServiceProblem.Conflict("A group inside is shared", Messages.HoldsSharedGroup)
             : null;
     }
 
@@ -198,7 +198,7 @@ public class SharingService(TaskDbContext db, ICurrentUser currentUser, Handover
     }
 
     private static ServiceProblem Taken(string username) =>
-        ServiceProblem.Conflict("Username taken", $"Somebody already has the username {username}.");
+        ServiceProblem.Conflict("Username taken", Messages.SomebodyHasUsername(username));
 
     private static ServiceProblem Invalid(string message) => ServiceProblem.Validation(nameof(MemberRequest.Username), message);
 }

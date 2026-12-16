@@ -34,7 +34,7 @@ public sealed class TaskNames : ITaskNames
         var named = all.Where(SeesTask).Select(id => id.ToString()).ToList();
         var hidden = all.Count - named.Count;
         if (hidden > 0)
-            named.Add(hidden == 1 ? "a private task" : $"{hidden} private tasks");
+            named.Add(hidden == 1 ? Messages.OnePrivateTaskInList : Messages.PrivateTasksInList(hidden));
         return string.Join(", ", named);
     }
 }

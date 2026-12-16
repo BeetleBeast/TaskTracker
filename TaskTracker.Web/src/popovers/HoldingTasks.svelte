@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../i18n'
   import type { Task } from '../api/types'
   import { STATUS_LABELS } from '../lib/status'
   import { popover } from '../state/popover.svelte'
@@ -19,5 +20,5 @@
   {/each}
 </ul>
 {#if tasks.length > 0 && total > tasks.length}
-  <p class="note">Showing {tasks.length} of {total}.</p>
+  <p class="note">{t.manage.showingOf(tasks.length, total)}</p>
 {/if}

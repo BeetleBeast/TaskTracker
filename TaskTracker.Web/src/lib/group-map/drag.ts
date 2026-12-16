@@ -1,3 +1,5 @@
+import { t } from '../../i18n'
+import { formatNumber } from '../../i18n/format'
 import type { Task } from '../../api/types'
 import { cardRows } from '../card-content'
 import { addGroupIds, BULK_CAP, listOf, MAX_GROUPS } from './drop'
@@ -88,14 +90,12 @@ export function previewDrop(
   if (unchanged > 0) {
     notes.push(
       changes.length === 0 && tooMany === 0
-        ? `Already in ${listOf(target.map(nameOf))}`
-        : `${unchanged} already ${unchanged === 1 ? 'has' : 'have'} ${target.length === 1 ? 'it' : 'them'}`,
+        ? t.views.alreadyIn(listOf(target.map(nameOf)))
+        : t.views.alreadyHave(unchanged, target.length === 1),
     )
   }
-  if (tooMany > 0) notes.push(`${tooMany} would be in more than ${MAX_GROUPS} groups`)
-  if (capped > 0) {
-    notes.push(`At most ${BULK_CAP} tasks change at once; ${capped} ${capped === 1 ? 'is' : 'are'} left out`)
-  }
+  if (tooMany > 0) notes.push(t.views.wouldBeTooMany(tooMany, MAX_GROUPS))
+  if (capped > 0) notes.push(t.views.atMost(BULK_CAP, capped))
 
   return {
     changes,
@@ -134,33 +134,24 @@ function echoNotes(
   if (!first) return []
   const main = nameOf(first.main)
   const echoes = first.echoes.map(nameOf)
-  const apart = echoes.length > 1 ? "don't all overlap" : "don't overlap"
-  const marks = echoes.length > 1 ? `${listOf(echoes)} echoes` : `a ${echoes[0]} echo`
-  const cards = first.count === 1 ? 'the card' : 'the cards'
-  const notes = [`${listOf([...echoes, main])} ${apart}; ${cards} will show in ${main} with ${marks}`]
+  const notes = [t.views.willEcho(listOf([...echoes, main]), echoes.length > 1, first.count === 1, main, listOf(echoes))]
   const more = others.reduce((sum, each) => sum + each.count, 0)
-  if (more > 0) notes.push(`${more} more ${more === 1 ? 'task' : 'tasks'} will show with echoes too`)
+  if (more > 0) notes.push(t.views.moreEcho(more))
   return notes
 }
 
 /** The drag chip's small print: the preview's notes, and what else holds for this drag. */
 export function dragNote(notes: readonly string[], notOnMap: number, saving: boolean): string {
   const all = [...notes]
-  if (notOnMap > 0) {
-    all.push(
-      notOnMap === 1
-        ? '1 selected task is not on the map and stays as it is'
-        : `${notOnMap} selected tasks are not on the map and stay as they are`,
-    )
-  }
-  if (saving) all.push('The last change is still saving, so this drop would be ignored')
+  if (notOnMap > 0) all.push(t.views.notOnMap(notOnMap))
+  if (saving) all.push(t.views.dropIgnored)
   return all.join('. ')
 }
 
 /** The drag chip's main line. */
 export function dropText(names: string[], count: number): string {
-  if (count === 0) return `Nothing to add to ${listOf(names)}`
-  return `Adds ${listOf(names)} to ${count} ${count === 1 ? 'task' : 'tasks'}, keeps the rest`
+  if (count === 0) return t.views.nothingToAdd(listOf(names))
+  return t.views.addsTo(listOf(names), count)
 }
 
 /** The slots the changed cards would take. `previous` are the cards on the map now. */
@@ -181,8 +172,8 @@ export function landingSlots(
 /** What double-clicking a group says. `total` is not known for the tasks in no group. */
 export function loadedText(name: string, loaded: number, total?: number): string {
   // The count can lag behind the tasks.
-  const of = total === undefined ? '' : ` of ${Math.max(total, loaded).toLocaleString()}`
-  return `${name}: ${loaded.toLocaleString()}${of} loaded`
+  const of = total === undefined ? null : formatNumber(Math.max(total, loaded))
+  return t.views.loaded(name, formatNumber(loaded), of)
 }
 
 /** Ctrl or Cmd with Z, and nothing else held: Shift would be redo. */

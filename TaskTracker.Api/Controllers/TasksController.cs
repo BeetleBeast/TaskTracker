@@ -89,14 +89,14 @@ public partial class TasksController(ITaskRepository tasks, TaskWorkflow workflo
         // (The parameters are not nullable on purpose: a nullable enum parameter loses its
         // list of values in the OpenAPI document.)
         if (!Enum.IsDefined(sort))
-            ModelState.AddModelError(nameof(sort), $"'{sort:D}' is not a valid sort. Use one of: {string.Join(", ", Enum.GetNames<TaskSort>())}.");
+            ModelState.AddModelError(nameof(sort), Messages.NotASort($"{sort:D}", string.Join(", ", Enum.GetNames<TaskSort>())));
         if (!Enum.IsDefined(order))
-            ModelState.AddModelError(nameof(order), $"'{order:D}' is not a valid order. Use one of: {string.Join(", ", Enum.GetNames<SortOrder>())}.");
+            ModelState.AddModelError(nameof(order), Messages.NotAnOrder($"{order:D}", string.Join(", ", Enum.GetNames<SortOrder>())));
         // Reminder times are wall-clock values like the task's dates. The query-string binder turns "Z" or "+01:00"
         // into the server's local time, which would quietly move the window, so a time with an offset is refused.
         foreach (var (name, value) in new[] { (nameof(remindFrom), remindFrom), (nameof(remindTo), remindTo) })
             if (value is { Kind: not DateTimeKind.Unspecified })
-                ModelState.AddModelError(name, $"Send {name} as a wall-clock time without an offset or Z, e.g. 2026-11-30T08:00:00, like the task's own dates.");
+                ModelState.AddModelError(name, Messages.WallClockTime(name));
         if (!ModelState.IsValid)
             return ValidationProblem(ModelState);
 
@@ -155,7 +155,7 @@ public partial class TasksController(ITaskRepository tasks, TaskWorkflow workflo
 
         if (!Guid.TryParse(idempotencyKey, out var key))
         {
-            ModelState.AddModelError(IdempotencyKeyHeader, "Send Idempotency-Key as a UUID, e.g. 3f2b8c1e-4d5a-4b7c-9e0f-1a2b3c4d5e6f.");
+            ModelState.AddModelError(IdempotencyKeyHeader, Messages.IdempotencyKeyIsUuid);
             return ValidationProblem(ModelState);
         }
 

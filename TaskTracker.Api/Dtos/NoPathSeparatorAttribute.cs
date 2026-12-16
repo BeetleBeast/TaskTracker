@@ -15,7 +15,7 @@ public sealed class NoPathSeparatorAttribute(string what) : ValidationAttribute
     protected override ValidationResult? IsValid(object? value, ValidationContext validationContext) =>
         value is string name && name.Contains(Separator)
             ? new ValidationResult(
-                $"A {what} name can't contain '{Separator}', because an import reads it as the separator in a group path (coding/TaskTracker) or in Group/name for a milestone.",
+                Messages.NoSlashInName(what, Separator),
                 validationContext.MemberName is { } member ? new[] { member } : null)
             : ValidationResult.Success;
 }

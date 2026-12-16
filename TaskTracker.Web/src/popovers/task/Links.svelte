@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../../i18n'
   import type { Link } from '../../api/tasks'
   import type { Task } from '../../api/types'
   import { extras, saveLinks } from '../../state/task-extras.svelte'
@@ -19,9 +20,9 @@
   function check(text: string): string {
     try {
       const parsed = new URL(text.trim())
-      return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? '' : 'A link must start with http:// or https://.'
+      return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? '' : t.form.linkScheme
     } catch {
-      return 'A link must be a full address, such as https://example.com.'
+      return t.form.linkFull
     }
   }
 
@@ -62,20 +63,20 @@
 </script>
 
 {#if links.length === 0}
-  <p class="empty">No links yet.</p>
+  <p class="empty">{t.form.noLinks}</p>
 {:else}
   <ul>
     {#each links as link, i (`${link.url}${i}`)}
       <li>
         {#if editing === i}
-          <input type="url" aria-label="Address" bind:value={draft.url} onkeydown={(e) => enter(e, () => update(i, draft))} />
-          <input type="text" aria-label="Label" placeholder="Label" bind:value={draft.label} onkeydown={(e) => enter(e, () => update(i, draft))} />
-          <button type="button" disabled={extras.busy} onclick={() => update(i, draft)}>Save</button>
-          <button type="button" class="link" onclick={() => (editing = null)}>Cancel</button>
+          <input type="url" aria-label={t.form.address} bind:value={draft.url} onkeydown={(e) => enter(e, () => update(i, draft))} />
+          <input type="text" aria-label={t.form.label} placeholder={t.form.label} bind:value={draft.label} onkeydown={(e) => enter(e, () => update(i, draft))} />
+          <button type="button" disabled={extras.busy} onclick={() => update(i, draft)}>{t.common.save}</button>
+          <button type="button" class="link" onclick={() => (editing = null)}>{t.common.cancel}</button>
         {:else}
           <a href={link.url} target="_blank" rel="noopener noreferrer">{link.label || link.url}</a>
-          <button type="button" class="link" disabled={extras.busy} onclick={() => edit(i)}>Edit</button>
-          <button type="button" class="link" aria-label="Remove {link.label || link.url}" disabled={extras.busy} onclick={() => save(links.filter((_, j) => j !== i))}>Remove</button>
+          <button type="button" class="link" disabled={extras.busy} onclick={() => edit(i)}>{t.form.edit}</button>
+          <button type="button" class="link" aria-label={t.form.removeNamed(link.label || link.url || '')} disabled={extras.busy} onclick={() => save(links.filter((_, j) => j !== i))}>{t.form.remove}</button>
         {/if}
       </li>
     {/each}
@@ -83,9 +84,9 @@
 {/if}
 {#if links.length < MAX}
   <div class="add">
-    <input type="url" placeholder="https://…" aria-label="New link address" bind:value={url} onkeydown={(e) => enter(e, add)} />
-    <input type="text" placeholder="Label (optional)" aria-label="New link label" maxlength="200" bind:value={label} onkeydown={(e) => enter(e, add)} />
-    <button type="button" disabled={extras.busy || !url.trim()} onclick={add}>Add link</button>
+    <input type="url" placeholder="https://…" aria-label={t.form.newAddress} bind:value={url} onkeydown={(e) => enter(e, add)} />
+    <input type="text" placeholder={t.form.labelOptional} aria-label={t.form.newLabel} maxlength="200" bind:value={label} onkeydown={(e) => enter(e, add)} />
+    <button type="button" disabled={extras.busy || !url.trim()} onclick={add}>{t.form.addLink}</button>
   </div>
 {/if}
 {#if problem || extras.problem}

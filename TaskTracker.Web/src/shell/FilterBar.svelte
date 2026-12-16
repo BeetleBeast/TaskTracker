@@ -1,5 +1,6 @@
 <script lang="ts">
   import { countTasks } from '../api/tasks'
+  import { t } from '../i18n'
   import { OPEN_STATUSES } from '../api/types'
   import CalendarIcon from '../components/CalendarIcon.svelte'
   import { dueLabel, duePresets, isFilterActive, statusLabel, toTaskQuery, SEARCH_DEBOUNCE_MS } from '../lib/filter'
@@ -23,6 +24,8 @@
   )
   const due = $derived(dueLabel(filter))
   const presets = duePresets(new Date())
+  const text = t.shell.filter
+  const sorts = (['due', 'priority', 'manual'] as const).map((by) => [by, text.sorts[by]] as const)
 
   // How many tasks match, while something is set.
   let matching = $state<number | null>(null)
@@ -43,15 +46,15 @@
 </script>
 
 {#snippet clear(part: Parameters<typeof clearPart>[0], what: string)}
-  <button type="button" class="x" aria-label="Clear {what}" onclick={() => clearPart(part)}>×</button>
+  <button type="button" class="x" aria-label={what} onclick={() => clearPart(part)}>×</button>
 {/snippet}
 
-<div class="filters" role="group" aria-label="Filter">
+<div class="filters" role="group" aria-label={text.label}>
   <span class="part">
-    <Dropdown class="chip" filled={filter.statuses.length > 0} title="Filter by status">
-      {#snippet label()}{filter.statuses.length ? `Status: ${statusLabel(filter.statuses)}` : 'Status'}{/snippet}
+    <Dropdown class="chip" filled={filter.statuses.length > 0} title={text.byStatus}>
+      {#snippet label()}{filter.statuses.length ? text.statusNow(statusLabel(filter.statuses)) : text.status}{/snippet}
       {#snippet children()}
-        <button type="button" class="option" onclick={() => (filter.statuses = [...OPEN_STATUSES])}>All open</button>
+        <button type="button" class="option" onclick={() => (filter.statuses = [...OPEN_STATUSES])}>{text.allOpen}</button>
         <div class="checks column">
           {#each ALL_STATUSES as status (status)}
             <label><input type="checkbox" value={status} bind:group={filter.statuses} /> {STATUS_LABELS[status]}</label>
@@ -59,73 +62,73 @@
         </div>
       {/snippet}
     </Dropdown>
-    {#if filter.statuses.length}{@render clear('statuses', 'status')}{/if}
+    {#if filter.statuses.length}{@render clear('statuses', text.clearStatus)}{/if}
   </span>
 
   <span class="part">
-    <Dropdown class="chip" filled={filter.groupIds.length > 0} title="Filter by group">
-      {#snippet label()}<span class="cut">{groupNames.length ? groupNames.join(', ') : 'Groups'}</span>{/snippet}
+    <Dropdown class="chip" filled={filter.groupIds.length > 0} title={text.byGroup}>
+      {#snippet label()}<span class="cut">{groupNames.length ? groupNames.join(', ') : text.groups}</span>{/snippet}
       {#snippet children()}<GroupChecks bind:selected={filter.groupIds} />{/snippet}
     </Dropdown>
-    {#if filter.groupIds.length}{@render clear('groupIds', 'groups')}{/if}
+    {#if filter.groupIds.length}{@render clear('groupIds', text.clearGroups)}{/if}
   </span>
 
   <span class="part">
-    <Dropdown class="chip" filled={filter.milestoneId !== null} title="Filter by milestone">
-      {#snippet label()}◇ <span class="cut">{milestoneName || 'Milestone'}</span>{/snippet}
+    <Dropdown class="chip" filled={filter.milestoneId !== null} title={text.byMilestone}>
+      {#snippet label()}◇ <span class="cut">{milestoneName || text.milestone}</span>{/snippet}
       {#snippet children(close)}
-        {#if milestones.length === 0}<p class="none">No milestones yet.</p>{/if}
+        {#if milestones.length === 0}<p class="none">{text.noMilestones}</p>{/if}
         {#each milestones as { id, label } (id)}
           <button type="button" class="option" role="menuitemradio" aria-checked={filter.milestoneId === id} onclick={() => ((filter.milestoneId = id), close())}>{label}</button>
         {/each}
       {/snippet}
     </Dropdown>
-    {#if filter.milestoneId !== null}{@render clear('milestoneId', 'milestone')}{/if}
+    {#if filter.milestoneId !== null}{@render clear('milestoneId', text.clearMilestone)}{/if}
   </span>
 
   <span class="part">
-    <Dropdown class="chip" filled={due !== ''} title="Filter by due date">
-      {#snippet label()}<CalendarIcon /> {due || 'Due'}{/snippet}
+    <Dropdown class="chip" filled={due !== ''} title={text.byDue}>
+      {#snippet label()}<CalendarIcon /> {due || text.due}{/snippet}
       {#snippet children(close)}
         {#each presets as preset (preset.label)}
           <button type="button" class="option" role="menuitemradio" aria-checked={due === preset.label} onclick={() => (Object.assign(filter, preset.set), close())}>{preset.label}</button>
         {/each}
         <div class="range">
-          <label>From <input type="date" bind:value={() => filter.dueFrom ?? '', (v) => ((filter.dueFrom = v || null), (filter.overdue = false))} /></label>
-          <label>To <input type="date" bind:value={() => filter.dueTo ?? '', (v) => ((filter.dueTo = v || null), (filter.overdue = false))} /></label>
+          <label>{text.from} <input type="date" bind:value={() => filter.dueFrom ?? '', (v) => ((filter.dueFrom = v || null), (filter.overdue = false))} /></label>
+          <label>{text.to} <input type="date" bind:value={() => filter.dueTo ?? '', (v) => ((filter.dueTo = v || null), (filter.overdue = false))} /></label>
         </div>
       {/snippet}
     </Dropdown>
-    {#if due}{@render clear('due', 'due date')}{/if}
+    {#if due}{@render clear('due', text.clearDue)}{/if}
   </span>
 
   <span class="part">
-    <Dropdown class="chip" filled={filter.minPriority !== null} title="Filter by priority">
-      {#snippet label()}<span aria-hidden="true">⚑</span> {priorityFilterLabel(filter.minPriority) || 'Priority'}{/snippet}
+    <Dropdown class="chip" filled={filter.minPriority !== null} title={text.byPriority}>
+      {#snippet label()}<span aria-hidden="true">⚑</span> {priorityFilterLabel(filter.minPriority) || text.priority}{/snippet}
       {#snippet children(close)}
         {#each PRIORITY_PRESETS as preset (preset.min)}
           <button type="button" class="option" role="menuitemradio" aria-checked={filter.minPriority === preset.min} onclick={() => ((filter.minPriority = preset.min), close())}>{preset.label}</button>
         {/each}
       {/snippet}
     </Dropdown>
-    {#if filter.minPriority !== null}{@render clear('minPriority', 'priority')}{/if}
+    {#if filter.minPriority !== null}{@render clear('minPriority', text.clearPriority)}{/if}
   </span>
 
   {#if active}
-    <button type="button" class="link clear-all" onclick={resetFilter}>Clear all</button>
+    <button type="button" class="link clear-all" onclick={resetFilter}>{text.clearAll}</button>
     {#if matching !== null}
-      <span class="count" role="status">{matching} {matching === 1 ? 'task matches' : 'tasks match'}</span>
+      <span class="count" role="status">{text.matches(matching)}</span>
     {/if}
   {/if}
 
   {#if view.current === 'board'}
-    <div class="sort" role="group" aria-label="Sort the Board">
-      <span class="sort-label" aria-hidden="true">Sort:</span>
-      {#each [['due', 'Due date'], ['priority', 'Priority'], ['manual', 'Manual']] as const as [by, label] (by)}
+    <div class="sort" role="group" aria-label={text.sortBoard}>
+      <span class="sort-label" aria-hidden="true">{text.sort}</span>
+      {#each sorts as [by, label] (by)}
         <button
           type="button"
           aria-pressed={boardSort.by === by}
-          title={by === 'manual' ? 'Your own order: drag cards, or Alt + ↑ / ↓' : undefined}
+          title={by === 'manual' ? text.manualHint : undefined}
           onclick={() => setBoardSort(by)}>{label}</button
         >
       {/each}
