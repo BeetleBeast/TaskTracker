@@ -32,7 +32,7 @@ describe('empty drafts', () => {
   })
 
   it('starts a group and a milestone empty', () => {
-    expect(emptyGroupDraft()).toEqual({ name: '', color: '', parentId: null })
+    expect(emptyGroupDraft()).toEqual({ name: '', color: '', parentId: null, username: '', coOwner: false, members: [] })
     expect(emptyMilestoneDraft()).toEqual({ name: '', targetDate: '', groupId: null })
   })
 

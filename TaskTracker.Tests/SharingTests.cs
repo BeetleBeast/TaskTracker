@@ -422,6 +422,27 @@ public class SharingTests
     }
 
     [Fact]
+    public async Task People_can_be_searched_before_there_is_a_group()
+    {
+        await using var s = await StartAsync();
+        await NameAsync(s.A, "cara");
+        await NameAsync(s.B, "carlos");
+        await NamedAsync(s, "oscar");
+        await NamedAsync(s, "carol");
+        await NamedAsync(s, "carmen", DateTimeOffset.MaxValue); // disabled
+        await CreateUserAsync(s.Factory, EmailC);
+        await NameAsync(await SignedInAsync(s.Factory, EmailC), "carwait");
+        await MakeWaitingAsync(s.Factory, EmailC);
+
+        // Not yourself, not a disabled or waiting account; those starting with it come first.
+        var found = await JsonAsync(s.A, "/api/account/people?search=%20CAR%20");
+        Assert.Equal(["carlos", "carol", "oscar"], found.EnumerateArray().Select(name => name.GetString()));
+        foreach (var short_ in new[] { "", "?search=c", "?search=%20%20c%20" })
+            Assert.Empty((await JsonAsync(s.A, "/api/account/people" + short_)).EnumerateArray());
+        Assert.Empty((await JsonAsync(s.A, "/api/account/people?search=%40share.test")).EnumerateArray());
+    }
+
+    [Fact]
     public async Task A_search_needs_two_characters_and_takes_them_literally()
     {
         await using var s = await StartAsync();

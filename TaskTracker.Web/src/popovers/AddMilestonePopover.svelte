@@ -12,9 +12,12 @@
   const picks = dayPicks(new Date())
   const groupName = $derived(groupOptions(data.groups.filter(canManage)).find((g) => g.id === drafts.milestone.groupId)?.label ?? '')
 
-  function onsubmit(event: SubmitEvent) {
+  /** For a container that is not a popover: the milestone is there. */
+  let { onadded }: { onadded?: () => void } = $props()
+
+  async function onsubmit(event: SubmitEvent) {
     event.preventDefault()
-    submitMilestone()
+    if (await submitMilestone()) onadded?.()
   }
 </script>
 

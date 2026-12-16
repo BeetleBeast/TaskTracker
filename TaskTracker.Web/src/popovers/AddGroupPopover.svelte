@@ -1,18 +1,24 @@
 <script lang="ts">
   import { groupOptions } from '../lib/groups'
+  import { offersPeople } from '../lib/new-people'
   import { canManage } from '../lib/sharing'
   import { data } from '../state/data.svelte'
   import { drafts, submission } from '../state/popover.svelte'
+  import { session } from '../state/session.svelte'
   import { submitGroup } from '../state/submit.svelte'
   import ColorPicker from './ColorPicker.svelte'
   import FormProblems from './FormProblems.svelte'
+  import NewPeople from './NewPeople.svelte'
   import Dropdown from './task/Dropdown.svelte'
 
   const parentName = $derived(groupOptions(data.groups.filter(canManage)).find((g) => g.id === drafts.group.parentId)?.label ?? '')
 
-  function onsubmit(event: SubmitEvent) {
+  /** For a container that is not a popover: the group is there, or the form makes way for another window. */
+  let { onadded, onleave }: { onadded?: () => void; onleave?: () => void } = $props()
+
+  async function onsubmit(event: SubmitEvent) {
     event.preventDefault()
-    submitGroup()
+    if (await submitGroup()) onadded?.()
   }
 </script>
 
@@ -37,6 +43,9 @@
       {/if}
     </span>
   </div>
+  {#if offersPeople(session.accountsOn, drafts.group.parentId, data.groups)}
+    <NewPeople {onleave} />
+  {/if}
   <FormProblems problems={submission.group.problems} />
   <div class="form-footer">
     <span><kbd>Enter</kbd> add</span>

@@ -188,7 +188,7 @@ The keys that sign the session cookies are kept in the `app-keys` volume, so a r
 
 With accounts on, you can share a group with other people who have an account on your server. What is shared is the group, its subgroups, the tasks in them with their subtasks, their milestones, notes and links. Everything else stays yours.
 
-**Sharing.** Everyone who shares needs a username (account icon → Username): 3 to 30 letters, digits, dot, dash or underscore. It is what others see; your email is never shown, and you still sign in with it. Then open the group, and under **People** type two or more letters of their username, pick them from the list and add them. That search is open to every owner and co-owner, so people with an account on your server can find each other's usernames; it never shows an email.
+**Sharing.** Everyone who shares needs a username (account icon → Username): 3 to 30 letters, digits, dot, dash or underscore. It is what others see; your email is never shown, and you still sign in with it. Then open the group, and under **People** type two or more letters of their username, pick them from the list and add them. You can also add people while creating a group, in the **People** box of the Add group form. That search is open to everyone who is signed in, so people with an account on your server can find each other's usernames; it never shows an email.
 
 | | Owner | Co-owner | Member |
 |---|---|---|---|
@@ -316,7 +316,7 @@ The phone app can't use that cookie, so it signs in with `POST /api/account/devi
 
 ## The phone app
 
-`TaskTracker.Phone` is an Android app (Capacitor) for the three things done on the phone: checking the week, updating progress and adding a task. It opens on the Week; Progress lists the open tasks with a target; All is the full web app. Adding works without the server: the task waits on the phone, is sent once the server answers, and is created only once however often that is retried (the `Idempotency-Key` header, see "Sending a task once"). The Week and Progress show the copy read last when the server can't be reached; changing progress needs the server. A long press on the app icon offers **Add task**.
+`TaskTracker.Phone` is an Android app (Capacitor) for the three things done on the phone: checking the week, updating progress and adding a task. It opens on the Week; Progress lists the open tasks with a target; All is the full web app. Adding works without the server: the task waits on the phone, is sent once the server answers, and is created only once however often that is retried (the `Idempotency-Key` header, see "Sending a task once"). The Week and Progress show the copy read last when the server can't be reached; changing progress needs the server. A long press on the app icon offers **Add task**. The round **+** on every screen starts on a new task; the switch at its top turns it into Add group or Add milestone, and those two need the server.
 
 With accounts on, the app asks you to sign in once. A task still waiting to be sent belongs to the account that added it: it is not sent or shown while someone else is signed in, and signing out with tasks waiting asks first.
 

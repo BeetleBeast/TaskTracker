@@ -8,7 +8,9 @@
   import PopoverHost from '../shell/PopoverHost.svelte'
   import { bump, data, loadReference } from '../state/data.svelte'
   import { live } from '../state/live'
+  import { closePopover, openPopover, popover } from '../state/popover.svelte'
   import { startRefresh, uiBusy } from '../state/refresh.svelte'
+  import { selected } from '../state/selection.svelte'
   import { checkSignedIn, rememberUser, session, signedIn } from '../state/session.svelte'
   import { preferences } from './storage'
   import type { Group } from '../api/types'
@@ -17,6 +19,7 @@
   import OutboxList from './OutboxList.svelte'
   import ProgressScreen from './ProgressScreen.svelte'
   import ProgressSheet from './ProgressSheet.svelte'
+  import { sheetHistory } from './sheet-history'
   import TabBar from './TabBar.svelte'
   import UpdateBanner from './UpdateBanner.svelte'
   import { startNative } from './native'
@@ -60,6 +63,12 @@
     bump()
   }
 
+  // Android's Back closes the window the + opened on All, as it closes the add sheet.
+  $effect(() => {
+    if (!popover.open || !popover.switching) return
+    return sheetHistory().enter(() => closePopover())
+  })
+
   onMount(() => {
     void start()
     void startNative()
@@ -96,6 +105,9 @@
   {:else if phone.tab === 'all'}
     <!-- The whole web app, with its own windows and messages. -->
     <App />
+    {#if !session.needsLogin && !popover.open && selected.size === 0}
+      <button type="button" class="fab" aria-label="Add a task, group or milestone" onclick={() => openPopover('task', null, true)}>+</button>
+    {/if}
   {:else if session.needsLogin}
     <section class="screen sign-in" aria-label="Sign in">
       <ConnectionProblem retry={false} />
@@ -107,8 +119,8 @@
     {:else if phone.tab === 'progress'}
       <ProgressScreen />
     {/if}
-    {#if !phone.adding && !phone.progressTask && !phone.outboxOpen}
-      <button type="button" class="fab" aria-label="Add a task" onclick={() => openAdd()}>+</button>
+    {#if !phone.adding && !phone.progressTask && !phone.outboxOpen && !popover.open}
+      <button type="button" class="fab" aria-label="Add a task, group or milestone" onclick={() => openAdd()}>+</button>
     {/if}
     {#if phone.adding}
       {#key phone.editing?.key}

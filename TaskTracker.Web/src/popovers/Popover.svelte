@@ -13,9 +13,11 @@
   let pressedInside = false
 
   onMount(() => {
-    const first = frame.querySelector<HTMLElement>(
+    const all = frame.querySelectorAll<HTMLElement>(
       'a[href], button:enabled:not(.popover-close), input:enabled:not([type="hidden"]), select:enabled, textarea:enabled, summary, [tabindex]:not([tabindex="-1"])',
     )
+    // Past the add switch, or picking Group would leave the keyboard down.
+    const first = [...all].find((el) => !el.closest('.add-switch'))
     // With nothing to focus yet, focus the dialog itself so screen readers announce it.
     ;(first ?? frame).focus()
   })

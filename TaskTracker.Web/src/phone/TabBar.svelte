@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { session } from '../state/session.svelte'
   import { phone, type Tab } from './app-state.svelte'
 
   const tabs: { tab: Tab; label: string }[] = [
@@ -8,6 +9,8 @@
   ]
 </script>
 
+<!-- Nowhere to go before signing in. -->
+{#if !session.needsLogin}
 <nav class="tabbar" aria-label="Screens">
   {#each tabs as { tab, label } (tab)}
     <button type="button" class:on={phone.tab === tab} aria-current={phone.tab === tab ? 'page' : undefined} onclick={() => (phone.tab = tab)}>
@@ -24,3 +27,4 @@
     </button>
   {/each}
 </nav>
+{/if}

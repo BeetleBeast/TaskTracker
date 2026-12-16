@@ -51,20 +51,32 @@ public class SharingService(TaskDbContext db, ICurrentUser currentUser, Handover
         if (await OwnerOfSeenAsync(groupId, ct) is not { } ownerId) return ServiceProblem.NotFound();
         if (RoleIn(groupId, ownerId) < ProjectRole.CoOwner)
             return ServiceProblem.Forbidden("Only the project's owner or a co-owner may add people.");
-        // One letter would list half of everybody.
-        if (search?.Trim() is not { Length: >= 2 } text) return Array.Empty<string>();
+        if (SearchText(search) is not { } text) return Array.Empty<string>();
 
         var project = db.Access?.ProjectOf.GetValueOrDefault(groupId, groupId) ?? groupId;
-        return await db.Users
-            .Where(u => u.Handle != null && u.Handle.Contains(text) && u.Id != Me && u.Id != ownerId
-                && u.LockoutEnd != DateTimeOffset.MaxValue // disabled
-                && !db.GroupMembers.IgnoreQueryFilters().Any(m => m.GroupId == project && m.UserId == u.Id))
+        var outside = db.Users.Where(u => u.Id != ownerId
+            && !db.GroupMembers.IgnoreQueryFilters().Any(m => m.GroupId == project && m.UserId == u.Id));
+        return await FindAsync(outside, text, ct);
+    }
+
+    /// <summary>Who could be added to a group that does not exist yet.</summary>
+    public async Task<IReadOnlyList<string>> PeopleAsync(string? search, CancellationToken ct) =>
+        SearchText(search) is { } text ? await FindAsync(db.Users, text, ct) : [];
+
+    // One letter would list half of everybody.
+    private static string? SearchText(string? search) => search?.Trim() is { Length: >= 2 } text ? text : null;
+
+    // The usernames among these that hold the text, those starting with it first.
+    private async Task<List<string>> FindAsync(IQueryable<AppUser> users, string text, CancellationToken ct) =>
+        await users
+            .Where(u => u.Handle != null && u.Handle.Contains(text) && u.Id != Me
+                && u.RequestedAt == null // waiting for approval
+                && u.LockoutEnd != DateTimeOffset.MaxValue) // disabled
             .OrderByDescending(u => u.Handle!.StartsWith(text))
             .ThenBy(u => u.Handle)
             .Take(8)
             .Select(u => u.Handle!)
             .ToListAsync(ct);
-    }
 
     public async Task<ServiceResult<MembersResponse>> SetAsync(int groupId, MemberRequest request, CancellationToken ct)
     {

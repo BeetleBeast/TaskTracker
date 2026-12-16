@@ -3,6 +3,7 @@ import { createApi } from '../api/client'
 import { data } from './data.svelte'
 import { clearDraft, closePopover, drafts, openPopover, popover, submission } from './popover.svelte'
 import { session } from './session.svelte'
+import { sharing } from './sharing.svelte'
 import { submitGroup, submitMilestone, submitTask } from './submit.svelte'
 
 const json = (body: unknown, status = 200) =>
@@ -42,6 +43,7 @@ beforeEach(() => {
   data.loadError = ''
   session.accountsOn = false
   session.needsLogin = false
+  Object.assign(sharing, { groupId: null, people: null, problem: '' })
 })
 
 describe('a failure that arrives after the popover was closed', () => {
@@ -197,6 +199,82 @@ describe('submitGroup', () => {
     await submitGroup(client)
     expect(submission.group.problems).toEqual(['Could not add the group.'])
     expect(drafts.group.name).toBe('Home')
+  })
+})
+
+describe('submitGroup with people', () => {
+  /** An api for a new group 7; `bert` is nobody's username. */
+  function peopleApi() {
+    const calls: string[] = []
+    const added: unknown[] = []
+    const stub = async (req: Request) => {
+      const path = new URL(req.url).pathname
+      calls.push(`${req.method} ${path}`)
+      if (req.method === 'POST') return json({ id: 7, name: 'Home' }, 201)
+      if (req.method === 'PUT') {
+        const body = (await req.json()) as { username: string }
+        if (body.username === 'bert') return json({ errors: { Username: ['Nobody has the username bert.'] } }, 400)
+        added.push(body)
+        return json({ owner: { id: 'me' }, members: [] })
+      }
+      return path === '/api/Groups/7' ? json({ id: 7, name: 'Home', taskCount: 0, version: 'v' }) : json([])
+    }
+    return { client: createApi(stub as unknown as typeof fetch, 'http://localhost'), calls, added }
+  }
+
+  beforeEach(() => {
+    session.accountsOn = true
+    popover.open = 'group'
+    drafts.group.name = 'Home'
+  })
+
+  it('creates the group, then adds everyone listed', async () => {
+    const { client, calls, added } = peopleApi()
+    drafts.group.members = [{ username: 'anna', coOwner: true }]
+    expect(await submitGroup(client)).toBe(true)
+    expect(calls.slice(0, 2)).toEqual(['POST /api/Groups', 'PUT /api/groups/7/members'])
+    expect(added).toEqual([{ username: 'anna', coOwner: true }])
+    expect(popover.open).toBeNull()
+    expect(drafts.group.members).toEqual([])
+  })
+
+  it('also adds a name typed but not put on the list yet', async () => {
+    const { client, added } = peopleApi()
+    drafts.group.username = ' carol '
+    await submitGroup(client)
+    expect(added).toEqual([{ username: 'carol', coOwner: false }])
+  })
+
+  it('sends nobody when the group goes inside a shared project', async () => {
+    const { client, calls } = peopleApi()
+    data.groups = [{ id: 3, name: 'Holiday', shared: { role: 'owner' } }] as unknown as typeof data.groups
+    drafts.group.parentId = 3
+    drafts.group.members = [{ username: 'anna', coOwner: false }]
+    await submitGroup(client)
+    expect(calls.filter((c) => c.startsWith('PUT'))).toEqual([])
+  })
+
+  it('keeps the one group and opens it, saying who was not added', async () => {
+    const { client, calls, added } = peopleApi()
+    drafts.group.members = [
+      { username: 'bert', coOwner: false },
+      { username: 'anna', coOwner: false },
+    ]
+    expect(await submitGroup(client)).toBe(true)
+    expect(added).toEqual([{ username: 'anna', coOwner: false }])
+    expect(calls.filter((c) => c === 'POST /api/Groups')).toHaveLength(1)
+    expect(popover.open).toBe('editGroup')
+    expect(sharing.groupId).toBe(7)
+    expect(sharing.problem).toBe('The group was added, but not bert: Nobody has the username bert.')
+  })
+
+  it('adds one group when pressed again while people are still being added', async () => {
+    const { client, calls } = peopleApi()
+    drafts.group.members = [{ username: 'anna', coOwner: false }]
+    const first = submitGroup(client)
+    expect(await submitGroup(client)).toBe(false)
+    await first
+    expect(calls.filter((c) => c === 'POST /api/Groups')).toHaveLength(1)
   })
 })
 
