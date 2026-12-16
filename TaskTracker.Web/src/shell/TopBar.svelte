@@ -120,7 +120,7 @@
         <span class="sr-only">{t.shell.alertsAndApp}</span>
       </button>
 
-      <Dropdown class="icon-button" title={t.shell.themeAndLanguage}>
+      <Dropdown class="icon-button" title={t.shell.themeAndLanguage} heading={t.shell.theme}>
         {#snippet label()}
           <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
             {#if theme.choice === 'light'}
@@ -161,7 +161,7 @@
       </button>
 
       {#if session.accountsOn}
-        <Dropdown class="account icon-button" title={t.shell.account}>
+        <Dropdown class="account icon-button" title={t.shell.account} heading={t.shell.account}>
           {#snippet label()}
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="5.5" r="2.75" /><path d="M2.75 14c.6-2.9 2.7-4.25 5.25-4.25S12.65 11.1 13.25 14" stroke-linecap="round" /></svg>
             {#if requests.waiting.length}<span class="waiting-count" aria-hidden="true">{requests.waiting.length}</span>{/if}
@@ -221,10 +221,12 @@
     border-top: 1px solid var(--border);
   }
 
+  /* Like the menu's own heading above the themes. */
   .languages .hint {
     padding: 0.125rem 0.5rem;
     color: var(--muted);
     font-size: 0.75rem;
+    font-weight: 600;
   }
 
   .waiting-count {

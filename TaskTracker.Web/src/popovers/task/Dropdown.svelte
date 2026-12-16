@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick, type Snippet } from 'svelte'
-  import { keptOnScreen } from '../../lib/panel'
+  import { keptOnScreen, leftFor } from '../../lib/panel'
 
   // A button that opens a small panel under it: a chip's picker or a menu. Escape and a click
   // elsewhere close it without closing the window it sits in.
@@ -11,6 +11,7 @@
     class: className = '',
     name,
     title,
+    heading,
     disabled = false,
     filled = false,
   }: {
@@ -21,6 +22,8 @@
     /** What the button is called when its text alone does not say. */
     name?: string
     title?: string
+    /** Said at the top of the panel. */
+    heading?: string
     disabled?: boolean
     /** Shown as set (a chip with a value). */
     filled?: boolean
@@ -37,18 +40,26 @@
   $effect(() => {
     const shown = panel
     if (!shown) return
-    const observer = new ResizeObserver(() => (place.top = keptOnScreen(place.top, shown.offsetHeight, window.innerHeight)))
+    const observer = new ResizeObserver(() => {
+      place.top = keptOnScreen(place.top, shown.offsetHeight, window.innerHeight)
+      place.left = leftOf(trigger.getBoundingClientRect(), shown)
+    })
     observer.observe(shown)
     return () => observer.disconnect()
   })
+
+  // The page's width without its scrollbar.
+  const leftOf = (box: DOMRect, shown: HTMLElement) => leftFor(box, shown.offsetWidth, document.documentElement.clientWidth)
 
   async function toggle() {
     if (open) return close()
     const box = trigger.getBoundingClientRect()
     // Fixed, so the window's scroll box does not cut it off; kept on screen.
-    place = { top: box.bottom + 4, left: Math.max(8, Math.min(box.left, window.innerWidth - 328)) }
+    place = { top: box.bottom + 4, left: box.left }
     open = true
     await tick()
+    // How wide it is shows only now that it is drawn.
+    if (panel) place.left = leftOf(box, panel)
     // Without room below it, as from a bar at the foot of the window, it opens upwards.
     const height = panel?.offsetHeight ?? 0
     if (place.top + height > window.innerHeight - 8 && box.top - 4 - height >= 8) place.top = box.top - 4 - height
@@ -97,6 +108,7 @@
   >
   {#if open}
     <div class="panel" id={panelId} bind:this={panel} style:top="{place.top}px" style:left="{place.left}px">
+      {#if heading}<p class="heading">{heading}</p>{/if}
       {@render children(close)}
     </div>
   {/if}
@@ -113,8 +125,10 @@
     display: grid;
     gap: 0.125rem;
     box-sizing: border-box;
+    /* As wide as what is in it, wherever it stands, so the width measured still holds once it is moved. */
+    width: max-content;
     min-width: 12rem;
-    max-width: 20rem;
+    max-width: min(20rem, 100vw - 1rem);
     max-height: 22rem;
     overflow: auto;
     padding: 0.375rem;
@@ -123,6 +137,14 @@
     border-radius: 0.6rem;
     box-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 0.3);
     font-size: 0.875rem;
+  }
+
+  .heading {
+    margin: 0;
+    padding: 0.125rem 0.5rem;
+    color: var(--muted);
+    font-size: 0.75rem;
+    font-weight: 600;
   }
 
   /* Menu entries: a whole row each. */
