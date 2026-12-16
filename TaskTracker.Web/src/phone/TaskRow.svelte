@@ -2,6 +2,7 @@
   import type { Task } from '../api/types'
   import GroupMark from '../components/GroupMark.svelte'
   import StatusGlyph from '../components/StatusGlyph.svelte'
+  import { t } from '../i18n'
   import { data } from '../state/data.svelte'
 
   // One task on the Week or Progress screen: tap it to open it; tap its bar to change its progress.
@@ -26,7 +27,7 @@
   const groups = $derived(data.groups.filter((g) => task.groupIds?.includes(g.id)))
   const target = $derived(task.progressTarget ?? null)
   const percent = $derived(target ? Math.min(100, ((task.progress ?? 0) / target) * 100) : 0)
-  const amount = $derived(target ? `${task.progress ?? 0} of ${target}${task.progressUnit ? ` ${task.progressUnit}` : ''}` : '')
+  const amount = $derived(target ? t.phone.amount(task.progress ?? 0, target, task.progressUnit ?? '') : '')
 </script>
 
 <li class="row" class:overdue class:pending={pending !== null}>
@@ -38,8 +39,8 @@
         {#if groups.length > 0}<GroupMark {groups} size={14} />{/if}
         {#if note}<span>{note}</span>{/if}
         {#if amount}<span>{amount}</span>{/if}
-        {#if pending === 'waiting'}<span class="badge">not sent yet</span>{/if}
-        {#if pending === 'needs-look'}<span class="badge problem">Needs a look</span>{/if}
+        {#if pending === 'waiting'}<span class="badge">{t.phone.notSentBadge}</span>{/if}
+        {#if pending === 'needs-look'}<span class="badge problem">{t.phone.needsLook}</span>{/if}
       </span>
     </span>
   </button>
@@ -47,7 +48,7 @@
     <button
       type="button"
       class="bar"
-      aria-label="Change progress of {task.title}: {amount}"
+      aria-label={t.phone.changeProgress(task.title, amount)}
       onclick={(e) => (onprogress ?? onopen)(e.currentTarget)}
     >
       <span class="track"><span class="fill" style:width="{percent}%"></span></span>

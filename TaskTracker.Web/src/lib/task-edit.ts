@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import type { NewTask, Status, Task, TaskPatch } from '../api/types'
 import { coordinatesText, LOCATION_MAX, parseCoordinates } from './location'
 import { reminderDtos, reminderKey, reminderRows, validateReminders, type ReminderRow } from './reminders'
@@ -103,24 +104,24 @@ const isNumber = (text: string) => /^\d+(\.\d+)?$/.test(text.trim())
 export function validateEdit(form: TaskForm): string[] {
   const problems: string[] = []
   const title = form.title.trim()
-  if (title === '') problems.push('Give the task a title.')
-  else if (title.length > TITLE_MAX) problems.push(`The title can be at most ${TITLE_MAX} characters.`)
+  if (title === '') problems.push(t.tasks.form.titleMissing)
+  else if (title.length > TITLE_MAX) problems.push(t.tasks.form.titleLong(TITLE_MAX))
   const priority = form.priority.trim()
   if (priority !== '') {
     const n = Number(priority)
-    if (!/^\d+$/.test(priority) || n < 1 || n > 10) problems.push('Priority must be a whole number from 1 to 10.')
+    if (!/^\d+$/.test(priority) || n < 1 || n > 10) problems.push(t.tasks.form.priorityRange)
   }
   problems.push(...validateRepeat(form.repeat, anchorIn(form.dueDate, form.scheduledDate, form.repeat.dates)))
-  if (form.progress.trim() && !isNumber(form.progress)) problems.push('Progress must be a number of 0 or more.')
+  if (form.progress.trim() && !isNumber(form.progress)) problems.push(t.tasks.form.progressNumber)
   if (form.progressTarget.trim() && (!isNumber(form.progressTarget) || Number(form.progressTarget) <= 0))
-    problems.push('The target must be a number above 0.')
+    problems.push(t.tasks.form.targetNumber)
   const unit = form.progressUnit.trim()
-  if (unit && !form.progress.trim() && !form.progressTarget.trim()) problems.push('A unit needs a progress or a target.')
-  if (unit.length > UNIT_MAX) problems.push(`The unit can be at most ${UNIT_MAX} characters.`)
-  if (form.assignee.trim().length > ASSIGNEE_MAX) problems.push(`The assignee can be at most ${ASSIGNEE_MAX} characters.`)
+  if (unit && !form.progress.trim() && !form.progressTarget.trim()) problems.push(t.tasks.form.unitAlone)
+  if (unit.length > UNIT_MAX) problems.push(t.tasks.form.unitLong(UNIT_MAX))
+  if (form.assignee.trim().length > ASSIGNEE_MAX) problems.push(t.tasks.form.assigneeLong(ASSIGNEE_MAX))
   problems.push(...validateReminders(form.reminders))
-  if (form.location.trim().length > LOCATION_MAX) problems.push(`The place can be at most ${LOCATION_MAX} characters.`)
-  if (parseCoordinates(form.coordinates) === 'invalid') problems.push('Coordinates must look like -36.848461, 174.763336.')
+  if (form.location.trim().length > LOCATION_MAX) problems.push(t.tasks.form.placeLong(LOCATION_MAX))
+  if (parseCoordinates(form.coordinates) === 'invalid') problems.push(t.tasks.form.coordinates)
   return problems
 }
 

@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { OPEN_STATUSES, type Group, type Status, type Task } from '../api/types'
 import { selectedTasks } from './board-selection'
 import { groupTree, isInGroup } from './groups'
@@ -45,10 +46,12 @@ export function dueDay(now: Date, days: number): string {
   return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`
 }
 
+const words = t.tasks.menu
+
 const DUE_CHOICES: { label: string; days: number }[] = [
-  { label: 'Today', days: 0 },
-  { label: 'Tomorrow', days: 1 },
-  { label: 'Next week', days: 7 },
+  { label: t.tasks.days.today, days: 0 },
+  { label: t.tasks.days.tomorrow, days: 1 },
+  { label: t.tasks.days.nextWeek, days: 7 },
 ]
 
 /** The moves that get their own line; the rest go under "Other status". */
@@ -64,7 +67,7 @@ function moveItem(label: MoveButton['label'], to: Status, tasks: readonly Task[]
       : to === 'Waiting'
         ? tasks.filter((t) => canMove(t.status, to))
         : [...tasks]
-  return { label: label === 'Waiting' ? 'Waiting…' : label, action: { kind: 'move', to, tasks: those } }
+  return { label: label === 'Waiting' ? words.waitingMore : t.tasks.moves[label], action: { kind: 'move', to, tasks: those } }
 }
 
 function statusItems(tasks: readonly Task[]): MenuItem[] {
@@ -73,8 +76,8 @@ function statusItems(tasks: readonly Task[]): MenuItem[] {
   const found = ORDER.filter((label) => offered.has(label))
   const items = found.filter((l) => MAIN.includes(l)).map((l) => moveItem(l, offered.get(l)!, tasks))
   const others = found.filter((l) => !MAIN.includes(l)).map((l) => moveItem(l, offered.get(l)!, tasks))
-  if (tasks.length === 1 && canSkip(tasks[0])) others.push({ label: 'Skip this time', action: { kind: 'skip' } })
-  if (others.length > 0) items.push({ label: 'Other status', items: others })
+  if (tasks.length === 1 && canSkip(tasks[0])) others.push({ label: words.skip, action: { kind: 'skip' } })
+  if (others.length > 0) items.push({ label: words.otherStatus, items: others })
   return items
 }
 
@@ -84,7 +87,7 @@ function priorityItems(open: readonly Task[]): MenuItem[] {
     action: { kind: 'priority', value },
     checked: open.every((t) => (t.priority ?? null) === value),
   })
-  return [...PRIORITY_BANDS.flatMap((band) => band.values.map((n) => item(priorityLabel(n), n))), item('None', null)]
+  return [...PRIORITY_BANDS.flatMap((band) => band.values.map((n) => item(priorityLabel(n), n))), item(words.none, null)]
 }
 
 function dueItems(open: readonly Task[], now: Date): MenuItem[] {
@@ -93,7 +96,7 @@ function dueItems(open: readonly Task[], now: Date): MenuItem[] {
     action: { kind: 'due', day },
     checked: open.every((t) => (t.dueDate?.slice(0, 10) ?? null) === day),
   })
-  return [...DUE_CHOICES.map((c) => item(c.label, dueDay(now, c.days))), item('No due date', null)]
+  return [...DUE_CHOICES.map((c) => item(c.label, dueDay(now, c.days))), item(words.noDue, null)]
 }
 
 function planItems(open: readonly Task[], now: Date): MenuItem[] {
@@ -102,7 +105,7 @@ function planItems(open: readonly Task[], now: Date): MenuItem[] {
     action: { kind: 'plan', day },
     checked: open.every((t) => plannedDay(t) === day),
   })
-  return [...DUE_CHOICES.map((c) => item(c.label, dueDay(now, c.days))), item('No planned date', null)]
+  return [...DUE_CHOICES.map((c) => item(c.label, dueDay(now, c.days))), item(words.noPlanned, null)]
 }
 
 function groupItems(tasks: readonly Task[], groups: readonly Group[], all: readonly Group[]): MenuItem[] {
@@ -112,7 +115,7 @@ function groupItems(tasks: readonly Task[], groups: readonly Group[], all: reado
     const checked = within === tasks.length ? true : within > 0 ? ('mixed' as const) : false
     const item: MenuItem = { label: row.name, depth: row.depth, checked }
     // There is nothing to take out of a group that is only held through one inside it.
-    if (checked === true && !direct) return { ...item, disabled: true, hint: 'via a subgroup' }
+    if (checked === true && !direct) return { ...item, disabled: true, hint: words.viaSubgroup }
     return { ...item, action: { kind: 'group', id: row.id, add: checked !== true } }
   })
 }
@@ -133,26 +136,26 @@ export function taskMenu(
   const fields: MenuItem[] = []
   if (open.length > 0) {
     fields.push(
-      { label: 'Priority', items: priorityItems(open) },
-      { label: 'Due', items: dueItems(open, now) },
-      { label: 'Plan for', items: planItems(open, now) },
+      { label: words.priority, items: priorityItems(open) },
+      { label: words.due, items: dueItems(open, now) },
+      { label: words.planFor, items: planItems(open, now) },
     )
   }
   // What every one of them may be put in.
   const allowed = offeredToAll(tasks, allGroups)
   const offered = groups.filter((g) => allowed.has(g.id))
-  if (offered.length > 0) fields.push({ label: 'Groups', items: groupItems(tasks, offered, allGroups) })
+  if (offered.length > 0) fields.push({ label: words.groups, items: groupItems(tasks, offered, allGroups) })
 
-  const last: MenuItem[] = tasks.every(canDelete) ? [{ label: 'Delete…', action: { kind: 'delete' }, danger: true }] : []
+  const last: MenuItem[] = tasks.every(canDelete) ? [{ label: words.deleteMore, action: { kind: 'delete' }, danger: true }] : []
   if (one) {
     const copy = (label: string, withSubtasks: boolean): MenuItem => ({ label, action: { kind: 'duplicate', withSubtasks } })
     last.unshift(
       one.subtaskCount > 0
-        ? { label: 'Duplicate', items: [copy('With subtasks', true), copy('Without subtasks', false)] }
-        : copy('Duplicate', true),
+        ? { label: words.duplicate, items: [copy(words.withSubtasks, true), copy(words.withoutSubtasks, false)] }
+        : copy(words.duplicate, true),
     )
   }
 
-  const first: MenuItem[] = one ? [{ label: 'View', action: { kind: 'view' } }, { label: 'Edit', action: { kind: 'edit' } }] : []
+  const first: MenuItem[] = one ? [{ label: words.view, action: { kind: 'view' } }, { label: words.edit, action: { kind: 'edit' } }] : []
   return [first, statusItems(tasks), fields, last].filter((section) => section.length > 0)
 }

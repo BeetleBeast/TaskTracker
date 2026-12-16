@@ -1,6 +1,7 @@
 import { api } from '../api/client'
 import { listGroups } from '../api/groups'
 import { listMilestones } from '../api/milestones'
+import { t } from '../i18n'
 import type { Group, Milestone } from '../api/types'
 import { whenBack } from './health.svelte'
 import { handleApiError } from './session.svelte'
@@ -28,7 +29,7 @@ export async function loadReference(client = api): Promise<void> {
     data.loadError = ''
   } catch (e) {
     if (handleApiError(e)) return
-    data.loadError = 'Could not load groups and milestones.'
+    data.loadError = t.manage.referenceUnread
     throw e
   } finally {
     data.loading = false

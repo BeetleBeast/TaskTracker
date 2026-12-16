@@ -101,7 +101,7 @@ namespace TaskTracker.Api.Dtos
             if (!string.IsNullOrWhiteSpace(Recurrence))
             {
                 if (DueDate is null && ScheduledDate is null)
-                    yield return new ValidationResult("A recurring task needs a DueDate or a ScheduledDate.", [nameof(Recurrence)]);
+                    yield return new ValidationResult(Messages.RecurringNeedsDate, [nameof(Recurrence)]);
 
                 if (TaskService.ValidateRecurrence(Recurrence) is { } problem)
                     yield return new ValidationResult(problem, [nameof(Recurrence)]);
@@ -110,10 +110,10 @@ namespace TaskTracker.Api.Dtos
             if (Tags is { } tags)
             {
                 if (tags.Count > MaxTags)
-                    yield return new ValidationResult($"A task can have at most {MaxTags} tags.", [nameof(Tags)]);
+                    yield return new ValidationResult(Messages.TooManyTags(MaxTags), [nameof(Tags)]);
 
                 if (tags.Any(t => string.IsNullOrWhiteSpace(t) || t.Trim().Length > MaxTagLength))
-                    yield return new ValidationResult($"Tags must be non-empty and at most {MaxTagLength} characters.", [nameof(Tags)]);
+                    yield return new ValidationResult(Messages.TagRule(MaxTagLength), [nameof(Tags)]);
             }
 
             foreach (var result in LinkMappings.Validate(Links, nameof(Links)))
@@ -127,7 +127,7 @@ namespace TaskTracker.Api.Dtos
 
             if (Assignee is { } assignee && assignee.Trim().Length > TaskItem.MaxAssigneeLength)
                 yield return new ValidationResult(
-                    $"The Assignee field can be at most {TaskItem.MaxAssigneeLength} characters (after trimming spaces).", [nameof(Assignee)]);
+                    Messages.TooLongTrimmed("Assignee", TaskItem.MaxAssigneeLength), [nameof(Assignee)]);
 
             foreach (var result in ValidateLocation())
                 yield return result;
@@ -140,7 +140,7 @@ namespace TaskTracker.Api.Dtos
 
             if (WaitingOn is { } waitingOn && waitingOn.Trim().Length > TaskItem.MaxWaitingOnLength)
                 yield return new ValidationResult(
-                    $"The WaitingOn field can be at most {TaskItem.MaxWaitingOnLength} characters (after trimming spaces).", [nameof(WaitingOn)]);
+                    Messages.TooLongTrimmed("WaitingOn", TaskItem.MaxWaitingOnLength), [nameof(WaitingOn)]);
         }
 
         /// <summary>
@@ -154,28 +154,28 @@ namespace TaskTracker.Api.Dtos
             if (TaskMappings.AsProgress(Progress) is { } progress)
             {
                 if (progress < 0)
-                    yield return new ValidationResult("Progress can't be negative.", [nameof(Progress)]);
+                    yield return new ValidationResult(Messages.ProgressNegative, [nameof(Progress)]);
                 else if (progress > TaskItem.MaxProgressValue)
-                    yield return new ValidationResult($"Progress can be at most {TaskItem.MaxProgressValue}.", [nameof(Progress)]);
+                    yield return new ValidationResult(Messages.ProgressAtMost(TaskItem.MaxProgressValue), [nameof(Progress)]);
             }
 
             if (TaskMappings.AsProgress(ProgressTarget) is { } target)
             {
                 if (target <= 0)
-                    yield return new ValidationResult("ProgressTarget must be greater than 0 (it is kept to 4 decimal places). Leave it out for a plain counter.", [nameof(ProgressTarget)]);
+                    yield return new ValidationResult(Messages.TargetAboveZero, [nameof(ProgressTarget)]);
                 else if (target > TaskItem.MaxProgressValue)
-                    yield return new ValidationResult($"ProgressTarget can be at most {TaskItem.MaxProgressValue}.", [nameof(ProgressTarget)]);
+                    yield return new ValidationResult(Messages.TargetAtMost(TaskItem.MaxProgressValue), [nameof(ProgressTarget)]);
             }
 
             if (ProgressUnit is { } unit && !string.IsNullOrWhiteSpace(unit))
             {
                 if (unit.Trim().Length > TaskItem.MaxProgressUnitLength)
                     yield return new ValidationResult(
-                        $"The ProgressUnit field can be at most {TaskItem.MaxProgressUnitLength} characters (after trimming spaces).", [nameof(ProgressUnit)]);
+                        Messages.TooLongTrimmed("ProgressUnit", TaskItem.MaxProgressUnitLength), [nameof(ProgressUnit)]);
 
                 if (Progress is null && ProgressTarget is null)
                     yield return new ValidationResult(
-                        "ProgressUnit needs a progress or a progressTarget to measure. Send one of them with it, or leave the unit out.", [nameof(ProgressUnit)]);
+                        Messages.UnitNeedsProgress, [nameof(ProgressUnit)]);
             }
         }
 
@@ -183,26 +183,26 @@ namespace TaskTracker.Api.Dtos
         {
             if (Location is { } location && location.Trim().Length > TaskItem.MaxLocationLength)
                 yield return new ValidationResult(
-                    $"The Location field can be at most {TaskItem.MaxLocationLength} characters (after trimming spaces).", [nameof(Location)]);
+                    Messages.TooLongTrimmed("Location", TaskItem.MaxLocationLength), [nameof(Location)]);
 
             if (Latitude is < -90 or > 90)
-                yield return new ValidationResult("Latitude must be between -90 and 90.", [nameof(Latitude)]);
+                yield return new ValidationResult(Messages.LatitudeRange, [nameof(Latitude)]);
             if (Longitude is < -180 or > 180)
-                yield return new ValidationResult("Longitude must be between -180 and 180.", [nameof(Longitude)]);
+                yield return new ValidationResult(Messages.LongitudeRange, [nameof(Longitude)]);
 
             if (Latitude is null != Longitude is null)
                 yield return new ValidationResult(
-                    "Latitude and Longitude come together: send both or neither.",
+                    Messages.CoordinatesTogether,
                     [Latitude is null ? nameof(Latitude) : nameof(Longitude)]);
         }
 
         /// <summary>The problem with a task in this many distinct groups, or null when it is allowed (an import names them instead of using ids).</summary>
         public static string? TooManyGroups(int distinct) =>
-            distinct > MaxGroups ? $"A task can be in at most {MaxGroups} groups." : null;
+            distinct > MaxGroups ? Messages.TooManyGroups(MaxGroups) : null;
 
         /// <summary>The problem with a task blocked by this many distinct tasks, or null when it is allowed (an import names them by key).</summary>
         public static string? TooManyBlockers(int distinct) =>
-            distinct > MaxBlockedBy ? $"A task can be blocked by at most {MaxBlockedBy} tasks." : null;
+            distinct > MaxBlockedBy ? Messages.TooManyBlockers(MaxBlockedBy) : null;
 
         /// <summary>
         /// WaitingOn and FollowUpDate describe a wait, so a task that ends up with any other
@@ -215,11 +215,11 @@ namespace TaskTracker.Api.Dtos
 
             if (!string.IsNullOrWhiteSpace(WaitingOn))
                 yield return new ValidationResult(
-                    $"WaitingOn can only be set on a Waiting task, and this one would be {status}. {howToWait}", [nameof(WaitingOn)]);
+                    Messages.OnlyOnWaiting("WaitingOn", status, howToWait), [nameof(WaitingOn)]);
 
             if (FollowUpDate is not null)
                 yield return new ValidationResult(
-                    $"FollowUpDate can only be set on a Waiting task, and this one would be {status}. {howToWait}", [nameof(FollowUpDate)]);
+                    Messages.OnlyOnWaiting("FollowUpDate", status, howToWait), [nameof(FollowUpDate)]);
         }
     }
 }

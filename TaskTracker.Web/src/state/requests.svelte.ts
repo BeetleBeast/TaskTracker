@@ -1,6 +1,7 @@
 // Who asked for an account and is waiting. Only the admin's account is given the list; the server answers anyone
 // else as if there were no such thing.
 
+import { t } from '../i18n'
 import { authFetch } from '../account/auth'
 import { CLIENT_HEADER, clientId, UnauthorizedError } from '../api/client'
 import { apiBase, isPhone } from '../phone/config'
@@ -42,10 +43,10 @@ async function answer(id: string, method: string, action: string, fetchFn: typeo
       headers: { [CLIENT_HEADER]: clientId },
     })
     if (response.status === 401) return void handleApiError(new UnauthorizedError())
-    if (response.status === 404) requests.problem = 'That request was already handled.'
-    else if (!response.ok) requests.problem = `Could not do that (${response.status}).`
+    if (response.status === 404) requests.problem = t.account.handled
+    else if (!response.ok) requests.problem = t.account.requestFailed(response.status)
   } catch {
-    requests.problem = 'Could not reach the server.'
+    requests.problem = t.account.noServer
   }
   await loadRequests(fetchFn)
 }

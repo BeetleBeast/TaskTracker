@@ -108,7 +108,7 @@ public sealed class SharedAccess(TaskDbContext db, ICurrentUser currentUser, Tas
             var stays = request.ParentId is { } to && access.ProjectOf.TryGetValue(to, out var project) && project == access.ProjectOf[id];
             // A parent the caller can't see is left to the check of the ids, which says it does not exist.
             var seen = request.ParentId is not { } asked || await db.Groups.AnyAsync(g => g.Id == asked && g.OwnerId == target.OwnerId, ct);
-            if (moved && seen && (isProject || !stays)) return ServiceProblem.Forbidden("Only the project's owner may move it there.");
+            if (moved && seen && (isProject || !stays)) return ServiceProblem.Forbidden(Messages.OnlyOwnerMovesThere);
             return null;
         }
 
@@ -119,7 +119,7 @@ public sealed class SharedAccess(TaskDbContext db, ICurrentUser currentUser, Tas
             // Into its own subtree is a loop, which the workflow reports.
             if (!moving.Contains(into) && moving.Any(g => access.ProjectOf.TryGetValue(g, out var own) && own == g))
                 return ServiceProblem.Validation(nameof(GroupRequest.ParentId),
-                    "A shared group can't go inside another shared project: a subtree has one set of members.");
+                    Messages.SharedInsideShared);
         }
         return null;
     }
@@ -144,7 +144,7 @@ public sealed class SharedAccess(TaskDbContext db, ICurrentUser currentUser, Tas
 
         var seen = request.GroupId is not { } asked || await db.Groups.AnyAsync(g => g.Id == asked && g.OwnerId == target.OwnerId, ct);
         if (seen && !(request.GroupId is { } to && access.ProjectOf.TryGetValue(to, out var project) && project == access.ProjectOf[from]))
-            return ServiceProblem.Forbidden("Only the project's owner may move a milestone out of it.");
+            return ServiceProblem.Forbidden(Messages.OnlyOwnerMovesMilestoneOut);
 
         if (request.FinishTaskId is null && current.FinishTaskId is { } finish && !await db.Tasks.AnyAsync(t => t.Id == finish, ct))
             request.FinishTaskId = finish;
@@ -372,7 +372,7 @@ public sealed class SharedAccess(TaskDbContext db, ICurrentUser currentUser, Tas
         var shared = own.Where(Sharing!.Groups.ContainsKey).ToList();
         if (shared.Count > 0)
             return ServiceProblem.Validation(nameof(TaskInput.GroupIds),
-                $"Group {shared[0]} is shared. Only a group of your own that you share with nobody can hold a shared task.");
+                Messages.SharedGroupHoldsTask(shared[0]));
 
         return (wanted.Except(own).ToList(), own);
     }
@@ -446,7 +446,7 @@ public sealed class SharedAccess(TaskDbContext db, ICurrentUser currentUser, Tas
         var owners = await db.Tasks.Where(t => wanted.Contains(t.Id)).ToDictionaryAsync(t => t.Id, t => t.OwnerId, ct);
         var missing = wanted.Where(id => !owners.ContainsKey(id)).Order().ToList();
         if (missing.Count > 0)
-            return ServiceProblem.Validation(field, DoNotExist(RefKind.Task, missing));
+            return ServiceProblem.Validation(field, Messages.DoNotExist(RefKind.Task, missing));
 
         var batches = wanted.GroupBy(id => owners[id]).ToList();
         await using var transaction = batches.Count > 1 ? await db.Database.BeginTransactionAsync(ct) : null;
@@ -476,7 +476,7 @@ public sealed class SharedAccess(TaskDbContext db, ICurrentUser currentUser, Tas
         if (target.Role is null || Sharing is not { } access) return null;
 
         if (request.ParentId is null && request.GroupIds is { Count: 0 })
-            return ServiceProblem.Validation(nameof(CopyTaskRequest.GroupIds), "A copy of a shared task stays in its project.");
+            return ServiceProblem.Validation(nameof(CopyTaskRequest.GroupIds), Messages.CopyStaysInProject);
 
         var projectGroups = access.GroupIds;
         if (request.ParentId is null && request.GroupIds is null
@@ -548,7 +548,7 @@ public sealed class SharedAccess(TaskDbContext db, ICurrentUser currentUser, Tas
         return group is { } g && Sharing!.ProjectOf.TryGetValue(g, out var project) && !projects.Contains(project);
     }
 
-    private static ServiceProblem Stays(string field) => ServiceProblem.Validation(field, "A shared task stays in its project.");
+    private static ServiceProblem Stays(string field) => ServiceProblem.Validation(field, Messages.SharedTaskStays);
 
     public static List<Ref> Refs(
         int? parent = null, int? linked = null, int? milestone = null, IEnumerable<int>? groups = null, IEnumerable<int>? blockers = null)
@@ -563,8 +563,8 @@ public sealed class SharedAccess(TaskDbContext db, ICurrentUser currentUser, Tas
     }
 
     private static ServiceProblem Refused(Need need) => ServiceProblem.Forbidden(need == Need.Own
-        ? "Only the project's owner may do this."
-        : "Only the project's owner or a co-owner may do this.");
+        ? Messages.OnlyOwnerMay
+        : Messages.OnlyOwnerOrCoOwnerMay);
 
     private static bool Allows(ProjectRole? role, Need need) => role is not { } has || need switch
     {
@@ -596,7 +596,7 @@ public sealed class SharedAccess(TaskDbContext db, ICurrentUser currentUser, Tas
                 missing.RemoveAll(id => kept.Contains((group.Key.Field, id)));
             }
             if (missing.Count > 0)
-                errors.Add(group.Key.Field, DoNotExist(group.Key.Kind, missing));
+                errors.Add(group.Key.Field, Messages.DoNotExist(group.Key.Kind, missing));
         }
 
         return errors.IsEmpty ? null : errors.ToProblem();
@@ -617,7 +617,5 @@ public sealed class SharedAccess(TaskDbContext db, ICurrentUser currentUser, Tas
         return held;
     }
 
-    // The same words the workflow uses for an id that names nothing.
-    private static string DoNotExist(RefKind kind, IReadOnlyList<int> missing) =>
-        missing.Count == 1 ? $"{kind} {missing[0]} does not exist." : $"{kind}s {string.Join(", ", missing)} do not exist.";
+
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { health, requestWorked } from '../state/health.svelte'
+import { loadIn } from '../i18n/load-in'
 import { ChangedElsewhereError, CLIENT_HEADER, UnauthorizedError, appWatch, clientId, createApi, ifMatch } from './client'
 
 const reply = (status: number, body: unknown = {}) =>
@@ -115,5 +116,18 @@ describe('naming the open app', () => {
 
     expect(clientId).toMatch(/^[a-z0-9]{8,}$/)
     expect(seen).toEqual([clientId, clientId])
+  })
+})
+
+describe('the language asked for', () => {
+  it('asks for answers in the chosen language', async () => {
+    const client = await loadIn('nl', () => import('./client'))
+    let asked: string | null = null
+    const api = client.createApi((async (request: Request) => {
+      asked = request.headers.get('Accept-Language')
+      return new Response('{}', { headers: { 'Content-Type': 'application/json' } })
+    }) as typeof fetch, 'http://localhost')
+    await api.GET('/api/Tasks', {})
+    expect(asked).toBe('nl')
   })
 })

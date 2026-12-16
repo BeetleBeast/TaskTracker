@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../../i18n'
   import type { Task } from '../../api/types'
   import { eventsOf, googleLink, outlookLink } from '../../lib/calendar'
   import { dayLabel } from '../../lib/day-picks'
@@ -15,16 +16,16 @@
 
 {#each events as event (event.kind)}
   {#if events.length > 1}
-    <p class="when">{event.kind === 'due' ? 'Due date' : 'Scheduled date'} · {dayLabel(event.start.slice(0, 10))}</p>
+    <p class="when">{event.kind === 'due' ? t.form.dueDate : t.form.scheduledDate} · {dayLabel(event.start.slice(0, 10))}</p>
   {/if}
-  <a class="option" target="_blank" rel="noopener noreferrer" href={googleLink(event, task)} onclick={chosen}>Google Calendar</a>
+  <a class="option" target="_blank" rel="noopener noreferrer" href={googleLink(event, task)} onclick={chosen}>{t.form.googleCalendar}</a>
   <a class="option" target="_blank" rel="noopener noreferrer" href={outlookLink('personal', event, task)} onclick={chosen}>Outlook.com</a>
   <a class="option" target="_blank" rel="noopener noreferrer" href={outlookLink('work', event, task)} onclick={chosen}>
-    Outlook <span class="hint">work or school</span>
+    Outlook <span class="hint">{t.form.workOrSchool}</span>
   </a>
 {/each}
-<a class="option file" href="{apiBase}/api/tasks/{task.id}/calendar.ics" download onclick={chosen}>Calendar file <span class="hint">.ics</span></a>
-<p class="note">Copies the saved task. Later changes don’t follow.</p>
+<a class="option file" href="{apiBase}/api/tasks/{task.id}/calendar.ics" download onclick={chosen}>{t.form.calendarFile} <span class="hint">.ics</span></a>
+<p class="note">{t.form.copiesNote}</p>
 
 <style>
   .when,

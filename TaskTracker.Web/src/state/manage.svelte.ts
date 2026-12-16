@@ -1,4 +1,5 @@
 import { tick } from 'svelte'
+import { t } from '../i18n'
 import { api, ChangedElsewhereError } from '../api/client'
 import { deleteGroup, getGroup, updateGroup } from '../api/groups'
 import { deleteMilestone, getMilestone, reachMilestone, updateMilestone } from '../api/milestones'
@@ -33,6 +34,9 @@ export const TASKS_SHOWN = 20
 export const MILESTONE_TASKS = 200
 
 type Item = { id: number; name: string; version: string }
+
+/** What a change was doing, to say so when it could not be done. */
+type Doing = keyof typeof t.changes.failed
 
 /** The tasks that hold an item in place. For a milestone, also how many are in each state. */
 export type Holding = { tasks: Task[]; total: number; open: number; done: number }
@@ -137,7 +141,7 @@ function createEditor<T extends Item, F extends object>(options: Options<T, F>) 
       console.error(`Could not open the ${what}.`, e)
       if (e instanceof ApiError && e.status === 404) return gone(client)
       // The copy the page has is still there to work with; a save checks its version.
-      if (!known) state.problems = [`Could not open the ${what}.`]
+      if (!known) state.problems = [t.changes.couldNotOpen(what)]
     } finally {
       if (mine === opening) state.loading = false
     }
@@ -146,7 +150,7 @@ function createEditor<T extends Item, F extends object>(options: Options<T, F>) 
   function gone(client: typeof api): void {
     state.item = null
     state.form = null
-    state.problems = [`This ${what} no longer exists.`]
+    state.problems = [t.changes.noLongerExists(what)]
     void refresh(client)
   }
 
@@ -174,7 +178,8 @@ function createEditor<T extends Item, F extends object>(options: Options<T, F>) 
   }
 
   /** Runs one change to the open item. True when it was done; the window then closes. */
-  async function run(doing: string, action: Action<T, F>, client: typeof api): Promise<boolean> {
+  async function run(doing: Doing, action: Action<T, F>, client: typeof api): Promise<boolean> {
+    const failed = t.changes.failed[doing]
     if (state.busy || !state.item || !state.form) return false
     const { item, form } = copy()
     const here = () => state.id === item.id && popover.open === window
@@ -202,20 +207,20 @@ function createEditor<T extends Item, F extends object>(options: Options<T, F>) 
       return true
     } catch (e) {
       if (handleApiError(e)) return false
-      console.error(`Could not ${doing}.`, e)
+      console.error(failed(), e)
       // Part of it may have been saved before the rest failed.
       if (latest !== item) await refresh(client)
       if (!here()) {
         // Closed while it ran: the window cannot say it, so the notice does.
         statusNotice.undoable = false
-        statusNotice.message = [`Could not ${doing} “${item.name}”.`, reasonOf(e)].filter(Boolean).join(' ')
+        statusNotice.message = [failed(item.name), reasonOf(e)].filter(Boolean).join(' ')
       } else if (e instanceof ApiError && e.status === 404) {
         kept.delete(item.id)
         gone(client)
       } else if (e instanceof ChangedElsewhereError && e.status === 412) {
         await takeNewer(item.id, client)
       } else {
-        state.problems = [[`Could not ${doing}.`, reasonOf(e)].filter(Boolean).join(' ')]
+        state.problems = [[failed(), reasonOf(e)].filter(Boolean).join(' ')]
         // What stood in the way may be news to the window.
         void loadReference(client).catch(() => {})
         void loadHolding(latest, client)
@@ -235,7 +240,7 @@ function createEditor<T extends Item, F extends object>(options: Options<T, F>) 
       state.changedElsewhere = true
       void loadHolding(latest, client)
     } catch (e) {
-      if (!handleApiError(e)) state.problems = [`This ${what} changed elsewhere. Close it and open it again.`]
+      if (!handleApiError(e)) state.problems = [t.changes.openAgainAfterChange(what)]
     }
   }
 
@@ -304,8 +309,8 @@ export function saveGroup(client = api): Promise<boolean> {
     return Promise.resolve(false)
   }
   return groups.run(
-    'save the group',
-    async (group, typed) => `Saved “${(await updateGroup(group, groupUpdate(group, typed), client)).name}”.`,
+    'saveGroup',
+    async (group, typed) => t.changes.saved((await updateGroup(group, groupUpdate(group, typed), client)).name),
     client,
   )
 }
@@ -320,12 +325,12 @@ export function setGroupArchived(archived: boolean, client = api): Promise<boole
     return Promise.resolve(false)
   }
   return groups.run(
-    archived ? 'archive the group' : 'unarchive the group',
+    archived ? 'archiveGroup' : 'unarchiveGroup',
     async (group, typed) => {
       const saved = await updateGroup(group, groupUpdate(group, typed, archived), client)
-      if (!archived) return `Unarchived “${saved.name}”.`
+      if (!archived) return t.changes.unarchived(saved.name)
       forgetGroup(saved.id)
-      return `Archived “${saved.name}”. It is under “Archived” in By group.`
+      return t.changes.archived(saved.name)
     },
     client,
   )
@@ -333,11 +338,11 @@ export function setGroupArchived(archived: boolean, client = api): Promise<boole
 
 export function deleteOpenGroup(client = api): Promise<boolean> {
   return groups.run(
-    'delete the group',
+    'deleteGroup',
     async (group) => {
       await deleteGroup(group, client)
       forgetGroup(group.id)
-      return `Deleted “${group.name}”.`
+      return t.changes.deleted(group.name)
     },
     client,
   )
@@ -352,9 +357,9 @@ export function saveMilestone(client = api): Promise<boolean> {
     return Promise.resolve(false)
   }
   return milestones.run(
-    'save the milestone',
+    'saveMilestone',
     async (milestone, typed) =>
-      `Saved “${(await updateMilestone(milestone, milestoneUpdate(milestone, typed), client)).name}”.`,
+      t.changes.saved((await updateMilestone(milestone, milestoneUpdate(milestone, typed), client)).name),
     client,
   )
 }
@@ -371,7 +376,7 @@ export function reachOpenMilestone(moveTo: number | null, client = api): Promise
   const moving = moveTo === null ? 0 : (milestoneEditor.holding?.open ?? 0)
   const target = data.milestones.find((m) => m.id === moveTo)?.name
   return milestones.run(
-    'mark it Reached',
+    'reachMilestone',
     async (milestone, typed, saved) => {
       let current = milestone
       if (changedFields(milestoneFormOf(milestone), typed).length > 0) {
@@ -381,12 +386,12 @@ export function reachOpenMilestone(moveTo: number | null, client = api): Promise
       const reached = await reachMilestone(current, moveTo, client).catch((e: unknown) => {
         // The API's own words for this one are about the request, not about what to do here.
         if (e instanceof ChangedElsewhereError && e.status === 409) {
-          throw new ChangedElsewhereError('Check where its open tasks go, then try again.', 409)
+          throw new ChangedElsewhereError(t.changes.checkOpenTasks, 409)
         }
         throw e
       })
-      const moved = moving && target ? ` ${moving} open ${moving === 1 ? 'task' : 'tasks'} moved to “${target}”.` : ''
-      return `Reached “${reached.name}”.${moved}`
+      const moved = moving && target ? ` ${t.changes.movedOpen(moving, target)}` : ''
+      return `${t.changes.reached(reached.name)}${moved}`
     },
     client,
   )
@@ -394,12 +399,12 @@ export function reachOpenMilestone(moveTo: number | null, client = api): Promise
 
 export function deleteOpenMilestone(client = api): Promise<boolean> {
   return milestones.run(
-    'delete the milestone',
+    'deleteMilestone',
     async (milestone) => {
       await deleteMilestone(milestone, client)
       if (filter.milestoneId === milestone.id) filter.milestoneId = null
       if (drafts.task.milestoneId === milestone.id) drafts.task.milestoneId = null
-      return `Deleted “${milestone.name}”.`
+      return t.changes.deleted(milestone.name)
     },
     client,
   )
@@ -408,10 +413,10 @@ export function deleteOpenMilestone(client = api): Promise<boolean> {
 /** Takes a Reached milestone back: it is open again. */
 export function reopenOpenMilestone(client = api): Promise<boolean> {
   return milestones.run(
-    'take it back',
+    'takeBack',
     async (milestone, typed) => {
       const saved = await updateMilestone(milestone, milestoneUpdate(milestone, typed, 'Planned'), client)
-      return `“${saved.name}” is open again.`
+      return t.changes.openAgain(saved.name)
     },
     client,
   )
@@ -430,13 +435,13 @@ export async function setMilestoneProgress(milestone: Milestone, value: number |
     if (handleApiError(e)) return
     console.error('Could not set the progress.', e)
     statusNotice.undoable = false
-    statusNotice.message = [`Could not set the progress of “${milestone.name}”.`, reasonOf(e)].filter(Boolean).join(' ')
+    statusNotice.message = [t.changes.couldNotSetProgress(milestone.name), reasonOf(e)].filter(Boolean).join(' ')
     void refreshMilestones(client)
   }
 }
 
 /** Changes a task from the open milestone's window, then shows the milestone and its tasks as they are now. */
-async function changeFromWindow(doing: string, change: (milestoneId: number) => Promise<unknown>, client: typeof api): Promise<boolean> {
+async function changeFromWindow(doing: Doing, change: (milestoneId: number) => Promise<unknown>, client: typeof api): Promise<boolean> {
   const id = milestoneEditor.id
   if (id === null) return false
   milestoneEditor.problems = []
@@ -447,8 +452,9 @@ async function changeFromWindow(doing: string, change: (milestoneId: number) => 
     return true
   } catch (e) {
     if (handleApiError(e)) return false
-    console.error(`Could not ${doing}.`, e)
-    milestoneEditor.problems = [[`Could not ${doing}.`, reasonOf(e)].filter(Boolean).join(' ')]
+    const failed = t.changes.failed[doing]()
+    console.error(failed, e)
+    milestoneEditor.problems = [[failed, reasonOf(e)].filter(Boolean).join(' ')]
     void milestones.reloadHolding(client)
     return false
   }
@@ -456,11 +462,11 @@ async function changeFromWindow(doing: string, change: (milestoneId: number) => 
 
 /** Aims the task at the open milestone. */
 export const attachTask = (task: Task, client = api) =>
-  changeFromWindow('add the task', (milestoneId) => setTaskMilestone(task, milestoneId, client), client)
+  changeFromWindow('addTask', (milestoneId) => setTaskMilestone(task, milestoneId, client), client)
 
 /** Takes the task off the open milestone: it is aimed at none. */
 export const detachTask = (task: Task, client = api) =>
-  changeFromWindow('take the task off', () => setTaskMilestone(task, null, client), client)
+  changeFromWindow('takeTaskOff', () => setTaskMilestone(task, null, client), client)
 
 /** Adds a new task aimed at the open milestone. Returns it, or null when it could not be added. */
 export async function addMilestoneTask(title: string, client = api): Promise<Task | null> {
@@ -469,7 +475,7 @@ export async function addMilestoneTask(title: string, client = api): Promise<Tas
   const group = data.groups.find((g) => g.id === milestoneEditor.item?.groupId)
   const groupIds = group?.shared && group.shared.role !== 'owner' ? [group.id] : undefined
   const done = await changeFromWindow(
-    'add the task',
+    'addTask',
     async (milestoneId) => (made = await createTask({ title: title.trim(), milestoneId, groupIds }, client)),
     client,
   )

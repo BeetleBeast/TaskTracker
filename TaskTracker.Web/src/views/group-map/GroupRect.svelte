@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../../i18n'
   import { fade } from 'svelte/transition'
   import type { Group } from '../../api/types'
   import { groupColor } from '../../lib/colors'
@@ -49,12 +50,12 @@
   )
   const highlighted = $derived(group !== null && ui.highlightGroupId === group.id)
   const overview = $derived(lod === 'overview')
-  const name = $derived(group?.name ?? 'No group')
+  const name = $derived(group?.name ?? t.manage.noGroup)
   const plus = $derived(stats?.more ? '+' : '')
   const summary = $derived(
     !stats
-      ? `${name}. Click to zoom in.`
-      : `${name}: ${stats.open}${plus} open${stats.overdue > 0 ? `, ${stats.overdue}${plus} overdue` : ''}. Click to zoom in.`,
+      ? t.views.zoomHint(name)
+      : t.views.zoomSummary(name, `${stats.open}${plus}`, stats.overdue > 0 ? `${stats.overdue}${plus}` : ''),
   )
 </script>
 
@@ -87,9 +88,9 @@
     >
       <span class="name">{name}</span>
       {#if stats}
-        <span>{stats.open}{plus} open</span>
+        <span>{t.views.openCount(`${stats.open}${plus}`)}</span>
         {#if stats.overdue > 0}
-          <span class="overdue"><span aria-hidden="true">!</span> {stats.overdue}{plus} overdue</span>
+          <span class="overdue"><span aria-hidden="true">!</span> {t.views.lateCount(`${stats.overdue}${plus}`)}</span>
         {/if}
       {/if}
     </button>
@@ -110,21 +111,21 @@
   >
     <span class="name">{name}</span>
     {#if hidden > 0}
-      <span class="badge" title="{hidden} more tasks are not shown on the map">+{hidden} more</span>
+      <span class="badge" title={t.views.hiddenOnMap(hidden)}>{t.views.plusMore(hidden)}</span>
     {/if}
     <!-- The no group area is counted anew only for the overview, so its counts may be old here. -->
     {#if stats && group}
-      <span class="badge">{stats.open}{plus} open</span>
+      <span class="badge">{t.views.openCount(`${stats.open}${plus}`)}</span>
       {#if stats.overdue > 0}
-        <span class="badge overdue"><span aria-hidden="true">!</span> {stats.overdue}{plus} overdue</span>
+        <span class="badge overdue"><span aria-hidden="true">!</span> {t.views.lateCount(`${stats.overdue}${plus}`)}</span>
       {/if}
       {#if stats.waiting > 0}
         <span class={['badge', { chase: stats.followUpDue > 0 }]}>
-          {stats.waiting} waiting{stats.followUpDue > 0 ? `, ${stats.followUpDue} to chase` : ''}
+          {t.views.waiting(stats.waiting, stats.followUpDue)}
         </span>
       {/if}
       {#if stats.dueThisWeek > 0}
-        <span class="badge"><span class="sr-only">due </span>{stats.dueThisWeek} this week</span>
+        <span class="badge"><span class="sr-only">{t.views.dueWord} </span>{t.views.inThisWeek(stats.dueThisWeek)}</span>
       {/if}
     {/if}
     {#if milestone}

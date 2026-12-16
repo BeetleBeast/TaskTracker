@@ -1,3 +1,4 @@
+import { t } from '../../i18n'
 import { OPEN_STATUSES, type Task } from '../../api/types'
 import { STATUS_LABELS } from '../status'
 
@@ -5,14 +6,13 @@ import { STATUS_LABELS } from '../status'
 
 type Searched = Pick<Task, 'title' | 'status' | 'parentId'>
 
-const quoted = (title: string) => `“${title}”`
 
 /** Why a task can have no card on the map whatever is loaded; null when it can have one. */
 export function offMapReason({ title, status, parentId }: Searched): string | null {
   if (!OPEN_STATUSES.includes(status)) {
-    return `${quoted(title)} is ${STATUS_LABELS[status].toLowerCase()}. The map shows only open tasks.`
+    return t.views.offMapStatus(title, STATUS_LABELS[status])
   }
-  return parentId === null ? null : `${quoted(title)} is a subtask. The map shows only top-level tasks.`
+  return parentId === null ? null : t.views.offMapSubtask(title)
 }
 
 /**
@@ -26,21 +26,18 @@ export function notFoundText(
   groupName: string,
   filtered: boolean,
 ): string {
-  if (state === 'hidden') {
-    return `${quoted(title)} has no room on the map: it is counted in the “+ more” of ${groupName}.`
-  }
-  const notFound = `Could not find ${quoted(title)} on the map`
-  if (state === 'capped') return `${notFound}: ${groupName} has more tasks than the map loads.`
-  if (state === 'failed') return `${notFound}: some tasks did not load.`
-  return `${notFound}.${filtered ? ' The filter may be hiding it.' : ''}`
+  if (state === 'hidden') return t.views.noRoom(title, groupName)
+  if (state === 'capped') return t.views.notFoundCapped(title, groupName)
+  if (state === 'failed') return t.views.notFoundFailed(title)
+  return t.views.notFound(title, filtered)
 }
 
 /** The small print of a search result. `groupNames` are the task's groups. */
 export function resultHint(task: Searched, groupNames: string[]): string {
   const hints = []
   if (!OPEN_STATUSES.includes(task.status)) hints.push(STATUS_LABELS[task.status])
-  if (task.parentId !== null) hints.push('Subtask')
-  hints.push(...(groupNames.length > 0 ? groupNames : ['No group']))
+  if (task.parentId !== null) hints.push(t.views.subtask)
+  hints.push(...(groupNames.length > 0 ? groupNames : [t.manage.noGroup]))
   return hints.join(', ')
 }
 

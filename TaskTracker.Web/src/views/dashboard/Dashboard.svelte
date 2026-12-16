@@ -1,5 +1,6 @@
 <script lang="ts">
   import FirstSteps from '../../components/FirstSteps.svelte'
+  import { t } from '../../i18n'
   import { listGroups } from '../../api/groups'
   import { countTasks, listTasks, type TaskQuery } from '../../api/tasks'
   import type { Task } from '../../api/types'
@@ -157,10 +158,10 @@
 <FirstSteps />
 
 {#if failed}
-  <p class="error" role="alert">Could not load the dashboard.</p>
-  <button type="button" onclick={() => attempt++}>Retry</button>
+  <p class="error" role="alert">{t.views.dashboardFailed}</p>
+  <button type="button" onclick={() => attempt++}>{t.views.retry}</button>
 {:else if !result || !week}
-  <p class="empty">Loading…</p>
+  <p class="empty">{t.form.loading}</p>
 {:else}
   <!-- Offline the page is only read. -->
   {@const moves = offline ? undefined : drag}
@@ -191,7 +192,7 @@
       {/snippet}
     </Week>
     {#if result.shortOf}
-      <p class="empty">Showing {result.shortOf.shown} of {result.shortOf.of}.</p>
+      <p class="empty">{t.manage.showingOf(result.shortOf.shown, result.shortOf.of)}</p>
     {/if}
 
     <div class="cards">

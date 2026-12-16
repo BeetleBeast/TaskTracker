@@ -1,5 +1,6 @@
 <script lang="ts">
   import { countTasks } from '../api/tasks'
+  import { t } from '../i18n'
   import { data } from '../state/data.svelte'
   import { openPopover } from '../state/popover.svelte'
 
@@ -8,6 +9,7 @@
 
   let { where = 'page' }: { where?: 'page' | 'map' } = $props()
 
+  const text = t.shell.firstSteps
   let empty = $state(false)
 
   $effect(() => {
@@ -25,25 +27,21 @@
 
 {#if show}
   <section class={['first-steps', where]} aria-labelledby="first-steps-title">
-    <h2 id="first-steps-title">{where === 'map' ? 'No groups on the map yet' : 'Nothing here yet'}</h2>
-    <p>
-      {where === 'map'
-        ? 'Groups are the areas of the map. Tasks you put in a group appear inside it; a task can be in several.'
-        : 'Groups hold tasks that belong together, such as Home or Work. Start with one, or add a task straight away.'}
-    </p>
+    <h2 id="first-steps-title">{where === 'map' ? text.noGroups : text.nothing}</h2>
+    <p>{where === 'map' ? text.aboutMap : text.aboutPage}</p>
     <ol>
       <li class={{ done: hasGroups }}>
         {#if where === 'page'}<span class="step" aria-hidden="true">{hasGroups ? '✓' : '1'}</span>{/if}
         {#if hasGroups}
-          <span>A group is there.</span>
+          <span>{text.groupThere}</span>
         {:else}
-          <button type="button" data-popover="group" aria-keyshortcuts={where === 'map' ? undefined : 'G'} onclick={(e) => openPopover('group', e.currentTarget)}>+ Add a group</button>
+          <button type="button" data-popover="group" aria-keyshortcuts={where === 'map' ? undefined : 'G'} onclick={(e) => openPopover('group', e.currentTarget)}>{text.addGroup}</button>
         {/if}
       </li>
       {#if where === 'page'}
         <li>
           <span class="step" aria-hidden="true">2</span>
-          <button type="button" class="primary" aria-keyshortcuts="N" onclick={(e) => openPopover('task', e.currentTarget)}>+ Add your first task</button>
+          <button type="button" class="primary" aria-keyshortcuts="N" onclick={(e) => openPopover('task', e.currentTarget)}>{text.addTask}</button>
         </li>
       {/if}
     </ol>

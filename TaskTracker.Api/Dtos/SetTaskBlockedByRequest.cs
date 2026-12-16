@@ -12,7 +12,7 @@ namespace TaskTracker.Api.Dtos
         public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
         {
             if (BlockedBy is { } ids && ids.Distinct().Count() > TaskInput.MaxBlockedBy)
-                yield return new ValidationResult($"A task can be blocked by at most {TaskInput.MaxBlockedBy} tasks.", [nameof(BlockedBy)]);
+                yield return new ValidationResult(Messages.TooManyBlockers(TaskInput.MaxBlockedBy), [nameof(BlockedBy)]);
         }
     }
 }

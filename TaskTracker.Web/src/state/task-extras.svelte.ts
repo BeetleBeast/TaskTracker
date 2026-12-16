@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { api } from '../api/client'
 import {
   addNote,
@@ -62,7 +63,8 @@ export async function loadExtras(taskId: number, client = api): Promise<void> {
   }
 }
 
-const refused = (what: string, e: unknown) => [`Could not ${what}.`, reasonOf(e)].filter(Boolean).join(' ')
+/** What could not be done, then why. */
+const refused = (failed: string, e: unknown) => [failed, reasonOf(e)].filter(Boolean).join(' ')
 
 /** True once the note is added. Notes cannot be changed afterwards, so nothing is undone. */
 export async function addTaskNote(taskId: number, body: string, kind: NoteKind | null, client = api): Promise<boolean> {
@@ -77,7 +79,7 @@ export async function addTaskNote(taskId: number, body: string, kind: NoteKind |
   } catch (e) {
     if (!handleApiError(e)) {
       console.error('Could not add the note.', e)
-      extras.problem = refused('add the note', e)
+      extras.problem = refused(t.form.noteFailed, e)
     }
     return false
   } finally {
@@ -106,7 +108,7 @@ export async function saveLinks(links: Link[], client = api): Promise<boolean> {
   } catch (e) {
     if (!handleApiError(e)) {
       console.error('Could not save the links.', e)
-      extras.problem = refused('save the links', e)
+      extras.problem = refused(t.form.linksFailed, e)
     }
     return false
   } finally {
@@ -123,12 +125,12 @@ export async function deleteOpenTask(client = api): Promise<void> {
     await deleteTask(task, client)
     if (editor.task?.id === task.id) discardTask()
     statusNotice.undoable = false
-    statusNotice.message = `Deleted “${task.title}”.`
+    statusNotice.message = t.form.deleted(task.title)
     bump()
   } catch (e) {
     if (handleApiError(e)) return
     console.error('Could not delete the task.', e)
-    if (editor.task?.id === task.id) editor.problems = [refused('delete the task', e)]
+    if (editor.task?.id === task.id) editor.problems = [refused(t.form.deleteFailed, e)]
   } finally {
     editor.saving = false
   }
@@ -149,7 +151,7 @@ async function copyBeside(task: Task, withSubtasks: boolean, client: typeof api)
 }
 
 const duplicated = (task: Task, withSubtasks: boolean) =>
-  `Duplicated “${task.title}”${withSubtasks ? '' : ' without its subtasks'}.`
+  withSubtasks ? t.form.duplicated(task.title) : t.form.duplicatedAlone(task.title)
 
 /** Copies a task from its card's menu. Nothing is opened; the notice says it. */
 export async function duplicateTask(task: Task, withSubtasks: boolean, client = api): Promise<void> {
@@ -164,7 +166,7 @@ export async function duplicateTask(task: Task, withSubtasks: boolean, client = 
   } catch (e) {
     if (handleApiError(e)) return
     console.error('Could not duplicate the task.', e)
-    statusNotice.message = refused(`duplicate “${task.title}”`, e)
+    statusNotice.message = refused(t.form.duplicateNamedFailed(task.title), e)
   } finally {
     statusNotice.busy = false
   }
@@ -186,7 +188,7 @@ export async function duplicateOpenTask(withSubtasks: boolean, client = api): Pr
   } catch (e) {
     if (handleApiError(e)) return
     console.error('Could not duplicate the task.', e)
-    if (editor.task?.id === task.id) editor.problems = [refused('duplicate the task', e)]
+    if (editor.task?.id === task.id) editor.problems = [refused(t.form.duplicateFailed, e)]
   } finally {
     editor.saving = false
   }

@@ -1,5 +1,6 @@
 import { api } from '../api/client'
 import { findCandidates, getUsername, handOver, listMembers, removeMember, setMember, type Members } from '../api/groups'
+import { t } from '../i18n'
 import { reasonOf } from '../api/unwrap'
 import { data, loadReference } from './data.svelte'
 import { discardGroup, forgetGroup } from './manage.svelte'
@@ -63,12 +64,12 @@ export async function openSharing(groupId: number, client = api): Promise<void> 
   } catch (e) {
     if (handleApiError(e) || sharing.groupId !== groupId) return
     console.error('Could not load who is in the group.', e)
-    sharing.problem = 'Could not load who is in the group.'
+    sharing.problem = t.manage.peopleUnread
   }
 }
 
 /** Runs one change to who is in the open group, then reads everything again. True when it was done. */
-async function change(doing: string, work: (groupId: number) => Promise<unknown>, client: typeof api): Promise<boolean> {
+async function change(failed: string, work: (groupId: number) => Promise<unknown>, client: typeof api): Promise<boolean> {
   const groupId = sharing.groupId
   if (groupId === null || sharing.busy) return false
   sharing.busy = true
@@ -79,8 +80,8 @@ async function change(doing: string, work: (groupId: number) => Promise<unknown>
     return true
   } catch (e) {
     if (handleApiError(e)) return false
-    console.error(`Could not ${doing}.`, e)
-    sharing.problem = [`Could not ${doing}.`, reasonOf(e)].filter(Boolean).join(' ')
+    console.error(failed, e)
+    sharing.problem = [failed, reasonOf(e)].filter(Boolean).join(' ')
     return false
   } finally {
     sharing.busy = false
@@ -89,7 +90,7 @@ async function change(doing: string, work: (groupId: number) => Promise<unknown>
 
 export function addMember(username: string, coOwner: boolean, client = api): Promise<boolean> {
   return change(
-    'add them',
+    t.manage.addPersonFailed,
     async (groupId) => {
       sharing.people = await setMember(groupId, { username: username.trim(), coOwner }, client)
       noSearch() // whoever was added is no longer to be found
@@ -100,7 +101,7 @@ export function addMember(username: string, coOwner: boolean, client = api): Pro
 
 export function removePerson(memberId: string, client = api): Promise<boolean> {
   return change(
-    'remove them',
+    t.manage.removePersonFailed,
     async (groupId) => {
       await removeMember(groupId, memberId, client)
       sharing.people = await listMembers(groupId, client)
@@ -114,8 +115,8 @@ export async function leaveProject(client = api): Promise<boolean> {
   const me = sharing.people?.members.find((m) => m.username === sharing.me)
   if (!me) return false
   const name = everyGroup().find((g) => g.id === sharing.groupId)?.name
-  const left = await change('leave', (groupId) => removeMember(groupId, me.id, client), client)
-  if (left) closeWith(`Left “${name}”.`)
+  const left = await change(t.manage.leaveFailed, (groupId) => removeMember(groupId, me.id, client), client)
+  if (left) closeWith(t.manage.left(name ?? ''))
   return left
 }
 
@@ -130,9 +131,9 @@ function closeWith(message: string): void {
 
 /** Gives the project to a member; you stay on as co-owner. */
 export async function handOverTo(memberId: string, client = api): Promise<boolean> {
-  const to = sharing.people?.members.find((m) => m.id === memberId)?.username ?? 'them'
+  const to = sharing.people?.members.find((m) => m.id === memberId)?.username ?? null
   const name = everyGroup().find((g) => g.id === sharing.groupId)?.name
-  const done = await change('hand it over', (groupId) => handOver(groupId, memberId, client), client)
-  if (done) closeWith(`Handed “${name}” over to ${to}.`)
+  const done = await change(t.manage.handFailed, (groupId) => handOver(groupId, memberId, client), client)
+  if (done) closeWith(t.manage.handedOver(name ?? '', to))
   return done
 }

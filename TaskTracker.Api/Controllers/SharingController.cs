@@ -37,6 +37,12 @@ public class SharingController(SharingService sharing) : ControllerBase
         return result.Problem is { } problem ? this.ToActionResult(problem) : result.Value!;
     }
 
+    [HttpGet("api/account/people")]
+    [EndpointSummary("Find people, before there is a group")]
+    [EndpointDescription("Usernames containing the search text (at least 2 characters), those starting with it first, at most 8. Leaves out you, disabled and waiting accounts, and never holds an email. For adding people to a group you are about to create. Needs accounts.")]
+    public async Task<ActionResult<IReadOnlyList<string>>> FindAnyone([FromQuery] string? search, CancellationToken ct) =>
+        Ok(await sharing.PeopleAsync(search, ct));
+
     [HttpGet("api/groups/{id:int}/members")]
     [EndpointSummary("Who is in a shared group")]
     [EndpointDescription("The owner and the members of the project this group is in, by username. Anyone in the project can ask. 404 for a group you can't see.")]

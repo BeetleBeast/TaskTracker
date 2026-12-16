@@ -1,6 +1,7 @@
 // Signing in. The web app gets a session cookie. The phone app runs from https://localhost, where that cookie can't
 // follow it to the server, so it swaps the password for a token, keeps it on the phone and sends it with every request.
 
+import { language } from '../i18n/language'
 import { apiBase, isPhone } from '../phone/config'
 import type { KeyValue } from '../phone/storage'
 import { REQUEST_TIMEOUT_MS, withTimeout } from '../phone/timeout'
@@ -55,7 +56,7 @@ export async function signIn(email: string, password: string): Promise<SignIn> {
     const response = await send(`${apiBase}/api/account/${isPhone ? 'device' : 'login?useCookies=true'}`, {
       method: 'POST',
       credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'Accept-Language': language },
       body: JSON.stringify({ email, password }),
     })
     if (!response.ok) return { ok: false, status: response.status }

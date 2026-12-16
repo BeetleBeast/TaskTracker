@@ -1,5 +1,6 @@
 <script lang="ts">
   import Keys from '../components/Keys.svelte'
+  import { t } from '../i18n'
   import { SHORTCUTS } from '../lib/shortcuts'
 </script>
 
@@ -17,7 +18,7 @@
       </dl>
     </section>
   {/each}
-  <p class="hint">Hover over a button to see its shortcut.</p>
+  <p class="hint">{t.shell.hoverHint}</p>
 </div>
 
 <style>

@@ -1,6 +1,8 @@
 // Which reminders have come due since the last look, and how each alert reads. All times are wall-clock
 // text with no zone, as the API stores and compares them.
 
+import { t } from '../i18n'
+import { formatDate } from '../i18n/format'
 import type { Task } from '../api/types'
 import { localDate } from './dashboard'
 
@@ -32,20 +34,20 @@ function when(value: string, now: Date): string {
   const [year, month, date] = day.split('-').map(Number)
   const named =
     near === undefined
-      ? new Date(year, month - 1, date).toLocaleDateString('en-GB', {
+      ? formatDate(new Date(year, month - 1, date), {
           day: 'numeric',
           month: 'short',
           year: year === now.getFullYear() ? undefined : 'numeric',
         })
-      : ['yesterday', 'today', 'tomorrow'][near + 1]
+      : t.tasks.alerts.relative[near + 1]
   const clock = time.slice(0, 5)
   return clock === '' || clock === '00:00' || clock === '23:59' ? named : `${named} ${clock}`
 }
 
 function bodyOf(task: Task, now: Date): string {
   return [
-    task.scheduledDate && `Scheduled ${when(task.scheduledDate, now)}`,
-    task.dueDate && `Due ${when(task.dueDate, now)}`,
+    task.scheduledDate && t.tasks.alerts.scheduled(when(task.scheduledDate, now)),
+    task.dueDate && t.tasks.alerts.due(when(task.dueDate, now)),
   ]
     .filter(Boolean)
     .join(' · ')
@@ -72,8 +74,8 @@ export function gather(alerts: readonly TaskAlert[]): Alert[] {
     {
       taskId: null,
       tag: `reminders-${alerts.at(-1)!.time}`,
-      title: `${alerts.length} reminders`,
-      body: `${named.join(', ')} and ${alerts.length - MOST_AT_ONCE} more`,
+      title: t.tasks.alerts.title(alerts.length),
+      body: t.tasks.alerts.andMore(named, alerts.length - MOST_AT_ONCE),
     },
   ]
 }

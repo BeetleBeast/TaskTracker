@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../i18n'
   /*
    * A milestone's progress. With `onset` it is a slider: drag the knob (or use the arrow keys) to set progress by hand.
    * Progress set by hand is striped. `pace` marks where it should be by today.
@@ -19,6 +20,7 @@
   } = $props()
 
   const STEP = 5
+  const words = t.tasks.progressBar
 
   let track = $state<HTMLDivElement>()
   /** The value under the pointer while dragging. */
@@ -84,8 +86,8 @@
     aria-valuemin={0}
     aria-valuemax={100}
     aria-valuenow={shown}
-    aria-valuetext="{shown}%{manual ? ', set by you' : ''}"
-    title="Drag to set the progress yourself"
+    aria-valuetext={manual ? words.setByYou(shown) : words.value(shown)}
+    title={words.drag}
     {onpointerdown}
     {onpointermove}
     {onpointerup}
@@ -93,13 +95,13 @@
     {onkeydown}
   >
     <span class="track"><i style:width="{shown}%"></i></span>
-    {#if pace !== null}<span class="pace" style:left="{pace}%" title="Where it should be by today"></span>{/if}
+    {#if pace !== null}<span class="pace" style:left="{pace}%" title={words.pace}></span>{/if}
     <span class="knob" style:left="{shown}%"></span>
   </div>
 {:else}
   <div class="bar" class:manual role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={shown}>
     <span class="track"><i style:width="{shown}%"></i></span>
-    {#if pace !== null}<span class="pace" style:left="{pace}%" title="Where it should be by today"></span>{/if}
+    {#if pace !== null}<span class="pace" style:left="{pace}%" title={words.pace}></span>{/if}
   </div>
 {/if}
 

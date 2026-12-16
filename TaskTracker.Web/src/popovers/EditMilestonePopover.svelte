@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte'
+  import { t } from '../i18n'
   import { listTasks } from '../api/tasks'
   import { OPEN_STATUSES, type Task } from '../api/types'
   import CalendarIcon from '../components/CalendarIcon.svelte'
@@ -96,7 +97,6 @@
     })
   })
 
-  const tasksWord = (n: number) => (n === 1 ? 'task' : 'tasks')
 
   function onsubmit(event: SubmitEvent) {
     event.preventDefault()
@@ -167,64 +167,64 @@
 
 {#snippet taskList()}
   {#if editor.holdingFailed}
-    <p class="error" role="alert">Could not load its tasks.</p>
+    <p class="error" role="alert">{t.manage.tasksUnread}</p>
   {:else if holding}
     <HoldingTasks tasks={holding.tasks} total={holding.total} />
   {:else}
-    <p class="note">Loading its tasks…</p>
+    <p class="note">{t.manage.tasksLoading}</p>
   {/if}
 {/snippet}
 
 {#if !milestone || !form}
-  {#if editor.loading}<p>Loading…</p>{/if}
+  {#if editor.loading}<p>{t.form.loading}</p>{/if}
   <FormProblems problems={editor.problems} />
 {:else if !canManage(group)}
   <div class="manage">
     <h3 class="title">{milestone.name}</h3>
     {#if milestone.description}<p>{milestone.description}</p>{/if}
     <p class="note">
-      {[groupName, milestone.targetDate ? dayLabel(milestone.targetDate.slice(0, 10)) : '', milestone.status === 'Reached' ? 'Reached' : ''].filter(Boolean).join(' · ')}
+      {[groupName, milestone.targetDate ? dayLabel(milestone.targetDate.slice(0, 10)) : '', milestone.status === 'Reached' ? t.manage.reached : ''].filter(Boolean).join(' · ')}
     </p>
     {@render taskList()}
     <div class="row actions">
-      <button type="button" class="link" onclick={showOnBoard}>Show on the Board ›</button>
+      <button type="button" class="link" onclick={showOnBoard}>{t.manage.showOnBoard}</button>
       <span class="spacer"></span>
-      <button type="button" class="quiet" onclick={closeMilestone}>Close</button>
+      <button type="button" class="quiet" onclick={closeMilestone}>{t.common.close}</button>
     </div>
   </div>
 {:else}
   <form class="manage" {onsubmit}>
     {#if editor.changedElsewhere}
-      <p class="error" role="alert">This milestone changed elsewhere. Check and try again.</p>
+      <p class="error" role="alert">{t.manage.milestoneChanged}</p>
     {/if}
     {#if milestone.status === 'Reached'}
       <p class="note">
-        Reached{milestone.reachedAt ? ` ${dayLabel(milestone.reachedAt.slice(0, 10))}` : ''}.
-        <button type="button" class="link" disabled={editor.busy} onclick={() => void reopenOpenMilestone()}>Reopen</button>
+        {t.manage.reachedOn(milestone.reachedAt ? dayLabel(milestone.reachedAt.slice(0, 10)) : '')}
+        <button type="button" class="link" disabled={editor.busy} onclick={() => void reopenOpenMilestone()}>{t.tasks.moves.Reopen}</button>
       </p>
     {/if}
-    <input class="big-input" type="text" autocomplete="off" aria-label="Milestone name" aria-required="true" bind:value={editor.form!.name} />
-    <textarea rows="2" maxlength="500" aria-label="Description" placeholder="What is it?" bind:value={editor.form!.description}></textarea>
+    <input class="big-input" type="text" autocomplete="off" aria-label={t.manage.milestoneName} aria-required="true" bind:value={editor.form!.name} />
+    <textarea rows="2" maxlength="500" aria-label={t.manage.description} placeholder={t.manage.milestoneFor} bind:value={editor.form!.description}></textarea>
     <div class="chip-row">
-      <Dropdown class="chip" filled={form.targetDate !== ''} title="Target date">
-        {#snippet label()}<CalendarIcon /> {form.targetDate ? dayLabel(form.targetDate) : 'Target date'}{/snippet}
+      <Dropdown class="chip" filled={form.targetDate !== ''} title={t.manage.targetDate}>
+        {#snippet label()}<CalendarIcon /> {form.targetDate ? dayLabel(form.targetDate) : t.manage.targetDate}{/snippet}
         {#snippet children(close)}
           {#each picks as pick (pick.label)}
             <button type="button" class="option" role="menuitemradio" aria-checked={form.targetDate === pick.date} onclick={() => ((editor.form!.targetDate = pick.date), close())}>
               {pick.label} <span class="hint">{dayLabel(pick.date)}</span>
             </button>
           {/each}
-          <label class="pick">Pick a date <input type="date" bind:value={editor.form!.targetDate} /></label>
+          <label class="pick">{t.form.pickDate} <input type="date" bind:value={editor.form!.targetDate} /></label>
           {#if form.targetDate}
-            <button type="button" class="option" onclick={() => ((editor.form!.targetDate = ''), close())}>No date</button>
+            <button type="button" class="option" onclick={() => ((editor.form!.targetDate = ''), close())}>{t.form.noDate}</button>
           {/if}
         {/snippet}
       </Dropdown>
-      <Dropdown class="chip" filled={form.groupId !== null} title="Group">
-        {#snippet label()}<span aria-hidden="true">◼</span> {groupName || 'No group'}{/snippet}
+      <Dropdown class="chip" filled={form.groupId !== null} title={t.manage.group}>
+        {#snippet label()}<span aria-hidden="true">◼</span> {groupName || t.manage.noGroup}{/snippet}
         {#snippet children(close)}
           {#if !theirs}
-            <button type="button" class="option" role="menuitemradio" aria-checked={form.groupId === null} onclick={() => ((editor.form!.groupId = null), close())}>No group</button>
+            <button type="button" class="option" role="menuitemradio" aria-checked={form.groupId === null} onclick={() => ((editor.form!.groupId = null), close())}>{t.manage.noGroup}</button>
           {/if}
           {#each groupOptions(groups) as { id, label } (id)}
             <button type="button" class="option" role="menuitemradio" aria-checked={form.groupId === id} onclick={() => ((editor.form!.groupId = id), close())}>{label}</button>
@@ -238,17 +238,17 @@
         <ProgressBar
           percent={progress.percent}
           manual={progress.manual}
-          label="Progress"
+          label={t.manage.progress}
           onset={(value) => (editor.form!.progressOverride = value)}
         />
         <span class="note">
           {#if progress.manual}
-            {progress.percent}% · set by you ·
-            <button type="button" class="link" onclick={() => (editor.form!.progressOverride = null)}>↺ from tasks ({progress.done} of {progress.total})</button>
+            {t.manage.setByYou(progress.percent)}
+            <button type="button" class="link" onclick={() => (editor.form!.progressOverride = null)}>{t.manage.fromTasks(progress.done, progress.total)}</button>
           {:else if progress.total === 0}
-            No tasks yet · drag to set it by hand
+            {t.manage.noTasksDrag}
           {:else}
-            {progress.done} of {progress.total} {tasksWord(progress.total)} · {progress.percent}%
+            {t.manage.doneOfTasks(progress.done, progress.total, progress.percent)}
           {/if}
         </span>
       </div>
@@ -256,7 +256,7 @@
       <!-- Remade when the new-task box closes, so a cancelled “+ New finish task…” shows the choice again. -->
       {#key adding}
       <label class="prop">
-        <span>Finished by</span>
+        <span>{t.manage.finishedBy}</span>
         <select
           disabled={!holding}
           bind:value={
@@ -269,21 +269,21 @@
             }
           }
         >
-          <option value={null}>{milestone.hiddenFinishTask ? 'A private task finishes it' : 'No finish task: reach it by hand'}</option>
+          <option value={null}>{milestone.hiddenFinishTask ? t.manage.privateFinisher : t.manage.noFinisher}</option>
           {#each finishers as task (task.id)}
             <option value={task.id}>⚑ {task.title}</option>
           {/each}
           {#if form.finishTaskId !== null && !finishers.some((t) => t.id === form.finishTaskId)}
-            <option value={form.finishTaskId}>⚑ {milestone.finishTaskTitle ?? 'Its finish task'}</option>
+            <option value={form.finishTaskId}>⚑ {milestone.finishTaskTitle ?? t.manage.itsFinisher}</option>
           {/if}
-          <option value={-1}>+ New finish task…</option>
+          <option value={-1}>{t.manage.newFinisherMore}</option>
         </select>
       </label>
       {/key}
       {#if form.finishTaskId !== null && holding}
         <p class="note">
-          Done with that task, it is reached.
-          {waitsOn > 0 ? `It waits on ${waitsOn} other open ${tasksWord(waitsOn)}.` : 'Nothing else is open: ready to finish.'}
+          {t.manage.reachedWithIt}
+          {waitsOn > 0 ? t.manage.waitsOn(waitsOn) : t.manage.nothingElseOpen}
         </p>
       {/if}
     {/if}
@@ -292,15 +292,15 @@
       <div class="row">
         <span class="note">
           {#if !holding}
-            {editor.holdingFailed ? 'Could not load its tasks.' : 'Loading its tasks…'}
+            {editor.holdingFailed ? t.manage.tasksUnread : t.manage.tasksLoading}
           {:else if holding.total === 0}
-            No tasks yet.
+            {t.manage.noTasksYet}
           {:else}
-            {holding.open} open · {holding.done} done{holding.total > holding.open + holding.done ? ` · ${holding.total - holding.open - holding.done} cancelled` : ''}
+            {t.manage.openDone(holding.open, holding.done, holding.total - holding.open - holding.done)}
           {/if}
         </span>
         {#if holding && holding.open > 0}
-          <button type="button" class="link" onclick={showOnBoard}>Show on the Board ›</button>
+          <button type="button" class="link" onclick={showOnBoard}>{t.manage.showOnBoard}</button>
         {/if}
       </div>
       {#if tasks.length > 0}
@@ -308,48 +308,48 @@
           {#each tasks as task (task.id)}
             <li class:closed={!isOpen(task)}>
               <button type="button" class="title" onclick={() => void openTask(task.id, popover.opener, undefined, task)}>
-                {#if task.id === milestone.finishTaskId}<span title="Its finish task">⚑</span>{/if}
+                {#if task.id === milestone.finishTaskId}<span title={t.manage.itsFinisher}>⚑</span>{/if}
                 {task.title}
               </button>
               <span class="note">{STATUS_LABELS[task.status]}</span>
-              <button type="button" class="quiet remove" title="Take it off this milestone" aria-label="Take “{task.title}” off this milestone" disabled={editor.busy} onclick={() => void detachTask(task)}>×</button>
+              <button type="button" class="quiet remove" title={t.manage.takeOff} aria-label={t.manage.takeNamedOff(task.title)} disabled={editor.busy} onclick={() => void detachTask(task)}>×</button>
             </li>
           {/each}
         </ul>
         {#if holding && holding.total > holding.tasks.length}
-          <p class="note">Showing {holding.tasks.length} of {holding.total}.</p>
+          <p class="note">{t.manage.showingOf(holding.tasks.length, holding.total)}</p>
         {/if}
       {/if}
       {#if adding === null}
         <div class="row">
-          <button type="button" class="link" onclick={() => ((adding = 'new'), (typedTitle = ''))}>+ Add task</button>
-          <button type="button" class="link" onclick={() => ((adding = 'attach'), (typedTitle = ''), (found = []))}>Attach existing…</button>
+          <button type="button" class="link" onclick={() => ((adding = 'new'), (typedTitle = ''))}>{t.manage.addTask}</button>
+          <button type="button" class="link" onclick={() => ((adding = 'attach'), (typedTitle = ''), (found = []))}>{t.manage.attachExisting}</button>
         </div>
       {:else if adding === 'attach'}
         <div class="row">
           <input
             type="search"
             autocomplete="off"
-            aria-label="Find an open task"
-            placeholder="Find an open task"
+            aria-label={t.manage.findOpen}
+            placeholder={t.manage.findOpen}
             bind:value={typedTitle}
             oninput={() => void search(typedTitle)}
             onkeydown={(e) => e.key === 'Escape' && (e.stopPropagation(), (adding = null))}
             {@attach (node) => node.focus()}
           />
-          <button type="button" class="quiet" onclick={() => (adding = null)}>Cancel</button>
+          <button type="button" class="quiet" onclick={() => (adding = null)}>{t.common.cancel}</button>
         </div>
         {#if found.length > 0}
           <ul class="task-list">
             {#each found as task (task.id)}
               <li>
                 <button type="button" class="title" disabled={editor.busy} onclick={() => void attach(task)}>{task.title}</button>
-                <span class="note">{task.milestoneId === null ? 'Attach' : 'Move here'}</span>
+                <span class="note">{task.milestoneId === null ? t.manage.attach : t.manage.moveHere}</span>
               </li>
             {/each}
           </ul>
         {:else if typedTitle.trim()}
-          <p class="note">No open task matches.</p>
+          <p class="note">{t.manage.noOpenMatch}</p>
         {/if}
       {:else}
         <div class="row">
@@ -357,8 +357,8 @@
             type="text"
             autocomplete="off"
             maxlength="200"
-            aria-label={adding === 'finish' ? 'New finish task' : 'New task'}
-            placeholder={adding === 'finish' ? 'The task that finishes it' : 'New task'}
+            aria-label={adding === 'finish' ? t.manage.newFinisher : t.manage.newTask}
+            placeholder={adding === 'finish' ? t.manage.finisherHint : t.manage.newTask}
             bind:value={typedTitle}
             onkeydown={(e) => {
               if (e.key === 'Enter') void addTask(e)
@@ -366,8 +366,8 @@
             }}
             {@attach (node) => node.focus()}
           />
-          <button type="button" disabled={editor.busy || !typedTitle.trim()} onclick={addTask}>Add</button>
-          <button type="button" class="quiet" onclick={() => (adding = null)}>Cancel</button>
+          <button type="button" disabled={editor.busy || !typedTitle.trim()} onclick={addTask}>{t.form.add}</button>
+          <button type="button" class="quiet" onclick={() => (adding = null)}>{t.common.cancel}</button>
         </div>
       {/if}
     </div>
@@ -375,62 +375,55 @@
     <FormProblems problems={editor.problems} />
 
     {#if asking === 'reach' && milestone.status !== 'Reached'}
-      <div class="ask" role="group" aria-label="Mark as Reached" tabindex="-1" {@attach (node) => node.focus()}>
+      <div class="ask" role="group" aria-label={t.manage.markReached} tabindex="-1" {@attach (node) => node.focus()}>
         {#if !holding && !editor.holdingFailed}
-          <p>Loading its tasks…</p>
+          <p>{t.manage.tasksLoading}</p>
         {:else if open > 0 && choices.length === 0}
-          <p>
-            “{milestone.name}” has {open} open {tasksWord(open)} and there is no other milestone to move them to. Add one,
-            or take the tasks off this one, first.
-          </p>
+          <p>{t.manage.nowhereToMove(milestone.name, open)}</p>
           {@render taskList()}
         {:else if open > 0}
-          <p>Mark “{form.name}” as Reached? Its {open} open {tasksWord(open)} move to another milestone; done and cancelled ones stay.</p>
+          <p>{t.manage.reachMoving(form.name, open)}</p>
           <label class="prop">
-            <span>Move to</span>
+            <span>{t.manage.moveTo}</span>
             <select bind:value={() => moveTo, (v) => (picked = v)}>
-              {#if moveTo === null}<option value={null} disabled>Choose a milestone</option>{/if}
+              {#if moveTo === null}<option value={null} disabled>{t.manage.chooseMilestone}</option>{/if}
               {#each choices as { id, label } (id)}
-                <option value={id}>{label}{id === next?.id ? ' (next)' : ''}</option>
+                <option value={id}>{id === next?.id ? t.manage.nextOne(label) : label}</option>
               {/each}
             </select>
           </label>
         {:else if editor.holdingFailed}
-          <p>Could not load its tasks. Any open ones would move to the next milestone. Mark “{form.name}” as Reached?</p>
+          <p>{t.manage.reachUnread(form.name)}</p>
         {:else}
-          <p>Mark “{form.name}” as Reached? It has no open tasks.</p>
+          <p>{t.manage.reachEmpty(form.name)}</p>
         {/if}
         <div class="row">
           {#if open > 0 && choices.length === 0}
-            <button type="button" onclick={addAnother}>Add a milestone</button>
+            <button type="button" onclick={addAnother}>{t.manage.addAMilestone}</button>
           {:else}
             <button
               type="button"
               class="primary"
               disabled={editor.busy || (!holding && !editor.holdingFailed) || (open > 0 && moveTo === null)}
-              onclick={() => void reachOpenMilestone(open > 0 ? moveTo : null)}>Mark as Reached</button
+              onclick={() => void reachOpenMilestone(open > 0 ? moveTo : null)}>{t.manage.markReached}</button
             >
           {/if}
-          <button type="button" onclick={() => (asking = null)}>Not yet</button>
+          <button type="button" onclick={() => (asking = null)}>{t.manage.notYet}</button>
         </div>
       </div>
     {:else if asking === 'delete'}
-      <div class="ask" role="group" aria-label="Delete this milestone" tabindex="-1" {@attach (node) => node.focus()}>
+      <div class="ask" role="group" aria-label={t.manage.deleteMilestone} tabindex="-1" {@attach (node) => node.focus()}>
         {#if holding && holding.total > 0}
-          <p>
-            “{milestone.name}” can’t be deleted yet: {holding.total} {tasksWord(holding.total)} still
-            {holding.total === 1 ? 'points' : 'point'} at it, done and cancelled ones too. Open each to move it to
-            another milestone, or to none.
-          </p>
+          <p>{t.manage.cantDeleteMilestone(milestone.name, holding.total)}</p>
           {@render taskList()}
           <div class="row">
-            <button type="button" onclick={() => (asking = null)}>Keep it</button>
+            <button type="button" onclick={() => (asking = null)}>{t.manage.keepIt}</button>
           </div>
         {:else}
-          <p>Delete “{milestone.name}”? This cannot be undone.</p>
+          <p>{t.manage.confirmDelete(milestone.name)}</p>
           <div class="row">
-            <button type="button" class="danger" disabled={editor.busy} onclick={() => void deleteOpenMilestone()}>Delete</button>
-            <button type="button" onclick={() => (asking = null)}>Keep it</button>
+            <button type="button" class="danger" disabled={editor.busy} onclick={() => void deleteOpenMilestone()}>{t.common.delete}</button>
+            <button type="button" onclick={() => (asking = null)}>{t.manage.keepIt}</button>
           </div>
         {/if}
       </div>
@@ -438,17 +431,17 @@
 
     <div class="row actions">
       {#if milestone.status !== 'Reached' && finishTask}
-        <button type="button" disabled={editor.busy || unsaved > 0} title={unsaved > 0 ? 'Save first' : 'Mark it Done, which reaches the milestone'} onclick={finish}>Finish “{finishTask.title}”</button>
+        <button type="button" disabled={editor.busy || unsaved > 0} title={unsaved > 0 ? t.manage.saveFirst : t.manage.finishReaches} onclick={finish}>{t.manage.finish(finishTask.title)}</button>
       {:else if milestone.status !== 'Reached' && milestone.finishTaskId === null && !milestone.hiddenFinishTask}
-        <button type="button" aria-expanded={asking === 'reach'} disabled={editor.busy} onclick={() => (asking = asking === 'reach' ? null : 'reach')}>Reach ✓</button>
+        <button type="button" aria-expanded={asking === 'reach'} disabled={editor.busy} onclick={() => (asking = asking === 'reach' ? null : 'reach')}>{t.manage.reach}</button>
       {/if}
-      <button type="button" class="quiet danger" aria-expanded={asking === 'delete'} onclick={() => (asking = asking === 'delete' ? null : 'delete')}>Delete…</button>
+      <button type="button" class="quiet danger" aria-expanded={asking === 'delete'} onclick={() => (asking = asking === 'delete' ? null : 'delete')}>{t.tasks.menu.deleteMore}</button>
       <span class="spacer"></span>
       {#if unsaved > 0}
-        <button type="button" class="quiet" onclick={discardMilestone}>Discard</button>
-        <button type="submit" class="primary" disabled={editor.busy}>Save</button>
+        <button type="button" class="quiet" onclick={discardMilestone}>{t.form.discard}</button>
+        <button type="submit" class="primary" disabled={editor.busy}>{t.common.save}</button>
       {:else}
-        <button type="button" class="quiet" onclick={closeMilestone}>Close</button>
+        <button type="button" class="quiet" onclick={closeMilestone}>{t.common.close}</button>
       {/if}
     </div>
   </form>

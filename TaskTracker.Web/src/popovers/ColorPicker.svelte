@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../i18n'
   import { SWATCHES, closestGroup } from '../lib/colors'
   import { data } from '../state/data.svelte'
 
@@ -8,31 +9,18 @@
   let { value = $bindable(), except }: { value: string; except?: number } = $props()
 
   // Spoken names for the swatches; a hex code says nothing when read aloud.
-  const swatchNames: Record<string, string> = {
-    '#E69F00': 'Orange',
-    '#56B4E9': 'Sky blue',
-    '#009E73': 'Bluish green',
-    '#F0E442': 'Yellow',
-    '#0072B2': 'Blue',
-    '#CC79A7': 'Pink',
-    '#332288': 'Indigo',
-    '#117733': 'Green',
-    '#88CCEE': 'Light blue',
-    '#AA4499': 'Purple',
-    '#882255': 'Wine',
-    '#999933': 'Olive',
-  }
+  const swatchNames = t.manage.swatches
 
   const custom = $derived(value !== '' && !SWATCHES.includes(value))
   const lookalike = $derived(closestGroup(value, data.groups.filter((g) => g.id !== except)))
 </script>
 
   <fieldset>
-    <legend class="sr-only">Colour</legend>
+    <legend class="sr-only">{t.manage.colour}</legend>
     <div class="swatches">
       <label class={['auto', { chosen: value === '' }]}>
         <input type="radio" class="sr-only" name="swatch" value="" bind:group={value} />
-        Auto
+        {t.manage.auto}
       </label>
       {#each SWATCHES as hex (hex)}
         <label class="swatch" style:background={hex} title={swatchNames[hex]}>
@@ -40,10 +28,10 @@
           <span class="sr-only">{swatchNames[hex] ?? hex}</span>
         </label>
       {/each}
-      <label class={['custom', { chosen: custom }]} title="Custom colour">
+      <label class={['custom', { chosen: custom }]} title={t.manage.customColour}>
         <input
           type="color"
-          aria-label="Custom colour"
+          aria-label={t.manage.customColour}
           value={value || '#808080'}
           oninput={(event) => (value = event.currentTarget.value)}
         />
@@ -52,7 +40,7 @@
   </fieldset>
   <!-- Always in the page, so screen readers announce the warning when it appears. -->
   <p class="lookalike" role="status">
-    {#if lookalike}This colour looks a lot like {lookalike.name}{/if}
+    {#if lookalike}{t.manage.looksLike(lookalike.name)}{/if}
   </p>
 
 <style>

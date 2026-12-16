@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { cardRows } from '../lib/card-content'
 import { untrack } from 'svelte'
 import { SvelteMap } from 'svelte/reactivity'
@@ -72,10 +73,10 @@ const MAX_REQUESTS = 4
 /** While pages arrive, the cards are placed again at most this often: it takes long with many tasks. */
 const PLACE_EVERY_MS = 150
 
-const LAYOUT_ERROR = 'Could not load the group map.'
-const RETIDY_ERROR = 'Could not re-tidy the map.'
-const TASKS_ERROR = 'Could not load some tasks.'
-const STATS_ERROR = 'Could not load group counts.'
+const LAYOUT_ERROR = t.views.layoutFailed
+const RETIDY_ERROR = t.views.retidyFailed
+const TASKS_ERROR = t.views.tasksFailed
+const STATS_ERROR = t.views.countsFailed
 
 /** Logs a failed request and shows `message`; a 401 only sends the user to sign in. */
 function fail(e: unknown, message: string): void {

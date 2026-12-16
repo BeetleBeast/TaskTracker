@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { OPEN_STATUSES, type Status } from '../api/types'
 import type { TaskQuery } from '../api/tasks'
 import { localDate } from './dashboard'
@@ -108,9 +109,9 @@ const plusDays = (d: Date, days: number) => new Date(d.getFullYear(), d.getMonth
 export function duePresets(today: Date): { label: string; set: DueSet }[] {
   const from = localDate(today)
   return [
-    { label: 'Overdue', set: { overdue: true, dueFrom: null, dueTo: null } },
-    { label: 'Due this week', set: { overdue: false, dueFrom: from, dueTo: localDate(plusDays(today, 6)) } },
-    { label: 'Next 30 days', set: { overdue: false, dueFrom: from, dueTo: localDate(plusDays(today, 29)) } },
+    { label: t.shell.filter.overdue, set: { overdue: true, dueFrom: null, dueTo: null } },
+    { label: t.shell.filter.dueThisWeek, set: { overdue: false, dueFrom: from, dueTo: localDate(plusDays(today, 6)) } },
+    { label: t.shell.filter.next30, set: { overdue: false, dueFrom: from, dueTo: localDate(plusDays(today, 29)) } },
   ]
 }
 
@@ -123,13 +124,13 @@ export function dueLabel(f: Filter, today = new Date()): string {
   const from = f.dueFrom ? dayLabel(f.dueFrom, today) : ''
   const to = f.dueTo ? dayLabel(f.dueTo, today) : ''
   if (from && to) return `${from} – ${to}`
-  if (from) return `From ${from}`
-  if (to) return `Until ${to}`
-  return f.overdue ? 'Overdue' : ''
+  if (from) return t.shell.filter.fromDay(from)
+  if (to) return t.shell.filter.untilDay(to)
+  return f.overdue ? t.shell.filter.overdue : ''
 }
 
 /** The Status chip's value. */
 export function statusLabel(statuses: readonly Status[]): string {
-  if (statuses.length > 2) return `${statuses.length} statuses`
+  if (statuses.length > 2) return t.shell.filter.statusCount(statuses.length)
   return statuses.map((s) => STATUS_LABELS[s]).join(', ')
 }

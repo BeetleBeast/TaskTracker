@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { api } from '../api/client'
 import { createTask, getTask, listTasks } from '../api/tasks'
 import type { Task } from '../api/types'
@@ -71,11 +72,11 @@ export async function addSubtask(parentId: number, client = api): Promise<void> 
     if (handleApiError(e)) return
     console.error('Could not add the subtask.', e)
     if (subtasks.of === parentId) {
-      subtasks.addProblem = ['Could not add the subtask.', reasonOf(e)].filter(Boolean).join(' ')
+      subtasks.addProblem = [t.form.subtaskFailed, reasonOf(e)].filter(Boolean).join(' ')
     } else {
       // Another task is open by now: the notice says it, and the title waits in its own box.
       statusNotice.undoable = false
-      statusNotice.message = [`“${title}” was not added as a subtask.`, reasonOf(e)].filter(Boolean).join(' ')
+      statusNotice.message = [t.form.notAddedAsSubtask(title), reasonOf(e)].filter(Boolean).join(' ')
     }
   } finally {
     subtasks.adding = false

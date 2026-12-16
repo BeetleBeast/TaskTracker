@@ -111,8 +111,8 @@ public sealed class ApiKeyAuthenticationHandler(
         return Results.Problem(
                 title: "Unauthorized",
                 detail: AccountDefaults.IsEnabled(configuration)
-                    ? $"Sign in, or send a valid API key in the {ApiKeyDefaults.HeaderName} header."
-                    : $"A valid API key is required in the {ApiKeyDefaults.HeaderName} header.",
+                    ? Messages.SignInOrSendKey
+                    : Messages.ApiKeyRequired,
                 statusCode: StatusCodes.Status401Unauthorized)
             .ExecuteAsync(Context);
     }

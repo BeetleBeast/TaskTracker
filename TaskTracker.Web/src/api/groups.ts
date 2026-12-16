@@ -37,6 +37,11 @@ export async function findCandidates(id: number, search: string, client = api): 
   return unwrap(await client.GET('/api/groups/{id}/members/candidates', { params: { path: { id }, query: { search } } }))
 }
 
+/** The same before there is a group to add them to. */
+export async function searchPeople(search: string, client = api): Promise<string[]> {
+  return unwrap(await client.GET('/api/account/people', { params: { query: { search } } }))
+}
+
 /** Adds a person by username, or changes whether they are a co-owner. */
 export async function setMember(id: number, body: { username: string; coOwner: boolean }, client = api): Promise<Members> {
   return unwrap(await client.PUT('/api/groups/{id}/members', { params: { path: { id } }, body }))

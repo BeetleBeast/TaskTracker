@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { t } from '../i18n'
+  import { formatDate } from '../i18n/format'
   import type { Group, Task } from '../api/types'
   import { cardClickAction, cardKeyAction, isRepeatClick } from '../lib/card'
   import { cardContent, finishBadge } from '../lib/card-content'
@@ -97,14 +99,14 @@
 
   function shortDate(date: Date): string {
     const year = date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric'
-    return date.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year })
+    return formatDate(date, { day: 'numeric', month: 'short', year })
   }
 </script>
 
 {#snippet overdueMark()}
-  <span class="overdue" title="Overdue">
+  <span class="overdue" title={t.tasks.card.overdue}>
     <span aria-hidden="true">!</span>
-    <span class="sr-only">Overdue</span>
+    <span class="sr-only">{t.tasks.card.overdue}</span>
   </span>
 {/snippet}
 
@@ -144,15 +146,15 @@
         {@render overdueMark()}
       {/if}
       {#if task.subtaskCount > 0}
-        <span title="{progressLabel(task.subtasksDone, task.subtaskCount)} subtasks done">
-          {progressLabel(task.subtasksDone, task.subtaskCount)}<span class="sr-only">&nbsp;subtasks done</span>
+        <span title={t.tasks.card.subtasksDone(progressLabel(task.subtasksDone, task.subtaskCount))}>
+          {progressLabel(task.subtasksDone, task.subtaskCount)}<span class="sr-only">&nbsp;{t.tasks.card.subtasksDoneAfter}</span>
         </span>
       {/if}
       {#if task.priority !== null}
         <PriorityFlag priority={task.priority} />
       {/if}
       {#if finishes}
-        <span class="finishes" title="Done with this task, the milestone is reached">{finishes}</span>
+        <span class="finishes" title={t.tasks.card.finishes}>{finishes}</span>
       {/if}
       {#if !removable && groups.length > 0}
         <span class="end"><GroupMark {groups} /></span>
@@ -190,8 +192,8 @@
           <button
             type="button"
             class="remove"
-            aria-label="Remove from {group.name}"
-            title="Remove from {group.name}"
+            aria-label={t.tasks.card.removeFrom(group.name)}
+            title={t.tasks.card.removeFrom(group.name)}
             onclick={(event) => !isRepeatClick(event) && onremovegroup!(group.id)}>×</button
           >
         </span>

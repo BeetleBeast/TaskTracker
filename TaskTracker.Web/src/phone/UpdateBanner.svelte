@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../i18n'
   import { phone } from './app-state.svelte'
   import { apiBase } from './config'
 
@@ -8,7 +9,7 @@
 
 {#if phone.needsInstall}
   <div class="update-banner" role="status">
-    <span>A new version of the app needs installing.</span>
-    <a href="{apiBase}/app-update/apk/TaskTracker.apk">Download</a>
+    <span>{t.phone.newVersion}</span>
+    <a href="{apiBase}/app-update/apk/TaskTracker.apk">{t.phone.download}</a>
   </div>
 {/if}

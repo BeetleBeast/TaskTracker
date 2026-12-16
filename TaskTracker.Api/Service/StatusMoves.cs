@@ -6,7 +6,7 @@ namespace TaskTracker.Api.Service;
 /// One status move endpoint: the status it moves to, the statuses it may start from, the past
 /// participle for its 409 title ("Task cannot be started") and the sentence saying what is allowed.
 /// </summary>
-public sealed record StatusMove(StatusType To, StatusType[] From, string Done, string Allowed);
+public sealed record StatusMove(StatusType To, StatusType[] From, string Done, Func<string> Allowed);
 
 /// <summary>
 /// Which status moves the endpoints allow (complete and skip have rules of their own: any open task).
@@ -25,35 +25,35 @@ public static class StatusMoves
         StatusType.InProgress,
         [StatusType.Backlog, StatusType.ToDo, StatusType.Waiting, StatusType.InReview],
         "started",
-        "Only a Backlog, ToDo, Waiting or InReview task can be started. Reopen a Cancelled task first.");
+        () => Messages.OnlyStartable);
 
     /// <summary>Waiting, blocked by someone or something outside.</summary>
     public static readonly StatusMove Wait = new(
         StatusType.Waiting,
         [StatusType.Backlog, StatusType.ToDo, StatusType.InProgress, StatusType.InReview],
         "set to Waiting",
-        "Only a Backlog, ToDo, InProgress or InReview task can be set to Waiting. Reopen a Cancelled task first.");
+        () => Messages.OnlyWaitable);
 
     /// <summary>InReview: done by you, being checked by someone else.</summary>
     public static readonly StatusMove Review = new(
         StatusType.InReview,
         [StatusType.ToDo, StatusType.InProgress, StatusType.Waiting],
         "sent for review",
-        "Only a ToDo, InProgress or Waiting task can be sent for review. Start a Backlog task first, and reopen a Cancelled one.");
+        () => Messages.OnlyReviewable);
 
     /// <summary>Cancelled, from any open status.</summary>
     public static readonly StatusMove Cancel = new(
         StatusType.Cancelled,
         Open,
         "cancelled",
-        "Only an open task (Backlog, ToDo, InProgress, Waiting or InReview) can be cancelled.");
+        () => Messages.OnlyCancellable);
 
     // Only reachable through PUT/PATCH (no endpoint moves a task to Backlog).
     private static readonly StatusMove ToBacklog = new(
         StatusType.Backlog,
         Open,
         "moved to Backlog",
-        "Only an open task can be moved to Backlog. Reopen a Cancelled task first.");
+        () => Messages.OnlyOpenToBacklog);
 
     /// <summary>
     /// Whether a PUT or PATCH may change the status from <paramref name="from"/> to <paramref name="to"/>.
@@ -84,5 +84,5 @@ public static class StatusMoves
         StatusType.ToDo,
         [StatusType.Cancelled, StatusType.Backlog, StatusType.Done],
         "reopened",
-        "Only a Cancelled, Backlog or Done task can be reopened.");
+        () => Messages.OnlyReopenable);
 }

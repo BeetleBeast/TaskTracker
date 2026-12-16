@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../i18n'
   import { phone, outbox, openAdd } from './app-state.svelte'
   import BottomSheet from './BottomSheet.svelte'
 
@@ -14,11 +15,11 @@
   }
 </script>
 
-<BottomSheet open={phone.outboxOpen} onclose={close} label="Not sent yet">
-  <h2 class="sheet-title">Not sent yet</h2>
-  <p class="sheet-hint">These go to the server by themselves once it answers.</p>
+<BottomSheet open={phone.outboxOpen} onclose={close} label={t.phone.notSentYet}>
+  <h2 class="sheet-title">{t.phone.notSentYet}</h2>
+  <p class="sheet-hint">{t.phone.sentByThemselves}</p>
   {#if phone.entries.length === 0}
-    <p class="quiet">Everything has been sent.</p>
+    <p class="quiet">{t.phone.allSent}</p>
   {:else}
     <ul class="outbox">
       {#each phone.entries as entry (entry.key)}
@@ -26,18 +27,18 @@
           {#if entry.state === 'needs-look'}
             <button type="button" class="what" onclick={() => fix(entry.key)}>
               <span class="title">{entry.task.title}</span>
-              <span class="problem">Needs a look: {entry.problem}</span>
+              <span class="problem">{t.phone.needsLookBecause(entry.problem)}</span>
             </button>
           {:else}
             <div class="what">
               <span class="title">{entry.task.title}</span>
-              <span class="quiet">Waiting</span>
+              <span class="quiet">{t.phone.waiting}</span>
             </div>
           {/if}
-          <button type="button" class="drop" aria-label="Delete {entry.task.title}" onclick={() => void outbox.remove(entry.key)}>✕</button>
+          <button type="button" class="drop" aria-label={t.phone.deleteNamed(entry.task.title)} onclick={() => void outbox.remove(entry.key)}>✕</button>
         </li>
       {/each}
     </ul>
-    <button type="button" class="wide" onclick={() => void outbox.flush()}>Send now</button>
+    <button type="button" class="wide" onclick={() => void outbox.flush()}>{t.phone.sendNow}</button>
   {/if}
 </BottomSheet>

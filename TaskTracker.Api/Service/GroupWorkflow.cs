@@ -92,17 +92,17 @@ public class GroupWorkflow(IGroupRepository groups)
         if (await groups.HasSubgroupsAsync(id, ct))
             return ServiceProblem.Conflict(
                 "Group has subgroups",
-                "Delete or move its subgroups first, or archive the group instead.");
+                Messages.HasSubgroups);
 
         if (await groups.HasTasksAsync(id, ct))
             return ServiceProblem.Conflict(
                 "Group has tasks",
-                "Take its tasks out of the group first, or archive the group instead.");
+                Messages.GroupHasTasks);
 
         if (await groups.HasMilestonesAsync(id, ct))
             return ServiceProblem.Conflict(
                 "Group has milestones",
-                "Delete its milestones, or move them to another group, first, or archive the group instead.");
+                Messages.GroupHasMilestones);
 
         return null;
     }
@@ -119,7 +119,7 @@ public class GroupWorkflow(IGroupRepository groups)
         return await groups.NameTakenAsync(request.ParentId, name, groupId, ct)
             ? ServiceProblem.Conflict(
                 "Group name already used",
-                $"A group called \"{name}\" already exists under the same parent.")
+                Messages.GroupNameUsed(name))
             : null;
     }
 
@@ -132,16 +132,16 @@ public class GroupWorkflow(IGroupRepository groups)
         {
             if (id == groupId)
                 return id == parentId
-                    ? "A group cannot be its own parent."
-                    : "That group is one of this group's own subgroups, which would create a loop.";
+                    ? Messages.GroupOwnParent
+                    : Messages.GroupParentLoop;
 
             if (depth > MaxNesting)
-                return "Groups are nested too deeply.";
+                return Messages.GroupsTooDeep;
 
             var row = await groups.GetParentLinkAsync(id, ct);
 
             if (row is null)
-                return depth == 0 ? $"Group {parentId} does not exist." : null;
+                return depth == 0 ? Messages.DoNotExist(RefKind.Group, [parentId]) : null;
 
             current = row.ParentId;
         }

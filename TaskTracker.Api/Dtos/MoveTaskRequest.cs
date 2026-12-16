@@ -35,7 +35,7 @@ namespace TaskTracker.Api.Dtos
             }.OfType<string>().ToArray();
 
             if (given.Length > 1)
-                yield return new ValidationResult("Send only one of before, after or position.", given);
+                yield return new ValidationResult(Messages.OnlyOneMoveTarget, given);
         }
     }
 }

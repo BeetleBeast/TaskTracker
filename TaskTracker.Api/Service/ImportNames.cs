@@ -102,7 +102,7 @@ public sealed class ImportNames
     public NameMatch Group(string? name)
     {
         if (string.IsNullOrWhiteSpace(name))
-            return NameMatch.Refused("A group name can't be empty.");
+            return NameMatch.Refused(Messages.EmptyGroupName);
 
         var text = name.Trim();
         if (!text.Contains(Separator))
@@ -110,8 +110,7 @@ public sealed class ImportNames
 
         if (slashGroupNames.Contains(text))
             return NameMatch.Refused(
-                $"Group '{text}' can't be named in an import: a group with exactly that name exists, but an import reads '/' as the separator of a path. " +
-                "Rename the group (a group name can't contain '/'), or put the tasks in it afterwards with PUT /api/tasks/{id}/groups.");
+                Messages.SlashGroupName(text));
 
         return GroupPath(text);
     }
@@ -119,7 +118,7 @@ public sealed class ImportNames
     public NameMatch Milestone(string? name)
     {
         if (string.IsNullOrWhiteSpace(name))
-            return NameMatch.Refused("A milestone name can't be empty.");
+            return NameMatch.Refused(Messages.EmptyMilestoneName);
 
         var text = name.Trim();
         if (!text.Contains(Separator))
@@ -127,18 +126,17 @@ public sealed class ImportNames
 
         if (slashMilestoneNames.Contains(text))
             return NameMatch.Refused(
-                $"Milestone '{text}' can't be named in an import: a milestone with exactly that name exists, but an import reads '/' as the separator of Group/name. " +
-                "Rename the milestone (a milestone name can't contain '/'), or aim the tasks at it afterwards with PUT /api/tasks/{id}/milestone.");
+                Messages.SlashMilestoneName(text));
 
         var (groupPart, milestoneName) = SplitMilestone(text);
         if (groupPart.Length == 0 || milestoneName.Length == 0)
-            return NameMatch.Refused($"'{text}' is not a valid milestone name: write it as name, or Group/name.");
+            return NameMatch.Refused(Messages.BadMilestoneName(text));
 
         var group = Group(groupPart);
         if (group.Problem is { } problem)
-            return NameMatch.Refused($"Milestone '{text}': {problem}");
+            return NameMatch.Refused(Messages.InMilestoneName(text, problem));
 
-        return MilestoneIn(group.Id, milestoneName, $"Group '{groupPart}' has no milestone '{milestoneName}'.");
+        return MilestoneIn(group.Id, milestoneName, Messages.GroupHasNoMilestone(groupPart, milestoneName));
     }
 
     // The first pass: plans every group path the names hold, so a plain name asked for later sees the groups they create.
@@ -175,19 +173,19 @@ public sealed class ImportNames
                 return NameMatch.Found(matches[0]);
 
             return NameMatch.Refused(
-                $"Group '{name}' is ambiguous: it matches {string.Join(", ", matches.Select(PathOf).Order(StringComparer.OrdinalIgnoreCase))}. Name it by its path.");
+                Messages.AmbiguousGroup(name, string.Join(", ", matches.Select(PathOf).Order(StringComparer.OrdinalIgnoreCase))));
         }
 
         return createMissing
             ? ChildOrNew(TopLevel, name)
-            : NameMatch.Refused($"Group '{name}' does not exist. Send createMissing: true to create it.");
+            : NameMatch.Refused(Messages.SendCreateMissing(Messages.NoSuchGroup(name)));
     }
 
     private NameMatch GroupPath(string path)
     {
         var parts = path.Split(Separator).Select(p => p.Trim()).ToList();
         if (parts.Any(p => p.Length == 0))
-            return NameMatch.Refused($"'{path}' is not a valid group path: every part between the slashes needs a name.");
+            return NameMatch.Refused(Messages.BadGroupPath(path));
 
         var parent = TopLevel;
         for (var i = 0; i < parts.Count; i++)
@@ -200,8 +198,8 @@ public sealed class ImportNames
 
             if (!createMissing)
                 return NameMatch.Refused(i == 0
-                    ? $"Group path '{path}' does not exist: there is no top-level group '{parts[0]}'. Send createMissing: true to create it."
-                    : $"Group path '{path}' does not exist: '{string.Join(Separator, parts.Take(i))}' has no subgroup '{parts[i]}'. Send createMissing: true to create it.");
+                    ? Messages.SendCreateMissing(Messages.NoTopGroup(path, parts[0]))
+                    : Messages.SendCreateMissing(Messages.NoSubgroup(path, string.Join(Separator, parts.Take(i)), parts[i])));
 
             var created = ChildOrNew(parent, parts[i]);
             if (created.Problem is not null) return created;
@@ -219,10 +217,10 @@ public sealed class ImportNames
                 return NameMatch.Found(matches[0].Id);
 
             return NameMatch.Refused(
-                $"Milestone '{name}' is ambiguous: it matches {string.Join(", ", matches.Select(Describe).Order(StringComparer.OrdinalIgnoreCase))}. Put its group in front, e.g. Group/{name}.");
+                Messages.AmbiguousMilestone(name, string.Join(", ", matches.Select(Describe).Order(StringComparer.OrdinalIgnoreCase))));
         }
 
-        return MilestoneIn(null, name, $"Milestone '{name}' does not exist.");
+        return MilestoneIn(null, name, Messages.NoSuchMilestone(name));
     }
 
     // The milestone of that name in that group (null: none), existing or planned; or, with createMissing, a new one.
@@ -233,10 +231,10 @@ public sealed class ImportNames
             return NameMatch.Found(found);
 
         if (!createMissing)
-            return NameMatch.Refused($"{missing} Send createMissing: true to create it.");
+            return NameMatch.Refused(Messages.SendCreateMissing(missing));
 
         if (name.Length > Model.Milestone.MaxNameLength)
-            return NameMatch.Refused($"Milestone names can be at most {Model.Milestone.MaxNameLength} characters, so '{name}' can't be created.");
+            return NameMatch.Refused(Messages.MilestoneNameTooLong(Model.Milestone.MaxNameLength, name));
 
         var milestone = new Milestone { Id = nextTemporaryId(), Name = name, Status = MilestoneStatus.Planned, GroupId = groupId };
         NewMilestones.Add(milestone);
@@ -255,7 +253,7 @@ public sealed class ImportNames
             return NameMatch.Found(found);
 
         if (name.Length > Model.Group.MaxNameLength)
-            return NameMatch.Refused($"Group names can be at most {Model.Group.MaxNameLength} characters, so '{name}' can't be created.");
+            return NameMatch.Refused(Messages.GroupNameTooLong(Model.Group.MaxNameLength, name));
 
         var group = new Group { Id = nextTemporaryId(), Name = name, ParentId = parent == TopLevel ? null : parent };
         NewGroups.Add(group);
@@ -297,5 +295,5 @@ public sealed class ImportNames
     }
 
     private string Describe(MilestoneName milestone) =>
-        milestone.GroupId is { } groupId ? $"{PathOf(groupId)}/{milestone.Name}" : $"{milestone.Name} (no group)";
+        milestone.GroupId is { } groupId ? $"{PathOf(groupId)}/{milestone.Name}" : Messages.WithoutGroup(milestone.Name);
 }

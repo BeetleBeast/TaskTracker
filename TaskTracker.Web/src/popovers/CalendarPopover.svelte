@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { t } from '../i18n'
+  import { formatDate } from '../i18n/format'
   import { onMount, tick } from 'svelte'
   import { feedAddress, onlyOnThisNetwork } from '../lib/calendar'
   import { feed, loadFeed, newFeedAddress, switchFeedOff } from '../state/calendar.svelte'
@@ -12,7 +14,7 @@
 
   const address = $derived(feed.url ? feedAddress(feed.url, feed.dates) : '')
   const since = $derived(
-    feed.createdAt ? new Date(feed.createdAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '',
+    feed.createdAt ? formatDate(new Date(feed.createdAt), { day: 'numeric', month: 'short', year: 'numeric' }) : '',
   )
 
   onMount(() => void loadFeed())
@@ -45,84 +47,75 @@
   async function copy() {
     try {
       await navigator.clipboard.writeText(address)
-      copied = 'Copied.'
+      copied = t.manage.copied
     } catch {
       // Not allowed over plain http from another machine.
       field?.focus()
       field?.select()
-      copied = 'Press Ctrl+C to copy.'
+      copied = t.manage.pressCopy
     }
   }
 </script>
 
 <div class="calendar" bind:this={root}>
-  <p>
-    Your open tasks with a due or scheduled date, as a calendar that Google Calendar, Outlook and others can subscribe to.
-    One way only: changes made there don’t come back.
-  </p>
+  <p>{t.manage.feedIntro}</p>
 
   {#if feed.loadFailed}
-    <p class="error" role="alert">Could not read the calendar feed.</p>
-    <button type="button" onclick={() => loadFeed()}>Try again</button>
+    <p class="error" role="alert">{t.manage.feedUnread}</p>
+    <button type="button" onclick={() => loadFeed()}>{t.manage.tryAgain}</button>
   {:else if feed.enabled === null}
-    <p>Loading…</p>
+    <p>{t.form.loading}</p>
   {:else if !feed.enabled}
-    <p>The feed is off.</p>
-    <button type="button" class="primary turn-on" disabled={feed.busy} onclick={make}>Turn on the feed</button>
+    <p>{t.manage.feedOff}</p>
+    <button type="button" class="primary turn-on" disabled={feed.busy} onclick={make}>{t.manage.turnOn}</button>
   {:else}
     {#if feed.url}
       <label class="prop">
-        <span>Show</span>
+        <span>{t.manage.show}</span>
         <select bind:value={feed.dates} onchange={() => (copied = '')}>
-          <option value="Both">Due and scheduled dates</option>
-          <option value="Due">Due dates only</option>
-          <option value="Scheduled">Scheduled dates only</option>
+          <option value="Both">{t.manage.dueAndScheduled}</option>
+          <option value="Due">{t.manage.dueOnly}</option>
+          <option value="Scheduled">{t.manage.scheduledOnly}</option>
         </select>
       </label>
       <div class="copy">
-        <input class="address" type="text" readonly aria-label="Feed address" value={address} bind:this={field} onfocus={(e) => e.currentTarget.select()} />
-        <button type="button" onclick={copy}>Copy</button>
+        <input class="address" type="text" readonly aria-label={t.manage.feedAddress} value={address} bind:this={field} onfocus={(e) => e.currentTarget.select()} />
+        <button type="button" onclick={copy}>{t.manage.copy}</button>
       </div>
       <p class="hint" role="status">{copied}</p>
-      <p>
-        Copy it now: it can’t be shown again after you leave this page. It works like a password, so anyone who has it can read
-        those tasks.
-      </p>
+      <p>{t.manage.copyNow}</p>
       {#if onlyOnThisNetwork(feed.url)}
-        <p class="warn">
-          Google Calendar and Outlook on the web can’t read this address: it only works on this computer or your network. Until
-          the server can be reached from the internet, use “Add to calendar” on a task.
-        </p>
+        <p class="warn">{t.manage.onlyLocal}</p>
       {:else}
-        <p class="warn">Google Calendar and Outlook on the web can read it only if the server can be reached from the internet.</p>
+        <p class="warn">{t.manage.ifReachable}</p>
       {/if}
       <dl>
-        <dt>Google Calendar</dt>
-        <dd>On a computer: <b>+</b> next to “Other calendars” → From URL → paste → Add calendar.</dd>
-        <dt>Outlook on the web</dt>
-        <dd>Calendar → Add calendar → Subscribe from web → paste → Import.</dd>
+        <dt>{t.form.googleCalendar}</dt>
+        <dd>{t.manage.onComputer} <b>+</b> {t.manage.googleSteps}</dd>
+        <dt>{t.manage.outlookWeb}</dt>
+        <dd>{t.manage.outlookSteps}</dd>
       </dl>
-      <p class="hint">Use the same address in both. A change can take a day to appear there.</p>
+      <p class="hint">{t.manage.sameAddress}</p>
     {:else}
-      <p>The feed is on, since {since}. Its address can’t be shown again; make a new one if you need it.</p>
+      <p>{t.manage.feedOnSince(since)}</p>
     {/if}
 
     {#if confirming}
       <div class="confirm">
         <p>
           {confirming === 'new'
-            ? 'Calendars using the old address will stop updating, until you give them the new one.'
-            : 'Calendars using the address will stop updating.'}
+            ? t.manage.oldStops
+            : t.manage.addressStops}
         </p>
         <button type="button" disabled={feed.busy} onclick={confirming === 'new' ? make : off}>
-          {confirming === 'new' ? 'Make a new address' : 'Switch the feed off'}
+          {confirming === 'new' ? t.manage.makeNew : t.manage.switchOff}
         </button>
-        <button type="button" onclick={() => ask(null)}>Keep it</button>
+        <button type="button" onclick={() => ask(null)}>{t.manage.keepIt}</button>
       </div>
     {:else}
       <div class="actions">
-        <button type="button" class="new-address" disabled={feed.busy} onclick={() => ask('new')}>New address…</button>
-        <button type="button" class="off" disabled={feed.busy} onclick={() => ask('off')}>Switch off…</button>
+        <button type="button" class="new-address" disabled={feed.busy} onclick={() => ask('new')}>{t.manage.newAddress}</button>
+        <button type="button" class="off" disabled={feed.busy} onclick={() => ask('off')}>{t.manage.switchOffMore}</button>
       </div>
     {/if}
   {/if}

@@ -1,9 +1,10 @@
+import { t } from '../i18n'
 import { readStored, writeStored } from '../lib/stored'
 
 export const THEMES = ['system', 'light', 'dark'] as const
 export type Theme = (typeof THEMES)[number]
 
-export const THEME_LABELS: Record<Theme, string> = { system: 'Same as the system', light: 'Light', dark: 'Dark' }
+export const THEME_LABELS: Record<Theme, string> = t.shell.themes
 
 /** The chosen theme. app.css reads it from the page's data-theme; none means the system's. */
 export const theme = $state({ choice: readStored<Theme>('theme', THEMES, 'system') })

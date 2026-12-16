@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { t } from '../i18n'
+  import { formatDate, formatTime } from '../i18n/format'
   import { diagnose } from '../lib/health'
   import { bump, loadReference } from '../state/data.svelte'
   import { health } from '../state/health.svelte'
@@ -9,13 +11,17 @@
   /** Off on the sign-in screen, where signing in is the thing to try again. */
   let { retry = true }: { retry?: boolean } = $props()
 
+  const text = t.shell.connection
   let retrying = $state(false)
 
   const away = $derived(health.cachedAt !== null || health.problem === 'server')
   const readAt = $derived(
     health.cachedAt === null
       ? ''
-      : `${new Date(health.cachedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} at ${new Date(health.cachedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`,
+      : text.readAt(
+          formatDate(new Date(health.cachedAt), { day: 'numeric', month: 'short' }),
+          formatTime(new Date(health.cachedAt), { hour: '2-digit', minute: '2-digit' }),
+        ),
   )
 
   // Looks for the server again by itself, so that a phone coming back home needs no button.
@@ -46,49 +52,45 @@
   }
 </script>
 
+<!-- A sentence with its `code` parts shown as code. -->
+{#snippet rich(sentence: string)}
+  {#each sentence.split('`') as part, i (i)}{#if i % 2}<code>{part}</code>{:else}{part}{/if}{/each}
+{/snippet}
+
 {#if health.cachedAt !== null && health.problem !== 'database'}
   <section class="connection kept" role="alert">
-    <h2>Can’t reach the TaskTracker server</h2>
-    <p>
-      Showing what was loaded on {readAt}, so it may be out of date. You can look, but changes can’t be saved until the
-      server is back. Only what you had opened before is here.
-    </p>
+    <h2>{text.cantReach}</h2>
+    <p>{text.kept(readAt)}</p>
     {#if retry}
-      <button type="button" disabled={retrying} onclick={tryAgain}>{retrying ? 'Trying…' : 'Try again'}</button>
+      <button type="button" disabled={retrying} onclick={tryAgain}>{retrying ? text.trying : text.tryAgain}</button>
     {/if}
   </section>
 {:else if health.problem}
   <section class="connection" role="alert">
     {#if health.problem === 'database'}
-      <h2>TaskTracker can’t reach its database</h2>
-      <p>On the computer that runs the API, check that:</p>
+      <h2>{text.noDatabase}</h2>
+      <p>{text.onComputer}</p>
       <ul>
-        <li>SQL Server is running. In Windows Services it is “SQL Server (SQLEXPRESS)” or “SQL Server (MSSQLSERVER)”.</li>
-        <li>
-          The connection string <code>ConnectionStrings:TaskTracker</code> names the right server. SQL Server Express is
-          usually <code>.\SQLEXPRESS</code>, not <code>.</code> (a single dot).
-        </li>
-        <li>The database exists. A new machine needs <code>schema.sql</code> run once.</li>
+        <li>{text.sqlRunning}</li>
+        <li>{@render rich(text.connectionString)}</li>
+        <li>{@render rich(text.databaseExists)}</li>
       </ul>
-      <p>
-        Restart the API after changing the connection string. After starting SQL Server, the API can take up to a minute
-        to notice. The steps are in <code>README.md</code> under “Setting up another machine”.
-      </p>
+      <p>{@render rich(text.restart)}</p>
     {:else}
-      <h2>Can’t reach the TaskTracker server</h2>
-      <p>Check that:</p>
+      <h2>{text.cantReach}</h2>
+      <p>{text.checkThat}</p>
       <ul>
-        <li>The API is running (<code>dotnet run --project TaskTracker.Api</code>), and what its window says.</li>
-        <li>While developing, it listens on <code>http://localhost:5167</code>.</li>
-        <li>On a phone or another computer: this device can reach that computer (the same network, or a VPN).</li>
+        <li>{@render rich(text.apiRunning)}</li>
+        <li>{@render rich(text.listens)}</li>
+        <li>{text.otherDevice}</li>
       </ul>
     {/if}
     {#if retry}
-      <button type="button" disabled={retrying} onclick={tryAgain}>{retrying ? 'Trying…' : 'Try again'}</button>
+      <button type="button" disabled={retrying} onclick={tryAgain}>{retrying ? text.trying : text.tryAgain}</button>
     {/if}
   </section>
 {:else if health.checking}
-  <p class="checking" role="status">Something failed. Checking the server and the database…</p>
+  <p class="checking" role="status">{text.checking}</p>
 {/if}
 
 <style>

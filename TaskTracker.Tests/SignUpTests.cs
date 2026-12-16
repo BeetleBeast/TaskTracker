@@ -122,6 +122,20 @@ public class SignUpTests
     }
 
     [Fact]
+    public async Task A_refused_password_is_explained_in_the_asked_language()
+    {
+        await using var factory = await StartOpenAsync();
+        var client = Anonymous(factory);
+        client.DefaultRequestHeaders.Add("Accept-Language", "nl");
+
+        var response = await client.PostAsJsonAsync(
+            "/api/account/signup", new { email = NewEmail, username = "newcomer", password = "eleven char" });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.StartsWith("Een wachtwoord", await DetailAsync(response));
+    }
+
+    [Fact]
     public async Task A_taken_username_is_409()
     {
         await using var factory = await StartOpenAsync();

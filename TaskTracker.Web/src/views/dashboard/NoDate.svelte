@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Task } from '../../api/types'
+  import { t } from '../../i18n'
   import { UNDATED_FEW } from '../../lib/dashboard'
   import { canDropOnNoDate } from '../../lib/week'
   import PlanCard from './PlanCard.svelte'
@@ -36,7 +37,7 @@
 <section
   data-day="none"
   role="group"
-  aria-label="No date"
+  aria-label={t.form.noDate}
   class={{ takes: takes && over }}
   ondragover={(event) => {
     if (!takes) return
@@ -52,9 +53,9 @@
     ondroptasks()
   }}
 >
-  <h2>No date</h2>
+  <h2>{t.form.noDate}</h2>
   {#if tasks.length === 0}
-    <p class="empty">Every open task has a day.</p>
+    <p class="empty">{t.views.everyHasDay}</p>
   {:else}
     <ul>
       {#each shown as task (task.id)}
@@ -62,10 +63,10 @@
       {/each}
     </ul>
     {#if tasks.length > UNDATED_FEW}
-      <button type="button" class="link" onclick={() => (all = !all)}>{all ? 'Show fewer' : `Show all ${tasks.length}`}</button>
+      <button type="button" class="link" onclick={() => (all = !all)}>{all ? t.views.showFewer : t.views.showAll(tasks.length)}</button>
     {/if}
     {#if hidden > 0}
-      <p class="empty">Showing {tasks.length} of {tasks.length + hidden}.</p>
+      <p class="empty">{t.manage.showingOf(tasks.length, tasks.length + hidden)}</p>
     {/if}
   {/if}
 </section>

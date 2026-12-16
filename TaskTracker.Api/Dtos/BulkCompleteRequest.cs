@@ -22,9 +22,9 @@ namespace TaskTracker.Api.Dtos
             if (Ids is not { } ids) yield break;
 
             if (ids.Count == 0)
-                yield return new ValidationResult("Send at least one task id.", [nameof(Ids)]);
+                yield return new ValidationResult(Messages.SendOneId, [nameof(Ids)]);
             else if (ids.Distinct().Count() > MaxIds)
-                yield return new ValidationResult($"At most {MaxIds} tasks can be completed at once.", [nameof(Ids)]);
+                yield return new ValidationResult(Messages.TooManyToComplete(MaxIds), [nameof(Ids)]);
         }
     }
 }

@@ -1,3 +1,4 @@
+import { loadIn } from '../i18n/load-in'
 import { describe, expect, it } from 'vitest'
 import {
   anchorIn,
@@ -171,5 +172,38 @@ describe('repeatSummary', () => {
 
   it('still reads before the task has a date', () => {
     expect(repeatSummary(ending, '', 'Schedule')).toBe('Daily, until 31 Dec 2026')
+  })
+})
+
+describe('repeats in other languages', () => {
+  const nine = '2026-12-29T09:00:00'
+  const cases = [
+    ['FREQ=WEEKLY;INTERVAL=2;BYDAY=TH,MO', MON, 'Schedule'],
+    ['FREQ=DAILY;UNTIL=20261231', nine, 'Schedule'],
+    ['FREQ=DAILY;INTERVAL=4;COUNT=3', nine, 'Schedule'],
+    ['FREQ=DAILY', MON, 'Completion'],
+  ] as const
+
+  const said = async (language: 'nl' | 'fr') => {
+    const { describeRepeat: describe } = await loadIn(language, () => import('./repeat'))
+    return cases.map(([rule, anchor, from]) => describe(rule, anchor, from))
+  }
+
+  it('reads as Dutch', async () => {
+    expect(await said('nl')).toEqual([
+      'Elke 2 weken op maandag en donderdag',
+      'Dagelijks om 09:00, tot en met 30 dec 2026',
+      'Elke 4 dagen om 09:00, nog 3 keer',
+      '1 dag na afronden',
+    ])
+  })
+
+  it('reads as French', async () => {
+    expect(await said('fr')).toEqual([
+      'Toutes les 2 semaines le lundi et le jeudi',
+      'Tous les jours à 09:00, jusqu’au 30 déc. 2026',
+      'Tous les 4 jours à 09:00, encore 3 fois',
+      '1 jour après la fin',
+    ])
   })
 })

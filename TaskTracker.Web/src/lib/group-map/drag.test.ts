@@ -1,3 +1,4 @@
+import { loadIn } from '../../i18n/load-in'
 import { describe, expect, it } from 'vitest'
 import type { Rect } from './geometry'
 import {
@@ -195,7 +196,7 @@ describe('landingSlots', () => {
 
 describe('loadedText', () => {
   it('says how many of the group are loaded', () => {
-    expect(loadedText('home', 143, 1204)).toBe(`home: 143 of ${(1204).toLocaleString()} loaded`)
+    expect(loadedText('home', 143, 1204)).toBe(`home: 143 of ${(1204).toLocaleString('en-GB')} loaded`)
     expect(loadedText('No group', 12)).toBe('No group: 12 loaded')
   })
 
@@ -263,5 +264,12 @@ describe('landingSlots with a tall card', () => {
 
     const real = placeTasks([tasks[0], { ...tasks[1], groupIds: [1] }], narrow, flat, placed, rows)
     expect(slots).toEqual(real.placed.filter((p) => p.id === 2))
+  })
+})
+
+describe('in another language', () => {
+  it('says in Dutch what was loaded, with a Dutch number', async () => {
+    const { loadedText } = await loadIn('nl', () => import('./drag'))
+    expect(loadedText('home', 143, 1204)).toBe('home: 143 van 1.204 geladen')
   })
 })

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { t } from '../../i18n'
+  import { formatDate } from '../../i18n/format'
   import type { Milestone } from '../../api/types'
   import { daysBetween } from '../../lib/week'
   import { DATED_END, timeline } from '../../lib/milestones'
@@ -16,7 +18,7 @@
     const out: { x: number; label: string }[] = []
     for (let day = 0; day <= span; day += 7) {
       const date = new Date(y, m - 1, d + day)
-      out.push({ x: (day / span) * DATED_END, label: date.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric' }) })
+      out.push({ x: (day / span) * DATED_END, label: formatDate(date, { weekday: 'short', day: 'numeric' }) })
     }
     return out
   })
@@ -28,16 +30,16 @@
   {#each ticks as tick (tick.x)}
     <span class="tick" style:left={pct(tick.x)}>{tick.label}</span>
   {/each}
-  {#if hasUndated}<span class="tick" style:left={pct(0.94)}>no date</span>{/if}
+  {#if hasUndated}<span class="tick" style:left={pct(0.94)}>{t.views.noDateTick}</span>{/if}
   <span class="line" style:width={pct(DATED_END)}></span>
   {#if hasUndated}<span class="gap" style:left={pct(DATED_END + 0.02)}></span>{/if}
   {#each line.items as item (item.id)}
     {#if item.forecastX !== null}
       <span class="slip" style:left={pct(item.x)} style:width={pct(item.forecastX - item.x)}></span>
-      <span class="ghost" style:left={pct(item.forecastX)} title="Where it lands at this pace"></span>
+      <span class="ghost" style:left={pct(item.forecastX)} title={t.views.landsHere}></span>
     {/if}
   {/each}
-  <span class="today" style:left={pct(line.todayX)}><span>today</span></span>
+  <span class="today" style:left={pct(line.todayX)}><span>{t.views.todayMark}</span></span>
   {#each line.items as item (item.id)}
     {@const m = byId.get(item.id)}
     <button

@@ -98,7 +98,7 @@ public static class AccountEndpoints
                 if (request.Email is not { } email || request.Password is not { } password
                     || await users.FindByEmailAsync(email) is not { } user
                     || !(await signIn.CheckPasswordSignInAsync(user, password, lockoutOnFailure: true)).Succeeded)
-                    return Results.Problem(title: "Unauthorized", detail: "Wrong email or password.",
+                    return Results.Problem(title: "Unauthorized", detail: Messages.WrongEmailOrPassword,
                         statusCode: StatusCodes.Status401Unauthorized);
 
                 var token = DeviceTokenDefaults.NewToken();
@@ -134,7 +134,7 @@ public static class AccountEndpoints
         && await users.CheckPasswordAsync(user, password);
 
     private static IResult WaitingForApproval() => Results.Problem(
-        title: "Waiting for approval", detail: "Waiting for approval.", statusCode: StatusCodes.Status403Forbidden);
+        title: "Waiting for approval", detail: Messages.WaitingForApproval, statusCode: StatusCodes.Status403Forbidden);
 
     private static async ValueTask<object?> RefuseWaiting(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
     {
@@ -172,7 +172,7 @@ public static class AccountEndpoints
         if (!(bool.TryParse(context.HttpContext.Request.Query["useCookies"], out var cookies) && cookies))
             return ValueTask.FromResult<object?>(Results.Problem(
                 title: "Bad request",
-                detail: "Sign in with useCookies=true.",
+                detail: Messages.SignInWithCookies,
                 statusCode: StatusCodes.Status400BadRequest));
         return next(context);
     }

@@ -17,7 +17,7 @@ namespace TaskTracker.Api.Dtos
         [Description("What the group is for. Optional, up to 500 characters.")]
         public string? Description { get; set; }
 
-        [RegularExpression("^#[0-9a-fA-F]{6}$", ErrorMessage = "Color must look like #rrggbb, e.g. #3366cc.")]
+        [RegularExpression("^#[0-9a-fA-F]{6}$", ErrorMessageResourceType = typeof(Messages), ErrorMessageResourceName = nameof(Messages.ColorFormat))]
         [Description("A display colour for a UI, written #rrggbb, e.g. #3366cc. Optional.")]
         public string? Color { get; set; }
 

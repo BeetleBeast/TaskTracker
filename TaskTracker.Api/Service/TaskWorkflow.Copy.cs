@@ -29,8 +29,7 @@ public partial class TaskWorkflow
 
         if (tree.TooMany)
             return ServiceProblem.Validation(nameof(CopyTaskRequest.IncludeSubtasks),
-                $"A copy can create at most {CopyTaskRequest.MaxTasks} tasks, counting the task itself and its subtasks at every level (Cancelled subtasks are not copied); this tree has more. " +
-                "Copy a smaller part of it, or send includeSubtasks: false.");
+                Messages.CopyTooLarge(CopyTaskRequest.MaxTasks));
 
         var nodes = CopyNodes(tree.Tasks);
         var errors = new ValidationErrors();
@@ -55,7 +54,7 @@ public partial class TaskWorkflow
             // Reported once, not per date: a move that long takes every date of a big tree out of range.
             if (delta is { } by && nodes.Any(n => n.ShiftFailed))
                 errors.Add(nameof(CopyTaskRequest.AnchorDate),
-                    FormattableString.Invariant($"Moving the dates by {Math.Round(by.TotalDays, 2)} days would take some of them, or the UNTIL of a recurrence, out of range."));
+                    Messages.ShiftOutOfRange(Math.Round(by.TotalDays, 2)));
         }
 
         if (errors.IsEmpty)
@@ -217,7 +216,7 @@ public partial class TaskWorkflow
         var targets = milestoneIds.Count > 0 ? await tasks.GetMilestoneTargetDatesAsync(milestoneIds, ct) : [];
 
         if (request.MilestoneId is { } wanted && !targets.ContainsKey(wanted))
-            errors.Add(nameof(CopyTaskRequest.MilestoneId), $"Milestone {wanted} does not exist.");
+            errors.Add(nameof(CopyTaskRequest.MilestoneId), Messages.DoNotExist(RefKind.Milestone, [wanted]));
 
         // Nothing to move when the template has no dates, so then no anchor is needed.
         if (!nodes.Any(n => n.Source.DueDate is not null || n.Source.ScheduledDate is not null))
@@ -235,7 +234,7 @@ public partial class TaskWorkflow
             (newAnchor, asked) = (request.MilestoneId is { } m ? targets.GetValueOrDefault(m) : null, nameof(CopyTaskRequest.MilestoneId));
             if (newAnchor is null && request.MilestoneId is { } known && targets.ContainsKey(known))
                 errors.Add(asked,
-                    $"Milestone {known} has no targetDate, so the dates of the copy have nothing to move to. Send anchorDate, or give the milestone a targetDate first.");
+                    Messages.MilestoneNeedsTargetDate(known));
         }
 
         if (newAnchor is null)
@@ -249,8 +248,7 @@ public partial class TaskWorkflow
         if (oldAnchor is null)
         {
             errors.Add(asked,
-                $"Task {root.Id} has no anchor to move the dates from: it has no milestone with a targetDate, no dueDate and no scheduledDate. " +
-                "Give it one (its subtasks' dates move by the same amount), or copy without anchorDate and milestoneId to keep the dates as they are.");
+                Messages.NoAnchor(root.Id));
             return null;
         }
 

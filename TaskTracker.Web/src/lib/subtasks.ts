@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import type { Task } from '../api/types'
 
 /** How many of the subtasks are done. A cancelled one is not counted, as the API counts them. */
@@ -7,4 +8,4 @@ export function tally(items: Pick<Task, 'status'>[]): { done: number; total: num
 }
 
 /** `''` for a task with no subtasks to count. */
-export const progressLabel = (done: number, total: number): string => (total === 0 ? '' : `${done} of ${total}`)
+export const progressLabel = (done: number, total: number): string => (total === 0 ? '' : t.tasks.of(done, total))

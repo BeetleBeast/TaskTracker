@@ -14,7 +14,7 @@ namespace TaskTracker.Api.Dtos
         {
             if (Assignee is { } assignee && assignee.Trim().Length > TaskItem.MaxAssigneeLength)
                 yield return new ValidationResult(
-                    $"The Assignee field can be at most {TaskItem.MaxAssigneeLength} characters (after trimming spaces).", [nameof(Assignee)]);
+                    Messages.TooLongTrimmed("Assignee", TaskItem.MaxAssigneeLength), [nameof(Assignee)]);
         }
     }
 }

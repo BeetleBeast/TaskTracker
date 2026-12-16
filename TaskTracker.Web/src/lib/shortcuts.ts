@@ -1,86 +1,90 @@
 // The app's keyboard shortcuts, for the `?` window and the tips shown over buttons that have one.
 
+import { t } from '../i18n'
+
 /** Alternatives, each the keys pressed together: [['Ctrl', 'K']] or [['+'], ['−']]. */
 export type Combo = string[][]
 
 export type ShortcutGroup = { title: string; keys: { combo: Combo; what: string }[] }
 
+const { keys: key, sections, what } = t.shortcuts
+
 export const SHORTCUTS: ShortcutGroup[] = [
   {
-    title: 'Anywhere',
+    title: sections.anywhere,
     keys: [
-      { combo: [['Ctrl', 'K']], what: 'Search tasks' },
-      { combo: [['N']], what: 'New task' },
-      { combo: [['G']], what: 'New group (on the Map: add the selected tasks to a group)' },
-      { combo: [['M']], what: 'New milestone' },
-      { combo: [['?']], what: 'Show these shortcuts' },
-      { combo: [['Esc']], what: 'Close a window, or clear the selection' },
+      { combo: [['Ctrl', 'K']], what: what.searchTasks },
+      { combo: [['N']], what: what.newTask },
+      { combo: [['G']], what: what.newGroup },
+      { combo: [['M']], what: what.newMilestone },
+      { combo: [['?']], what: what.show },
+      { combo: [['Esc']], what: what.closeOrClear },
     ],
   },
   {
-    title: 'Task cards',
+    title: sections.cards,
     keys: [
-      { combo: [['Click'], ['Enter']], what: 'Look at the task' },
-      { combo: [['E']], what: 'Edit it, from its card or while looking at it' },
-      { combo: [['Right-click'], ['Shift', 'F10']], what: 'Its menu: status, priority, due date, planned day, groups, delete; on a selected card, for all selected' },
-      { combo: [['Space']], what: 'Select or unselect it' },
-      { combo: [['Ctrl', 'Click'], ['Shift', 'Click']], what: 'Select more than one' },
-      { combo: [['Drag']], what: 'On the Board: move it, with the other selected cards, to another column or onto Done' },
-      { combo: [['Drag']], what: 'On the Dashboard: plan it, with the other selected cards, for another day' },
-      { combo: [['Ctrl', 'Click'], ['Space']], what: 'On the Board: selected cards get a bar to move, group or delete them at once' },
-      { combo: [['Drag'], ['Alt', '↑'], ['Alt', '↓']], what: 'On the Board, sorted Manual: reorder a task among its siblings' },
+      { combo: [[key.click], ['Enter']], what: what.look },
+      { combo: [['E']], what: what.edit },
+      { combo: [[key.rightClick], ['Shift', 'F10']], what: what.menu },
+      { combo: [[key.space]], what: what.select },
+      { combo: [['Ctrl', key.click], ['Shift', key.click]], what: what.selectMore },
+      { combo: [[key.drag]], what: what.boardMove },
+      { combo: [[key.drag]], what: what.holdDashboard },
+      { combo: [['Ctrl', key.click], [key.space]], what: what.boardBar },
+      { combo: [[key.drag], ['Alt', '↑'], ['Alt', '↓']], what: what.boardReorder },
     ],
   },
   {
-    title: 'Map',
+    title: sections.map,
     keys: [
-      { combo: [['Drag']], what: 'From empty space: move around' },
-      { combo: [['Click'], ['Enter']], what: 'Zoomed far out: zoom in on a group' },
-      { combo: [['Shift', 'Drag']], what: 'Draw a box to select the tasks in it' },
-      { combo: [['Double-click']], what: 'Select every task in a group' },
-      { combo: [['Drag']], what: 'From a card: drop it on a group (or its Legend entry) to add it, with the other selected cards' },
-      { combo: [['Alt']], what: 'While dropping where groups overlap: only the innermost one' },
-      { combo: [['Wheel'], ['+'], ['−']], what: 'Zoom in or out' },
-      { combo: [['←'], ['↑'], ['→'], ['↓']], what: 'Move around' },
-      { combo: [['0']], what: 'Show everything' },
-      { combo: [['F']], what: 'Show the selected tasks' },
-      { combo: [['Ctrl', 'Z']], what: 'Undo the last change' },
-      { combo: [['Esc']], what: 'Cancel a drag or a selection box' },
+      { combo: [[key.drag]], what: what.mapPan },
+      { combo: [[key.click], ['Enter']], what: what.mapZoomGroup },
+      { combo: [['Shift', key.drag]], what: what.mapBox },
+      { combo: [[key.doubleClick]], what: what.mapSelectGroup },
+      { combo: [[key.drag]], what: what.mapDrop },
+      { combo: [['Alt']], what: what.mapInnermost },
+      { combo: [[key.wheel], ['+'], ['−']], what: what.zoom },
+      { combo: [['←'], ['↑'], ['→'], ['↓']], what: what.moveAround },
+      { combo: [['0']], what: what.showAll },
+      { combo: [['F']], what: what.showSelected },
+      { combo: [['Ctrl', 'Z']], what: what.undo },
+      { combo: [['Esc']], what: what.cancelDrag },
     ],
   },
   {
-    title: 'Touch',
+    title: sections.touch,
     keys: [
-      { combo: [['Tap']], what: 'Open the task; while cards are selected on the Board or Map, select or unselect it' },
-      { combo: [['Hold']], what: 'On the Board or Map: select or unselect a card' },
-      { combo: [['Hold', 'Drag']], what: 'On the Board: move it to another column or onto Done, or reorder it when sorted Manual' },
-      { combo: [['Hold', 'Drag']], what: 'On the Dashboard: plan it, with the other selected cards, for another day' },
-      { combo: [['Hold', 'Drag']], what: 'On the Map: drop it on a group or its Legend entry to add it' },
-      { combo: [['Swipe']], what: 'Scroll, or move around the Map' },
-      { combo: [['Pinch']], what: 'Zoom the Map in or out' },
+      { combo: [[key.tap]], what: what.tap },
+      { combo: [[key.hold]], what: what.holdSelect },
+      { combo: [[key.hold, key.drag]], what: what.holdBoard },
+      { combo: [[key.hold, key.drag]], what: what.holdDashboard },
+      { combo: [[key.hold, key.drag]], what: what.holdMap },
+      { combo: [[key.swipe]], what: what.swipe },
+      { combo: [[key.pinch]], what: what.pinch },
     ],
   },
   {
-    title: 'Adding a task',
+    title: sections.adding,
     keys: [
-      { combo: [['Enter']], what: 'Add it and close' },
-      { combo: [['Shift', 'Enter']], what: 'Add it and start another' },
-      { combo: [['Ctrl', 'Enter']], what: 'Add it and open it' },
+      { combo: [['Enter']], what: what.addClose },
+      { combo: [['Shift', 'Enter']], what: what.addAnother },
+      { combo: [['Ctrl', 'Enter']], what: what.addOpen },
     ],
   },
   {
-    title: 'Task window',
+    title: sections.window,
     keys: [
-      { combo: [['Enter']], what: 'In the subtask box: add the subtask' },
-      { combo: [['Ctrl', 'Enter']], what: 'In the note box: add the note' },
+      { combo: [['Enter']], what: what.addSubtask },
+      { combo: [['Ctrl', 'Enter']], what: what.addNote },
     ],
   },
   {
-    title: 'Search',
+    title: sections.search,
     keys: [
-      { combo: [['↑'], ['↓']], what: 'On the Map: go through the results' },
-      { combo: [['Enter']], what: 'On the Map: show the first result' },
-      { combo: [['Esc']], what: 'Close the results' },
+      { combo: [['↑'], ['↓']], what: what.resultsMove },
+      { combo: [['Enter']], what: what.resultsFirst },
+      { combo: [['Esc']], what: what.resultsClose },
     ],
   },
 ]
@@ -92,7 +96,7 @@ const KEY_NAMES: Record<string, string> = {
   ArrowRight: '→',
   ArrowUp: '↑',
   ArrowDown: '↓',
-  ' ': 'Space',
+  ' ': key.space,
 }
 
 /**

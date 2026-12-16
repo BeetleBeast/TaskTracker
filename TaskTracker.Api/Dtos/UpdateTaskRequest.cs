@@ -22,9 +22,9 @@ namespace TaskTracker.Api.Dtos
             // Completing has side effects (recurring tasks reset), so it goes through
             // POST /api/tasks/{id}/complete rather than a plain field edit.
             if (Status == StatusType.Done)
-                yield return new ValidationResult("Use POST /api/tasks/{id}/complete to complete a task.", [nameof(Status)]);
+                yield return new ValidationResult(Messages.CompleteWithPost, [nameof(Status)]);
 
-            foreach (var result in ValidateWait(Status, "Set status to Waiting in the same request, or use POST /api/tasks/{id}/wait."))
+            foreach (var result in ValidateWait(Status, Messages.SetStatusWaiting))
                 yield return result;
         }
     }

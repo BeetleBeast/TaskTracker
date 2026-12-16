@@ -122,9 +122,8 @@ public class MilestoneWorkflow(IMilestoneRepository milestones, TimeProvider tim
             return ServiceProblem.Conflict(
                 "Complete its finish task instead",
                 shown.SeesTask(finishId)
-                    ? $"Milestone {id} is reached by completing its finish task, task {finishId}: POST /api/tasks/{finishId}/complete " +
-                        "(with moveOpenTasksTo when other tasks of the milestone are still open)."
-                    : $"Milestone {id} is reached by completing its finish task, which is private: ask the project's owner.");
+                    ? Messages.ReachByFinishTask(id, finishId)
+                    : Messages.ReachByPrivateFinishTask(id));
 
         if (moveOpenTasksTo is { } wanted && await CheckTargetAsync(id, wanted, ct) is { } badTarget)
             return badTarget;
@@ -134,7 +133,7 @@ public class MilestoneWorkflow(IMilestoneRepository milestones, TimeProvider tim
         // Reaching moves the open tasks on, and a task someone may not see is not theirs to move.
         if (open.Any(t => !shown.SeesTask(t.Id)))
             return ServiceProblem.Conflict("Milestone has open tasks",
-                $"Milestone {id} has open private tasks, so only the project's owner can reach it.");
+                Messages.PrivateTasksStillOpen(id));
         if (open.Count > 0)
         {
             var targetId = moveOpenTasksTo;
@@ -144,8 +143,7 @@ public class MilestoneWorkflow(IMilestoneRepository milestones, TimeProvider tim
                 if (next is null)
                     return ServiceProblem.Conflict(
                         "Milestone has open tasks",
-                        $"Milestone {id} still has {open.Count} open task(s) and there is no next milestone to move them to. " +
-                        "Pass moveOpenTasksTo (the id of the milestone to move them to) in the body, or create another milestone first.");
+                        Messages.NoNextMilestone(id, open.Count));
 
                 targetId = next.Id;
             }
@@ -156,7 +154,7 @@ public class MilestoneWorkflow(IMilestoneRepository milestones, TimeProvider tim
             var target = await milestones.GetForUpdateAsync(targetId.Value, ct);
             if (target is null || target.Status == MilestoneStatus.Reached)
                 return (moveOpenTasksTo is not null ? await CheckTargetAsync(id, targetId.Value, ct) : null)
-                    ?? ServiceProblem.Conflict("Milestone has changed", $"Milestone {targetId} changed while milestone {id} was being reached. Try again.");
+                    ?? ServiceProblem.Conflict("Milestone has changed", Messages.ChangedWhileReaching(targetId.Value, id));
             milestones.MarkChanged(target);
 
             foreach (var task in open)
@@ -191,7 +189,7 @@ public class MilestoneWorkflow(IMilestoneRepository milestones, TimeProvider tim
         await milestones.HasTasksAsync(id, ct)
             ? ServiceProblem.Conflict(
                 "Milestone has tasks",
-                "Move its tasks to another milestone, or take them off it, first.")
+                Messages.MilestoneHasTasks)
             : null;
 
     // Checks a create (milestoneId null) or update. `currentStatus` is the stored status of the milestone
@@ -205,23 +203,23 @@ public class MilestoneWorkflow(IMilestoneRepository milestones, TimeProvider tim
         // Only POST /reach reaches a milestone. One that already is Reached may keep that status.
         if (request.Status == MilestoneStatus.Reached && currentStatus != MilestoneStatus.Reached)
             errors.Add(nameof(MilestoneRequest.Status),
-                "A milestone is reached with POST /api/milestones/{id}/reach. Use Planned or Active here.");
+                Messages.ReachWithPost);
 
         if (request.GroupId is { } groupId && !await milestones.GroupExistsAsync(groupId, ct))
-            errors.Add(nameof(MilestoneRequest.GroupId), $"Group {groupId} does not exist.");
+            errors.Add(nameof(MilestoneRequest.GroupId), Messages.DoNotExist(RefKind.Group, [groupId]));
 
         if (request.FinishTaskId is { } finishId)
         {
             const string field = nameof(MilestoneRequest.FinishTaskId);
             var task = await milestones.GetTaskAsync(finishId, ct);
             if (task is null)
-                errors.Add(field, $"Task {finishId} does not exist.");
+                errors.Add(field, Messages.DoNotExist(RefKind.Task, [finishId]));
             else if (milestoneId is null || task.MilestoneId != milestoneId)
-                errors.Add(field, $"Task {finishId} does not point at this milestone. Give it this milestone first.");
+                errors.Add(field, Messages.FinishTaskElsewhere(finishId));
             else if (task.Status == StatusType.Cancelled)
-                errors.Add(field, $"Task {finishId} is Cancelled, so it can't finish the milestone.");
+                errors.Add(field, Messages.FinishTaskCancelled(finishId));
             else if (!string.IsNullOrWhiteSpace(task.Recurrence))
-                errors.Add(field, $"Task {finishId} repeats, so completing it never makes it Done. Pick a task that doesn't repeat.");
+                errors.Add(field, Messages.FinishTaskRepeats(finishId));
         }
 
         if (!errors.IsEmpty) return errors.ToProblem();
@@ -230,7 +228,7 @@ public class MilestoneWorkflow(IMilestoneRepository milestones, TimeProvider tim
         if (await milestones.NameTakenAsync(request.GroupId, name, milestoneId, ct))
             return ServiceProblem.Conflict(
                 "Milestone name already used",
-                $"A milestone called \"{name}\" already exists in the same group.");
+                Messages.MilestoneNameUsed(name));
 
         return null;
     }
@@ -241,14 +239,14 @@ public class MilestoneWorkflow(IMilestoneRepository milestones, TimeProvider tim
         const string field = nameof(ReachMilestoneRequest.MoveOpenTasksTo);
 
         if (target == id)
-            return ServiceProblem.Validation(field, "A milestone's open tasks cannot be moved to the milestone itself.");
+            return ServiceProblem.Validation(field, Messages.MoveToSameMilestone);
 
         var milestone = await milestones.GetAsync(target, ct);
         if (milestone is null)
-            return ServiceProblem.Validation(field, $"Milestone {target} does not exist.");
+            return ServiceProblem.Validation(field, Messages.DoNotExist(RefKind.Milestone, [target]));
 
         if (milestone.Status == MilestoneStatus.Reached)
-            return ServiceProblem.Validation(field, $"Milestone {target} is already Reached, so it can't take open tasks.");
+            return ServiceProblem.Validation(field, Messages.AlreadyReached(target));
 
         return null;
     }
