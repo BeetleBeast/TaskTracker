@@ -1,5 +1,6 @@
 <script lang="ts">
   import GroupMark from '../../components/GroupMark.svelte'
+  import { t } from '../../i18n'
   import { isFilterActive } from '../../lib/filter'
   import { groupOptions } from '../../lib/groups'
   import { data } from '../../state/data.svelte'
@@ -18,12 +19,12 @@
     {#each options as { id, label } (id)}
       {@const group = groupsById.get(id)!}
       <li>
-        <button type="button" aria-haspopup="dialog" title={group.shared?.role === 'member' ? `Shared by ${group.shared.ownerName}` : 'Edit, archive or delete'} onclick={(event) => void openGroup(id, event.currentTarget)}>
+        <button type="button" aria-haspopup="dialog" title={group.shared?.role === 'member' ? t.manage.sharedBy(group.shared.ownerName) : t.views.editGroup} onclick={(event) => void openGroup(id, event.currentTarget)}>
           <!-- The name is written next to the mark, so screen readers need it only once. -->
           <span aria-hidden="true"><GroupMark groups={[group]} /></span>
           <span>{label}</span>
           {#if group.shared}
-            <span class="whose">{group.shared.role === 'owner' ? 'shared' : `by ${group.shared.ownerName}`}</span>
+            <span class="whose">{group.shared.role === 'owner' ? t.views.shared : t.views.byOwner(group.shared.ownerName)}</span>
           {/if}
           <span class="empty">{taskCounts?.get(id) ?? group.taskCount}</span>
         </button>
@@ -34,21 +35,21 @@
 
 <section>
   <div class="head">
-    <h2 tabindex="-1" data-focus="groups">Groups</h2>
-    <button type="button" class="link" aria-haspopup="dialog" onclick={(event) => openPopover('group', event.currentTarget)}>+ New</button>
+    <h2 tabindex="-1" data-focus="groups">{t.tasks.facts.groups}</h2>
+    <button type="button" class="link" aria-haspopup="dialog" onclick={(event) => openPopover('group', event.currentTarget)}>{t.views.newMore}</button>
   </div>
   {#if data.groups.length === 0}
-    <p class="empty">{data.loading ? 'Loading…' : data.archivedGroups.length ? 'Every group is archived.' : 'No groups yet.'}</p>
+    <p class="empty">{data.loading ? t.form.loading : data.archivedGroups.length ? t.views.everyArchived : t.manage.noGroupsYet}</p>
   {:else}
     <!-- A group's taskCount comes from the API unfiltered, so say so rather than let it pass as filtered. -->
     {#if isFilterActive(filter)}
-      <p class="empty">These counts ignore the search and filter.</p>
+      <p class="empty">{t.views.countsIgnore}</p>
     {/if}
     {@render groupChips(groupOptions(data.groups))}
   {/if}
   {#if data.archivedGroups.length > 0}
     <details class="more">
-      <summary>Archived ({data.archivedGroups.length})</summary>
+      <summary>{t.views.archivedCount(data.archivedGroups.length)}</summary>
       <!-- Labelled from every group, so an archived child still shows its parent. -->
       {@render groupChips(groupOptions(allGroups).filter((o) => groupsById.get(o.id)?.archived))}
     </details>

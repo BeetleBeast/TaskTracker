@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import type { TaskQuery } from '../api/tasks'
 import { OPEN_STATUSES, type Milestone, type Task } from '../api/types'
 import { combineQueries } from './filter'
@@ -63,9 +64,8 @@ export async function loadUndated(
 export function milestoneDays(targetDate: string | null, today: Date): string | null {
   if (!targetDate) return null
   const days = daysBetween(localDate(today), targetDate.slice(0, 10))
-  if (days === 0) return 'due today'
-  const n = Math.abs(days)
-  return `${n} ${n === 1 ? 'day' : 'days'} ${days > 0 ? 'left' : 'late'}`
+  if (days === 0) return t.views.dueToday
+  return t.views.daysFromTarget(Math.abs(days), days < 0)
 }
 
 /** How many tasks the No date card shows before "Show all". */

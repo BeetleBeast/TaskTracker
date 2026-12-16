@@ -1,3 +1,5 @@
+import { t } from '../i18n'
+import { formatDate } from '../i18n/format'
 /* The days a date picker offers first, as YYYY-MM-DD in local time. */
 
 export type DayPick = { label: string; date: string }
@@ -12,10 +14,10 @@ export function dayPicks(now: Date): DayPick[] {
   const toFriday = (5 - day + 7) % 7 || 7
   const toMonday = (1 - day + 7) % 7 || 7
   return [
-    { label: 'Today', date: iso(now) },
-    { label: 'Tomorrow', date: iso(plus(now, 1)) },
-    { label: 'Friday', date: iso(plus(now, toFriday)) },
-    { label: 'Next week', date: iso(plus(now, toMonday)) },
+    { label: t.tasks.days.today, date: iso(now) },
+    { label: t.tasks.days.tomorrow, date: iso(plus(now, 1)) },
+    { label: t.tasks.days.friday, date: iso(plus(now, toFriday)) },
+    { label: t.tasks.days.nextWeek, date: iso(plus(now, toMonday)) },
   ]
 }
 
@@ -25,5 +27,5 @@ export function dayLabel(date: string, now = new Date()): string {
   const [y, m, d] = date.split('-').map(Number)
   const value = new Date(y, m - 1, d)
   const year = y === now.getFullYear() ? undefined : 'numeric'
-  return value.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year })
+  return formatDate(value, { weekday: 'short', day: 'numeric', month: 'short', year })
 }

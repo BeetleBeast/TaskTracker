@@ -1,13 +1,18 @@
+import { t } from '../i18n'
 import { api } from '../api/client'
-import { createGroup } from '../api/groups'
+import { createGroup, setMember } from '../api/groups'
 import { createMilestone } from '../api/milestones'
 import { createTask } from '../api/tasks'
-import { OPEN_STATUSES, type Task } from '../api/types'
+import { OPEN_STATUSES, type Group, type Task } from '../api/types'
 import { reasonOf } from '../api/unwrap'
 import { groupRequest, milestoneRequest, taskRequest, validateGroup, validateMilestone, validateTask } from '../lib/forms'
-import { bump, loadReference } from './data.svelte'
+import { offersPeople, withPerson } from '../lib/new-people'
+import { bump, data, loadReference } from './data.svelte'
+import { openGroup } from './manage.svelte'
 import { clearDraft, closePopover, drafts, popover, submission, unseenFailures } from './popover.svelte'
-import { handleApiError } from './session.svelte'
+import { handleApiError, session } from './session.svelte'
+import { sharing } from './sharing.svelte'
+import { statusNotice } from './status-changes.svelte'
 import { openTask } from './task-popover.svelte'
 
 type Kind = 'task' | 'group' | 'milestone'
@@ -24,7 +29,7 @@ async function submit(kind: Kind, invalid: string[], create: () => Promise<unkno
   } catch (e) {
     // On a 401 the draft and the popover stay, to be sent again after signing in.
     if (!handleApiError(e)) {
-      const message = [`Could not add the ${kind}.`, reasonOf(e)].filter(Boolean).join(' ')
+      const message = [t.form.addFailed[kind], reasonOf(e)].filter(Boolean).join(' ')
       console.error(message, e)
       form.problems = [message]
       if (popover.open !== kind) unseenFailures.add(kind)
@@ -62,13 +67,50 @@ export async function submitTask(client = api, mode: AddMode = 'close'): Promise
   if (mode === 'open' && created) await openTask((created as Task).id, opener, client)
 }
 
-export async function submitGroup(client = api): Promise<void> {
+/** True once the group is there, also when not everyone could be added to it. */
+export async function submitGroup(client = api): Promise<boolean> {
   const draft = drafts.group
-  if (await submit('group', validateGroup(draft), () => createGroup(groupRequest(draft), client))) await refresh(client)
+  const opener = popover.opener
+  const people = offersPeople(session.accountsOn, draft.parentId, data.groups)
+    ? withPerson(draft.members, draft.username, draft.coOwner)
+    : []
+  let created: Group | null = null
+  const failed: string[] = []
+  const create = async () => {
+    const group = (created = await createGroup(groupRequest(draft), client))
+    // The group is there now, so nothing from here on may fail the add: pressing again would make another.
+    for (const person of people) {
+      try {
+        await setMember(group.id, person, client)
+      } catch (e) {
+        handleApiError(e)
+        console.error(`Could not add ${person.username} to the group.`, e)
+        failed.push([t.changes.addedButNot(person.username), reasonOf(e) || t.changes.couldNotBeDone].join(' '))
+      }
+    }
+  }
+  if (!(await submit('group', validateGroup(draft), create))) return false
+  await refresh(client)
+  if (failed.length > 0 && created) showNotAdded((created as Group).id, failed.join(' '), opener, client)
+  return true
 }
 
-export async function submitMilestone(client = api): Promise<void> {
+/** The new group's own window has People, where the rest can be added. */
+function showNotAdded(groupId: number, message: string, opener: HTMLElement | null, client: typeof api): void {
+  // Another window was opened while this ran: it stays.
+  if (popover.open !== null) {
+    statusNotice.undoable = false
+    statusNotice.message = message
+    return
+  }
+  Object.assign(sharing, { groupId, people: null, problem: message })
+  void openGroup(groupId, opener, client)
+}
+
+export async function submitMilestone(client = api): Promise<boolean> {
   const draft = drafts.milestone
   const create = () => createMilestone(milestoneRequest(draft), client)
-  if (await submit('milestone', validateMilestone(draft), create)) await refresh(client)
+  if (!(await submit('milestone', validateMilestone(draft), create))) return false
+  await refresh(client)
+  return true
 }

@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import type { components } from '../api/schema'
 
 /* Reminders as typed: an amount and a unit before the due or scheduled date. */
@@ -27,9 +28,9 @@ export const reminderDtos = (rows: readonly ReminderRow[]): ReminderDto[] =>
 
 export function validateReminders(rows: readonly ReminderRow[]): string[] {
   const problems: string[] = []
-  if (rows.length > MAX_REMINDERS) problems.push(`A task can have at most ${MAX_REMINDERS} reminders.`)
-  if (rows.some((row) => !/^\d+$/.test(row.amount.trim()))) problems.push('A reminder needs a whole number of 0 or more.')
-  else if (rows.some((row) => minutesOf(row) > YEAR)) problems.push('A reminder can be at most a year before.')
+  if (rows.length > MAX_REMINDERS) problems.push(t.tasks.reminders.tooMany(MAX_REMINDERS))
+  if (rows.some((row) => !/^\d+$/.test(row.amount.trim()))) problems.push(t.tasks.reminders.wholeNumber)
+  else if (rows.some((row) => minutesOf(row) > YEAR)) problems.push(t.tasks.reminders.tooEarly)
   return problems
 }
 
@@ -41,10 +42,8 @@ export const reminderKey = (dtos: readonly ReminderDto[]): string =>
     .join(',')
 
 export function reminderLabel({ minutesBefore, of }: ReminderDto): string {
-  const date = of === 'Scheduled' ? 'scheduled' : 'due'
+  const anchor = of === 'Scheduled' ? 'Scheduled' : 'Due'
   const [row] = reminderRows([{ minutesBefore }])
-  if (row.amount === '0') return `At the ${date} time`
-  const n = Number(row.amount)
-  const unit = n === 1 ? row.unit.slice(0, -1) : row.unit
-  return `${n} ${unit} before ${date}`
+  if (row.amount === '0') return t.tasks.reminders.atTime(anchor)
+  return t.tasks.reminders.before(Number(row.amount), row.unit, anchor)
 }

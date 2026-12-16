@@ -1,6 +1,8 @@
 // Asking for an account on the sign-in screen. Whether that is offered is the server's say: only with accounts on
 // and an admin there to approve it. The web app only: the phone app just signs in.
 
+import { t } from '../i18n'
+import { language } from '../i18n/language'
 import { apiBase } from '../phone/config'
 
 export const signup = $state({ open: false })
@@ -23,17 +25,17 @@ export async function signUp(
     const response = await fetchFn(`${apiBase}/api/account/signup`, {
       method: 'POST',
       credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'Accept-Language': language },
       body: JSON.stringify(details),
     })
     if (response.status === 202) return null
-    if (response.status === 429) return 'Too many attempts, try again in a minute.'
+    if (response.status === 429) return t.account.tooMany
     if (response.status === 400 || response.status === 409) {
       const { detail } = ((await response.json().catch(() => ({}))) ?? {}) as { detail?: unknown }
       if (typeof detail === 'string') return detail
     }
-    return `Sign-up failed (${response.status}).`
+    return t.account.signUpFailed(response.status)
   } catch {
-    return 'Could not reach the server.'
+    return t.account.noServer
   }
 }

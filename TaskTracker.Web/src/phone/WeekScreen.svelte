@@ -1,6 +1,7 @@
 <script lang="ts">
   import { countTasks, listTasks } from '../api/tasks'
   import type { Task } from '../api/types'
+  import { t } from '../i18n'
   import { localDate } from '../lib/dashboard'
   import { dayName, dueLine, type Week } from '../lib/week'
   import { data } from '../state/data.svelte'
@@ -85,15 +86,15 @@
   const SWIPE = 80
 
   function ontouchstart(event: TouchEvent) {
-    const t = event.touches[0]
-    start = { x: t.clientX, y: t.clientY, top: scroller?.scrollTop ?? 0 }
+    const touch = event.touches[0]
+    start = { x: touch.clientX, y: touch.clientY, top: scroller?.scrollTop ?? 0 }
   }
 
   function ontouchmove(event: TouchEvent) {
     if (!start) return
-    const t = event.touches[0]
-    const dy = t.clientY - start.y
-    pull = start.top <= 0 && dy > 0 && Math.abs(dy) > Math.abs(t.clientX - start.x) ? Math.min(dy, PULL * 1.5) : 0
+    const touch = event.touches[0]
+    const dy = touch.clientY - start.y
+    pull = start.top <= 0 && dy > 0 && Math.abs(dy) > Math.abs(touch.clientX - start.x) ? Math.min(dy, PULL * 1.5) : 0
   }
 
   // Passive listeners: the list scrolls as usual; these only watch.
@@ -115,8 +116,8 @@
 
   function ontouchend(event: TouchEvent) {
     if (!start) return
-    const t = event.changedTouches[0]
-    const [dx, dy] = [t.clientX - start.x, t.clientY - start.y]
+    const touch = event.changedTouches[0]
+    const [dx, dy] = [touch.clientX - start.x, touch.clientY - start.y]
     if (pull >= PULL) void load()
     else if (Math.abs(dx) > SWIPE && Math.abs(dx) > Math.abs(dy) * 1.5 && !offline) offset = Math.max(0, offset + (dx < 0 ? 1 : -1))
     pull = 0
@@ -124,15 +125,15 @@
   }
 </script>
 
-<section class="screen" aria-label="Week">
+<section class="screen" aria-label={t.phone.week}>
   <header>
-    <h1>{offset === 0 ? `Today, ${dayName(today, true)}` : week ? `${dayName(week.days[0].day, true)} to ${dayName(week.days[6].day, true)}` : 'Week'}</h1>
+    <h1>{offset === 0 ? t.phone.todayOn(dayName(today, true)) : week ? t.views.range(dayName(week.days[0].day, true), dayName(week.days[6].day, true)) : t.phone.week}</h1>
     <div class="sub">
-      <span>{offset === 0 ? 'This week' : offset === 1 ? 'Next week' : `In ${offset} weeks`}</span>
+      <span>{offset === 0 ? t.views.thisWeek : offset === 1 ? t.views.nextWeek : t.phone.inWeeks(offset)}</span>
       {#if !offline}
         <span class="arrows">
-          <button type="button" aria-label="Week before" disabled={offset === 0} onclick={() => (offset = Math.max(0, offset - 1))}>‹</button>
-          <button type="button" aria-label="Week after" onclick={() => offset++}>›</button>
+          <button type="button" aria-label={t.phone.weekBefore} disabled={offset === 0} onclick={() => (offset = Math.max(0, offset - 1))}>‹</button>
+          <button type="button" aria-label={t.phone.weekAfter} onclick={() => offset++}>›</button>
         </span>
       {/if}
     </div>
@@ -142,19 +143,19 @@
 
   <div class="scroll" bind:this={scroller}>
     {#if pull > 0}
-      <p class="pull" style:height="{pull}px">{pull >= PULL ? 'Release to refresh' : 'Pull to refresh'}</p>
+      <p class="pull" style:height="{pull}px">{pull >= PULL ? t.phone.releaseToRefresh : t.phone.pullToRefresh}</p>
     {/if}
 
     {#if failed && !week}
       <div class="empty-state">
-        <p>Can’t reach the server, and there is no copy of the week on this phone yet.</p>
-        <button type="button" onclick={() => void load()}>Try again</button>
+        <p>{t.phone.noWeekCopy}</p>
+        <button type="button" onclick={() => void load()}>{t.phone.tryAgain}</button>
       </div>
     {:else if !week}
-      <p class="quiet" aria-busy="true">{loading ? 'Loading…' : ''}</p>
+      <p class="quiet" aria-busy="true">{loading ? t.form.loading : ''}</p>
     {:else}
       {#if week.overdue.length > 0}
-        <h2 class="overdue">! {week.overdue.length} overdue</h2>
+        <h2 class="overdue">! {t.views.overdueCount(week.overdue.length)}</h2>
         <ul>
           {#each week.overdue as task (task.id)}
             <TaskRow {task} overdue pending={pendingOf(task)} note={noteOf(task, null)} onopen={(el) => open(task, el)} onprogress={() => progress(task)} />
@@ -163,9 +164,9 @@
       {/if}
 
       {#each week.days as { day, tasks }, index (day)}
-        <h2>{offset === 0 && index === 0 ? 'Today' : dayName(day, false)}</h2>
+        <h2>{offset === 0 && index === 0 ? t.tasks.days.today : dayName(day, false)}</h2>
         {#if tasks.length === 0}
-          <p class="quiet">Nothing planned</p>
+          <p class="quiet">{t.phone.nothingPlanned}</p>
         {:else}
           <ul>
             {#each tasks as task (task.id)}
@@ -177,7 +178,7 @@
 
       {#if week.undated.length > 0}
         <button type="button" class="fold" aria-expanded={undatedOpen} onclick={() => (undatedOpen = !undatedOpen)}>
-          No date <span class="count">{week.undated.length}</span> <span aria-hidden="true">{undatedOpen ? '⌃' : '⌄'}</span>
+          {t.form.noDate} <span class="count">{week.undated.length}</span> <span aria-hidden="true">{undatedOpen ? '⌃' : '⌄'}</span>
         </button>
         {#if undatedOpen}
           <ul>

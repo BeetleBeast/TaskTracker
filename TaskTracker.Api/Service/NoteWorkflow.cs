@@ -46,9 +46,9 @@ public class NoteWorkflow(INoteRepository notes, TimeProvider time)
     {
         body = text?.Trim() ?? string.Empty;
         if (body.Length == 0)
-            return "The Body field is required and cannot be empty.";
+            return Messages.NoteBodyRequired;
         if (body.Length > TaskNote.MaxBodyLength)
-            return $"The Body field can be at most {TaskNote.MaxBodyLength} characters (after trimming spaces).";
+            return Messages.TooLongTrimmed("Body", TaskNote.MaxBodyLength);
         return null;
     }
 }

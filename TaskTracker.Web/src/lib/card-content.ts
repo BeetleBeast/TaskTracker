@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import type { Milestone, Task } from '../api/types'
 
 /** The most lines a card grows by to show what is in a task. */
@@ -29,10 +30,10 @@ export function cardContent(task: Source): CardContent | null {
   const description = (task.description ?? '').replace(/\s+/g, ' ').trim()
   const links = task.links?.length ?? 0
   const info = [
-    task.location ? `At ${task.location}` : '',
+    task.location ? t.tasks.card.at(task.location) : '',
     (task.tags ?? []).map((tag) => `#${tag}`).join(' '),
-    links === 0 ? '' : `${links} ${links === 1 ? 'link' : 'links'}`,
-    task.waitingOn ? `Waiting on ${task.waitingOn}` : '',
+    links === 0 ? '' : t.tasks.card.links(links),
+    task.waitingOn ? t.tasks.card.waitingOn(task.waitingOn) : '',
   ]
     .filter(Boolean)
     .join(' · ')
@@ -47,5 +48,5 @@ export function finishBadge(
 ): string | null {
   const m = milestones.find((m) => m.finishTaskId === task.id && m.status !== 'Reached')
   if (!m) return null
-  return m.openBesideFinish > 0 ? `⚑ ${m.name} · waits on ${m.openBesideFinish}` : `⚑ ${m.name}`
+  return m.openBesideFinish > 0 ? t.tasks.card.finishWaits(m.name, m.openBesideFinish) : `⚑ ${m.name}`
 }

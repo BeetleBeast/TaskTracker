@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { t } from '../../i18n'
+  import { formatDateTime } from '../../i18n/format'
   import type { NoteKind } from '../../api/tasks'
   import { addTaskNote, extras } from '../../state/task-extras.svelte'
 
@@ -10,7 +12,7 @@
 
   const notes = $derived(extras.of === taskId ? [...extras.notes].reverse() : [])
   const when = (value: string) =>
-    new Date(value).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+    formatDateTime(new Date(value), { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 
   async function add() {
     if (await addTaskNote(taskId, body, kind)) {
@@ -28,23 +30,23 @@
 </script>
 
 <div class="add">
-  <textarea rows="2" maxlength="4000" placeholder="Add a note…" aria-label="New note" bind:value={body} {onkeydown}></textarea>
+  <textarea rows="2" maxlength="4000" placeholder={t.form.addNotePlaceholder} aria-label={t.form.newNote} bind:value={body} {onkeydown}></textarea>
   <div class="row">
-    <select aria-label="Kind of note" bind:value={kind}>
-      <option value={null}>Note</option>
-      {#each KINDS as k (k)}<option value={k}>{k}</option>{/each}
+    <select aria-label={t.form.kindOfNote} bind:value={kind}>
+      <option value={null}>{t.form.note}</option>
+      {#each KINDS as k (k)}<option value={k}>{t.form.noteKinds[k]}</option>{/each}
     </select>
-    <span class="hint">Notes cannot be changed once added.</span>
-    <button type="button" disabled={extras.busy || !body.trim()} onclick={add}>Add note</button>
+    <span class="hint">{t.form.notesStay}</span>
+    <button type="button" disabled={extras.busy || !body.trim()} onclick={add}>{t.form.addNote}</button>
   </div>
 </div>
 {#if notes.length === 0}
-  <p class="empty">No notes yet.</p>
+  <p class="empty">{t.form.noNotes}</p>
 {:else}
   <ul>
     {#each notes as note (note.id)}
       <li>
-        <p>{note.body}{#if note.kind}<span class="kind">{note.kind}</span>{/if}</p>
+        <p>{note.body}{#if note.kind}<span class="kind">{t.form.noteKinds[note.kind]}</span>{/if}</p>
         <small>{when(note.createdAt)}</small>
       </li>
     {/each}

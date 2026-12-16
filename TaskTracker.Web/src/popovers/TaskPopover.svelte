@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte'
+  import { t } from '../i18n'
   import { buttonsFor, canSkip, type MoveButton } from '../lib/status-moves'
   import { canDelete } from '../lib/sharing'
   import { patchOf } from '../lib/task-edit'
@@ -81,33 +82,33 @@
 
   const moveLabel = (button: MoveButton) =>
     // 'Cancel' alone would read as closing the window.
-    button.label === 'Cancel' ? 'Cancel task' : button.label === 'Complete' ? 'Complete ✓' : button.label
+    button.label === 'Cancel' ? t.form.cancelTask : button.label === 'Complete' ? t.form.completeMark : t.tasks.moves[button.label]
 </script>
 
 {#if editor.loading}
-  <p>Loading…</p>
+  <p>{t.form.loading}</p>
 {:else if !task || !editor.form}
   <FormProblems problems={editor.problems} />
 {:else}
   <form class="window" {onsubmit}>
     {#if editor.changedElsewhere}
-      <p class="error" role="alert">This task changed elsewhere. Check and save again.</p>
+      <p class="error" role="alert">{t.form.changedElsewhere}</p>
     {/if}
     {#if locked}
-      <p class="locked">This task is done. Reopen it to change more than its groups, milestone, assignee, blockers and links.</p>
+      <p class="locked">{t.form.locked}</p>
     {/if}
     <div class="cols">
       <div class="main">
         {#if parent}
           <button type="button" class="back link" onclick={() => show(parent.id)}>← {parent.title}</button>
         {:else if task.hiddenParent}
-          <p class="locked">Part of a private task</p>
+          <p class="locked">{t.form.privateParent}</p>
         {/if}
         <input
           class="title"
           type="text"
           autocomplete="off"
-          aria-label="Title"
+          aria-label={t.form.title}
           aria-required="true"
           disabled={locked}
           bind:value={editor.form.title}
@@ -115,25 +116,25 @@
         <textarea
           class="description"
           rows="3"
-          aria-label="Description"
-          placeholder="Add a description…"
+          aria-label={t.form.description}
+          placeholder={t.form.addDescription}
           disabled={locked}
           bind:value={editor.form.description}
         ></textarea>
         <Subtasks {task} onshow={show} />
 
-        <div class="tabs" role="tablist" aria-label="More about this task">
+        <div class="tabs" role="tablist" aria-label={t.form.about}>
           <button type="button" role="tab" aria-selected={tab === 'notes'} onclick={() => (tab = 'notes')}>
-            Notes{extras.of === task.id && extras.notes.length ? ` ${extras.notes.length}` : ''}
+            {t.form.notes}{extras.of === task.id && extras.notes.length ? ` ${extras.notes.length}` : ''}
           </button>
           <button type="button" role="tab" aria-selected={tab === 'links'} onclick={() => (tab = 'links')}>
-            Links{task.links.length ? ` ${task.links.length}` : ''}
+            {t.form.links}{task.links.length ? ` ${task.links.length}` : ''}
           </button>
-          <button type="button" role="tab" aria-selected={tab === 'history'} onclick={() => (tab = 'history')}>History</button>
+          <button type="button" role="tab" aria-selected={tab === 'history'} onclick={() => (tab = 'history')}>{t.form.history}</button>
         </div>
         <div role="tabpanel" class="tab-body">
           {#if extras.loadFailed && tab !== 'links'}
-            <p class="error" role="alert">Could not load the notes and history.</p>
+            <p class="error" role="alert">{t.form.extrasFailed}</p>
           {/if}
           {#if tab === 'notes'}
             <Notes taskId={task.id} />
@@ -161,43 +162,43 @@
         {/if}
         {#if others.length > 0}
           <Dropdown disabled={editor.saving || statusNotice.busy}>
-            {#snippet label()}Move ▾{/snippet}
+            {#snippet label()}{t.form.move}{/snippet}
             {#snippet children(close)}
               {#each others as button (button.label)}
                 <button type="button" class="option" onclick={() => (close(), move(button))}>{moveLabel(button)}</button>
               {/each}
               {#if canSkip(task)}
-                <button type="button" class="option" onclick={() => (close(), skip())}>Skip this time</button>
+                <button type="button" class="option" onclick={() => (close(), skip())}>{t.tasks.menu.skip}</button>
               {/if}
             {/snippet}
           </Dropdown>
         {/if}
         <span class="spacer"></span>
         {#if unsaved > 0}
-          <span class="unsaved">{unsaved} unsaved {unsaved === 1 ? 'change' : 'changes'}</span>
-          <button type="button" class="quiet" onclick={discardTask}>Discard</button>
-          <button type="submit" disabled={editor.saving}>Save</button>
+          <span class="unsaved">{t.form.unsaved(unsaved)}</span>
+          <button type="button" class="quiet" onclick={discardTask}>{t.form.discard}</button>
+          <button type="submit" disabled={editor.saving}>{t.common.save}</button>
         {:else}
-          <button type="button" class="quiet" onclick={closeTask}>Close</button>
+          <button type="button" class="quiet" onclick={closeTask}>{t.common.close}</button>
         {/if}
-        <Dropdown class="quiet" title="More actions">
-          {#snippet label()}<span aria-hidden="true">⋯</span><span class="sr-only">More actions</span>{/snippet}
+        <Dropdown class="quiet" title={t.form.moreActions}>
+          {#snippet label()}<span aria-hidden="true">⋯</span><span class="sr-only">{t.form.moreActions}</span>{/snippet}
           {#snippet children(close)}
             {#if confirmingDelete}
-              <p class="confirm">Delete “{task.title}”? This cannot be undone.</p>
-              <button type="button" class="option danger" disabled={editor.saving} onclick={() => (close(), deleteOpenTask())}>Delete</button>
-              <button type="button" class="option" onclick={() => (confirmingDelete = false)}>Keep it</button>
+              <p class="confirm">{t.form.confirmDelete(task.title)}</p>
+              <button type="button" class="option danger" disabled={editor.saving} onclick={() => (close(), deleteOpenTask())}>{t.common.delete}</button>
+              <button type="button" class="option" onclick={() => (confirmingDelete = false)}>{t.tasks.menu.keep(1)}</button>
             {:else}
               <button type="button" class="option" disabled={editor.saving} onclick={() => (close(), duplicateOpenTask(true))}>
-                Duplicate {#if hasSubtasks}<span class="hint">with subtasks</span>{/if}
+                {t.tasks.menu.duplicate} {#if hasSubtasks}<span class="hint">{t.form.withSubtasks}</span>{/if}
               </button>
               {#if hasSubtasks}
                 <button type="button" class="option" disabled={editor.saving} onclick={() => (close(), duplicateOpenTask(false))}>
-                  Duplicate <span class="hint">without subtasks</span>
+                  {t.tasks.menu.duplicate} <span class="hint">{t.form.withoutSubtasks}</span>
                 </button>
               {/if}
               {#if canDelete(task)}
-                <button type="button" class="option danger" onclick={() => (confirmingDelete = true)}>Delete…</button>
+                <button type="button" class="option danger" onclick={() => (confirmingDelete = true)}>{t.tasks.menu.deleteMore}</button>
               {/if}
             {/if}
           {/snippet}
@@ -324,8 +325,8 @@
     flex: 1;
   }
 
-  /* The narrowest phones: closer, so that the last button stays on the line. */
-  @media (max-width: 22rem) {
+  /* Phones: closer, so that the last button stays on the line, also with the longer Dutch and French words. */
+  @media (max-width: 26rem) {
     .actions {
       gap: 0.25rem;
     }

@@ -1,5 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte'
+  import { t } from '../i18n'
+  import { list } from '../i18n/format'
   import { changedFields, groupBlockers, groupFormOf, parentChoices } from '../lib/manage'
   import { canManage, parentsFor, projectOf } from '../lib/sharing'
   import { data } from '../state/data.svelte'
@@ -46,8 +48,6 @@
     untrack(() => (askingDelete = false))
   })
 
-  const sentence = (parts: string[]) =>
-    parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`
 
   function onsubmit(event: SubmitEvent) {
     event.preventDefault()
@@ -71,40 +71,40 @@
 </script>
 
 {#if !group || !editor.form}
-  {#if editor.loading}<p>Loading…</p>{/if}
+  {#if editor.loading}<p>{t.form.loading}</p>{/if}
   <FormProblems problems={editor.problems} />
 {:else if !canManage(live ?? undefined)}
   <div class="manage">
     <h3 class="title">{group.name}</h3>
     {#if group.description}<p>{group.description}</p>{/if}
-    <p class="note">Shared by {shared?.ownerName ?? 'someone'}</p>
+    <p class="note">{t.manage.sharedBy(shared?.ownerName)}</p>
     {#if session.accountsOn && live}<Sharing group={live} />{/if}
     <div class="row actions">
-      <button type="button" class="link" onclick={showOnBoard}>Show on the Board ›</button>
+      <button type="button" class="link" onclick={showOnBoard}>{t.manage.showOnBoard}</button>
       <span class="spacer"></span>
-      <button type="button" class="quiet" onclick={closeGroup}>Close</button>
+      <button type="button" class="quiet" onclick={closeGroup}>{t.common.close}</button>
     </div>
   </div>
 {:else}
   <div class="manage editing">
     <form id={formId} {onsubmit}>
       {#if editor.changedElsewhere}
-        <p class="error" role="alert">This group changed elsewhere. Check and try again.</p>
+        <p class="error" role="alert">{t.manage.groupChanged}</p>
       {/if}
       {#if group.archived}
-        <p class="note">Archived: hidden from the views and pickers. Its tasks stay in it.</p>
+        <p class="note">{t.manage.archivedNote}</p>
       {/if}
-      <input class="big-input" type="text" autocomplete="off" aria-label="Group name" aria-required="true" bind:value={editor.form.name} />
-      <textarea rows="2" maxlength="500" aria-label="Description" placeholder="What is it for?" bind:value={editor.form.description}></textarea>
+      <input class="big-input" type="text" autocomplete="off" aria-label={t.manage.groupName} aria-required="true" bind:value={editor.form.name} />
+      <textarea rows="2" maxlength="500" aria-label={t.manage.description} placeholder={t.manage.groupFor} bind:value={editor.form.description}></textarea>
       <ColorPicker bind:value={editor.form.color} except={group.id} />
-      {#if shared && shared.role !== 'owner'}<p class="note">Shared by {shared.ownerName}</p>{/if}
+      {#if shared && shared.role !== 'owner'}<p class="note">{t.manage.sharedBy(shared.ownerName)}</p>{/if}
       {#if !fixed}
       <div class="chip-row">
-        <Dropdown class="chip" filled={editor.form.parentId !== null} title="Put it inside another group">
-          {#snippet label()}↳ {parentName ? `Inside: ${parentName}` : 'Top level'}{/snippet}
+        <Dropdown class="chip" filled={editor.form.parentId !== null} title={t.manage.putInside}>
+          {#snippet label()}↳ {parentName ? t.manage.inside(parentName) : t.manage.topLevel}{/snippet}
           {#snippet children(close)}
             {#if shared?.role !== 'coOwner'}
-              <button type="button" class="option" role="menuitemradio" aria-checked={editor.form?.parentId === null} onclick={() => ((editor.form!.parentId = null), close())}>Top level</button>
+              <button type="button" class="option" role="menuitemradio" aria-checked={editor.form?.parentId === null} onclick={() => ((editor.form!.parentId = null), close())}>{t.manage.topLevel}</button>
             {/if}
             {#each parents as { id, label } (id)}
               <button type="button" class="option" role="menuitemradio" aria-checked={editor.form?.parentId === id} onclick={() => ((editor.form!.parentId = id), close())}>{label}</button>
@@ -121,50 +121,49 @@
     {#if session.accountsOn && live}<Sharing group={live} />{/if}
 
     {#if askingDelete}
-      <div class="ask" role="group" aria-label="Delete this group" tabindex="-1" {@attach (node) => node.focus()}>
+      <div class="ask" role="group" aria-label={t.manage.deleteGroup} tabindex="-1" {@attach (node) => node.focus()}>
         {#if blockers.length === 0}
-          <p>Delete “{group.name}”? This cannot be undone.</p>
+          <p>{t.manage.confirmDelete(group.name)}</p>
           <div class="row">
-            <button type="button" class="danger" disabled={editor.busy} onclick={() => void deleteOpenGroup()}>Delete</button>
-            <button type="button" onclick={() => (askingDelete = false)}>Keep it</button>
+            <button type="button" class="danger" disabled={editor.busy} onclick={() => void deleteOpenGroup()}>{t.common.delete}</button>
+            <button type="button" onclick={() => (askingDelete = false)}>{t.manage.keepIt}</button>
           </div>
         {:else}
           <p>
-            “{group.name}” can’t be deleted yet: it has {sentence(blockers)} directly in it. Move or remove
-            {group.archived ? 'those first.' : 'those first, or archive it instead.'}
+            {(group.archived ? t.manage.cantDeleteGroup : t.manage.cantDeleteGroupArchive)(group.name, list(blockers))}
           </p>
           {#if subgroups.length > 0 || milestones.length > 0}
             <ul class="holding">
               {#each subgroups as sub (sub.id)}
-                <li><button type="button" onclick={() => show(openGroup(sub.id, popover.opener))}><span>{sub.name}</span> <span>Subgroup</span></button></li>
+                <li><button type="button" onclick={() => show(openGroup(sub.id, popover.opener))}><span>{sub.name}</span> <span>{t.manage.subgroup}</span></button></li>
               {/each}
               {#each milestones as milestone (milestone.id)}
-                <li><button type="button" onclick={() => show(openMilestone(milestone.id, popover.opener))}><span>{milestone.name}</span> <span>Milestone</span></button></li>
+                <li><button type="button" onclick={() => show(openMilestone(milestone.id, popover.opener))}><span>{milestone.name}</span> <span>{t.manage.milestone}</span></button></li>
               {/each}
             </ul>
           {/if}
           {#if group.taskCount > 0}
             {#if group.archived}
-              <p class="note">Unarchive it to take its tasks out: an archived group is not offered in a task’s Groups.</p>
+              <p class="note">{t.manage.unarchiveFirst}</p>
             {:else}
-              <p class="note">Open a task to take it out of the group.</p>
+              <p class="note">{t.manage.openToTakeOut}</p>
             {/if}
             {#if editor.holdingFailed}
-              <p class="error" role="alert">Could not load its tasks.</p>
+              <p class="error" role="alert">{t.manage.tasksUnread}</p>
             {:else if editor.holding}
               <HoldingTasks tasks={editor.holding.tasks} total={editor.holding.total} />
             {:else}
-              <p class="note">Loading its tasks…</p>
+              <p class="note">{t.manage.tasksLoading}</p>
             {/if}
           {/if}
           <div class="row">
             {#if !group.archived}
-              <button type="button" disabled={editor.busy} onclick={() => void setGroupArchived(true)}>Archive instead</button>
+              <button type="button" disabled={editor.busy} onclick={() => void setGroupArchived(true)}>{t.manage.archiveInstead}</button>
               {#if group.taskCount > 0}
-                <button type="button" class="link" onclick={showOnBoard}>Show on the Board ›</button>
+                <button type="button" class="link" onclick={showOnBoard}>{t.manage.showOnBoard}</button>
               {/if}
             {/if}
-            <button type="button" onclick={() => (askingDelete = false)}>Keep it</button>
+            <button type="button" onclick={() => (askingDelete = false)}>{t.manage.keepIt}</button>
           </div>
         {/if}
       </div>
@@ -172,17 +171,17 @@
 
     <div class="row actions">
       <button type="button" disabled={editor.busy} onclick={() => void setGroupArchived(!group.archived)}>
-        {group.archived ? 'Unarchive' : 'Archive'}
+        {group.archived ? t.manage.unarchive : t.manage.archive}
       </button>
       {#if !fixed}
-        <button type="button" class="quiet danger" aria-expanded={askingDelete} onclick={() => (askingDelete = !askingDelete)}>Delete…</button>
+        <button type="button" class="quiet danger" aria-expanded={askingDelete} onclick={() => (askingDelete = !askingDelete)}>{t.tasks.menu.deleteMore}</button>
       {/if}
       <span class="spacer"></span>
       {#if unsaved > 0}
-        <button type="button" class="quiet" onclick={discardGroup}>Discard</button>
-        <button type="submit" form={formId} class="primary" disabled={editor.busy}>Save</button>
+        <button type="button" class="quiet" onclick={discardGroup}>{t.form.discard}</button>
+        <button type="submit" form={formId} class="primary" disabled={editor.busy}>{t.common.save}</button>
       {:else}
-        <button type="button" class="quiet" onclick={closeGroup}>Close</button>
+        <button type="button" class="quiet" onclick={closeGroup}>{t.common.close}</button>
       {/if}
     </div>
   </div>

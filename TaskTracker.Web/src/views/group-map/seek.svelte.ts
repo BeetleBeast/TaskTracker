@@ -1,3 +1,4 @@
+import { t } from '../../i18n'
 import type { Task } from '../../api/types'
 import { isFilterActive, toTaskQuery } from '../../lib/filter'
 import { notFoundText, offMapReason } from '../../lib/group-map/find'
@@ -49,7 +50,7 @@ export class Seek {
     }
     this.#task = task
     this.#filtering = filtering()
-    this.note = `Looking for “${task.title}”…`
+    this.note = t.views.lookingFor(task.title)
     this.#host.schedule()
   }
 
@@ -64,7 +65,7 @@ export class Seek {
     if (this.#task !== task || found.state === 'stale') return
     this.#task = null
     if (found.state !== 'found') {
-      const name = data.groups.find((g) => g.id === found.main)?.name ?? 'No group'
+      const name = data.groups.find((g) => g.id === found.main)?.name ?? t.manage.noGroup
       this.note = notFoundText(task.title, found.state, name, isFilterActive({ ...filter, search: '' }))
       return
     }

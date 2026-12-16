@@ -1,3 +1,4 @@
+import { t } from '../../i18n'
 import type { Task } from '../../api/types'
 import { gesture, releaseVelocity, type PanSample } from '../../lib/group-map/camera'
 import { edgeVelocity, loadedText, movedPast, rectBetween } from '../../lib/group-map/drag'
@@ -292,7 +293,7 @@ export class MapPointer {
     selectMany(ids)
     this.note = group
       ? loadedText(group.name, ids.length, map.stats.get(group.id)?.open)
-      : loadedText('No group', ids.length)
+      : loadedText(t.manage.noGroup, ids.length)
   }
 
   onkeydown = (event: KeyboardEvent) => {

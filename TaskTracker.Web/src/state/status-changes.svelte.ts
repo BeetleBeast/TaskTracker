@@ -1,3 +1,5 @@
+import { t } from '../i18n'
+import { formatDate } from '../i18n/format'
 import { api, UnauthorizedError } from '../api/client'
 import { completeTask, deleteTask, patchTask, placeTask, reopenTask, skipTask } from '../api/tasks'
 import type { Status, Task, TaskPatch } from '../api/types'
@@ -75,7 +77,7 @@ async function each<T extends { id: number }, R = Change>(
         else {
           console.error('Could not change a task.', e)
           outcome.refused++
-          outcome.reason ||= (e instanceof HalfUndone ? e.message : reasonOf(e)) || 'it could not be saved.'
+          outcome.reason ||= (e instanceof HalfUndone ? e.message : reasonOf(e)) || t.changes.notSavedReason
         }
       }
     }
@@ -84,22 +86,21 @@ async function each<T extends { id: number }, R = Change>(
   return outcome
 }
 
+/** The day a repeating task is next due, or null when it moved on without one. */
 const nextDue = (task: Task) =>
-  task.dueDate
-    ? `next due ${new Date(task.dueDate).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}`
-    : 'moved to its next time'
+  task.dueDate ? formatDate(new Date(task.dueDate), { day: 'numeric', month: 'short' }) : null
 
 function summary(changes: Change[], to: Status): string {
   if (changes.length === 0) return ''
   const repeated = to === 'Done' ? changes.filter((c) => c.after.status !== 'Done') : []
   if (changes.length === 1) {
     const [{ before, after }] = changes
-    if (repeated.length === 1) return `“${before.title}” repeats: ${nextDue(after)}.`
-    if (to === 'Done') return `Completed “${before.title}”.`
-    return `Moved “${before.title}” to ${STATUS_LABELS[to]}.`
+    if (repeated.length === 1) return t.changes.repeats(before.title, nextDue(after))
+    if (to === 'Done') return t.changes.completed(before.title)
+    return t.changes.movedTo(before.title, STATUS_LABELS[to])
   }
-  const did = to === 'Done' ? `Completed ${changes.length} tasks.` : `Moved ${changes.length} tasks to ${STATUS_LABELS[to]}.`
-  return repeated.length === 0 ? did : `${did} ${repeated.length} of them repeat and moved to their next date.`
+  const did = to === 'Done' ? t.changes.completedMany(changes.length) : t.changes.movedMany(changes.length, STATUS_LABELS[to])
+  return repeated.length === 0 ? did : `${did} ${t.changes.someRepeat(repeated.length)}`
 }
 
 /** Takes in what saved, and has every view load again. */
@@ -147,7 +148,7 @@ export async function moveTasks(tasks: Task[], to: Status, wait?: Wait, client =
     const finishing = new Set(finishHolds(gate.send, data.milestones).map((m) => m.finishTaskId))
     const others = gate.send.filter((t) => !finishing.has(t.id))
     const finishers = gate.send.filter((t) => finishing.has(t.id))
-    statusNotice.message = gate.send.length > 0 ? `Saving ${gate.send.length}…` : ''
+    statusNotice.message = gate.send.length > 0 ? t.changes.saving(gate.send.length) : ''
 
     const step = async (before: Task): Promise<Change> => {
       try {
@@ -156,7 +157,7 @@ export async function moveTasks(tasks: Task[], to: Status, wait?: Wait, client =
         // The milestones read here were out of date: ask now, as the server sees it.
         if (to !== 'Done' || !isNotReady(e)) throw e
         const choice = await askAfterRefusal(before, client)
-        if (!choice) throw new HalfUndone(`“${before.title}” was kept open: its milestone still has open tasks.`)
+        if (!choice) throw new HalfUndone(t.changes.keptOpen(before.title))
         return { before, after: await completeTask(before, client, choice.moveTo) }
       }
     }
@@ -175,16 +176,16 @@ export async function moveTasks(tasks: Task[], to: Status, wait?: Wait, client =
     )
     statusNotice.message = [
       summary(outcome.changes, to),
-      reached.length === 1 ? `Milestone “${reached[0].name}” is reached.` : reached.length > 1 ? `${reached.length} milestones are reached.` : '',
+      reached.length === 1 ? t.changes.milestoneReached(reached[0].name) : reached.length > 1 ? t.changes.milestonesReached(reached.length) : '',
       keptOpen.length === 1
-        ? `“${keptOpen[0].title}” was kept open: its milestone still has open tasks.`
+        ? t.changes.keptOpen(keptOpen[0].title)
         : keptOpen.length > 1
-          ? `${keptOpen.length} finish tasks were kept open: their milestones still have open tasks.`
+          ? t.changes.keptOpenMany(keptOpen.length)
           : '',
-      cannot > 0 ? `${cannot} cannot move there.` : '',
-      outcome.refused > 0 ? `${outcome.refused} ${outcome.refused === 1 ? 'was' : 'were'} not changed: ${outcome.reason}` : '',
-      left > 0 ? `${left} were left for another go.` : '',
-      ignored ? 'Another change was asked for while this one saved: do it again.' : '',
+      cannot > 0 ? t.changes.cannotMove(cannot) : '',
+      outcome.refused > 0 ? t.changes.notChanged(outcome.refused, outcome.reason) : '',
+      left > 0 ? t.views.leftForAnother(left) : '',
+      ignored ? t.changes.askedWhileSaving : '',
     ]
       .filter(Boolean)
       .join(' ')
@@ -207,13 +208,13 @@ export async function skipOccurrence(task: Task, client = api): Promise<void> {
     const after = await skipTask(task, client)
     statusNotice.message =
       after.status === 'Done'
-        ? `Skipped “${task.title}”. That was its last time, so it is now Done.`
-        : `Skipped “${task.title}”: ${nextDue(after)}.`
+        ? t.changes.skippedLast(task.title)
+        : t.changes.skipped(task.title, nextDue(after))
     saved([{ before: task, after }])
   } catch (e) {
     if (handleApiError(e)) return
     console.error('Could not skip the task.', e)
-    statusNotice.message = [`Could not skip “${task.title}”.`, reasonOf(e)].filter(Boolean).join(' ')
+    statusNotice.message = [t.changes.couldNotSkip(task.title), reasonOf(e)].filter(Boolean).join(' ')
     // It may be refused because it changed elsewhere.
     bump()
   } finally {
@@ -230,7 +231,7 @@ export async function deleteTasks(tasks: Task[], client = api): Promise<void> {
 
   statusNotice.busy = true
   statusNotice.undoable = false
-  statusNotice.message = `Deleting ${batch.length}…`
+  statusNotice.message = t.changes.deleting(batch.length)
   try {
     // Each different one is named: tasks are kept for more than one reason.
     const reasons = new Set<string>()
@@ -251,11 +252,11 @@ export async function deleteTasks(tasks: Task[], client = api): Promise<void> {
     const gone = outcome.changes
     for (const task of gone) selected.delete(task.id)
     statusNotice.message = [
-      gone.length === 1 ? `Deleted “${gone[0].title}”.` : gone.length > 1 ? `Deleted ${gone.length} tasks.` : '',
+      gone.length === 1 ? t.form.deleted(gone[0].title) : gone.length > 1 ? t.changes.deletedMany(gone.length) : '',
       outcome.refused > 0
-        ? `${outcome.refused} ${outcome.refused === 1 ? 'was' : 'were'} kept: ${[...reasons].filter(Boolean).join(' ') || outcome.reason}`
+        ? t.changes.keptNotDeleted(outcome.refused, [...reasons].filter(Boolean).join(' ') || outcome.reason)
         : '',
-      left > 0 ? `${left} were left for another go.` : '',
+      left > 0 ? t.views.leftForAnother(left) : '',
     ]
       .filter(Boolean)
       .join(' ')
@@ -269,20 +270,21 @@ export async function deleteTasks(tasks: Task[], client = api): Promise<void> {
 
 const shortDay = (value: string) => {
   const [year, month, date] = value.slice(0, 10).split('-').map(Number)
-  return new Date(year, month - 1, date).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+  return formatDate(new Date(year, month - 1, date), { day: 'numeric', month: 'short' })
 }
 
 type Field = 'priority' | 'dueDate'
 
 function fieldSummary(changes: Change[], field: Field, value: number | string | null): string {
   if (changes.length === 0) return ''
-  const one = changes.length === 1 ? `“${changes[0].before.title}”` : null
-  const those = one ?? `${changes.length} tasks`
+  const one = changes.length === 1 ? changes[0].before.title : null
   if (field === 'priority') {
-    return value === null ? `Cleared the priority of ${those}.` : `Set ${those} to ${priorityLabel(Number(value))}.`
+    return value === null
+      ? t.changes.clearedPriority(one, changes.length)
+      : t.changes.setPriority(one, changes.length, priorityLabel(Number(value)))
   }
-  if (value === null) return `Removed the due date of ${those}.`
-  return `${those} ${one ? 'is' : 'are'} now due ${shortDay(String(value))}.`
+  if (value === null) return t.changes.removedDue(one, changes.length)
+  return t.changes.nowDue(one, changes.length, shortDay(String(value)))
 }
 
 /** A due date is given as a day: each task keeps its own time on it, or ends the day without one. */
@@ -300,7 +302,7 @@ async function saveEdits(edits: Edit[], summary: (changes: Change[]) => string, 
   last = []
   statusNotice.busy = true
   statusNotice.undoable = false
-  statusNotice.message = `Saving ${batch.length}…`
+  statusNotice.message = t.changes.saving(batch.length)
   try {
     const outcome = await each(batch, async ({ task: before, patch }) => ({
       before,
@@ -311,8 +313,8 @@ async function saveEdits(edits: Edit[], summary: (changes: Change[]) => string, 
     statusNotice.message = [
       summary(outcome.changes),
       ...notes,
-      outcome.refused > 0 ? `${outcome.refused} ${outcome.refused === 1 ? 'was' : 'were'} not changed: ${outcome.reason}` : '',
-      edits.length > batch.length ? `${edits.length - batch.length} were left for another go.` : '',
+      outcome.refused > 0 ? t.changes.notChanged(outcome.refused, outcome.reason) : '',
+      edits.length > batch.length ? t.views.leftForAnother(edits.length - batch.length) : '',
     ]
       .filter(Boolean)
       .join(' ')
@@ -326,7 +328,7 @@ async function saveEdits(edits: Edit[], summary: (changes: Change[]) => string, 
   }
 }
 
-const finishedNote = (n: number) => (n > 0 ? `${n} finished ${n === 1 ? 'task was left as it is' : 'tasks were left as they are'}.` : '')
+const finishedNote = (n: number) => (n > 0 ? t.changes.finishedLeft(n) : '')
 
 /** Gives the open tasks that differ this priority or due date. A finished one is left as it is. */
 export async function editTasks(tasks: Task[], field: Field, value: number | string | null, client = api): Promise<void> {
@@ -344,15 +346,13 @@ export async function editTasks(tasks: Task[], field: Field, value: number | str
 
 function planSummary(changes: Change[], day: string | null): string {
   if (changes.length === 0) return ''
-  const those = changes.length === 1 ? `“${changes[0].before.title}”` : `${changes.length} tasks`
-  if (day === null) return `Removed the planned day of ${those}.`
-  return `Planned ${those} for ${dayName(day, daysBetween(dayText(new Date()), day) > 6)}.`
+  const one = changes.length === 1 ? changes[0].before.title : null
+  if (day === null) return t.changes.removedPlanned(one, changes.length)
+  return t.changes.plannedFor(one, changes.length, dayName(day, daysBetween(dayText(new Date()), day) > 6))
 }
 
 function keptNote(kept: Task[]): string {
-  const one = kept.length === 1
-  const what = kept.every((task) => task.dueDate) ? 'a due date' : 'a due or follow-up date'
-  return kept.length === 0 ? '' : `${kept.length} ${one ? 'has' : 'have'} ${what} and ${one ? 'stays' : 'stay'} on it.`
+  return kept.length === 0 ? '' : t.changes.keepsDate(kept.length, kept.every((task) => task.dueDate))
 }
 
 /**
@@ -389,11 +389,11 @@ export async function reorderTask(task: Task, place: Place, client = api): Promi
   statusNotice.message = ''
   try {
     await placeTask(task.id, place, client)
-    statusNotice.message = `Reordered “${task.title}”.`
+    statusNotice.message = t.changes.reordered(task.title)
   } catch (e) {
     if (handleApiError(e)) return
     console.error('Could not reorder the task.', e)
-    statusNotice.message = [`Could not reorder “${task.title}”.`, reasonOf(e)].filter(Boolean).join(' ')
+    statusNotice.message = [t.changes.couldNotReorder(task.title), reasonOf(e)].filter(Boolean).join(' ')
   } finally {
     statusNotice.busy = false
   }
@@ -419,7 +419,7 @@ async function takeBack({ before, after, revert }: Change, client: typeof api): 
   } catch (e) {
     if (e instanceof UnauthorizedError) throw e
     updateTasks([reopened])
-    const left = `It was reopened as To do, but not moved back to ${STATUS_LABELS[before.status]}.`
+    const left = t.changes.reopenedNotMoved(STATUS_LABELS[before.status])
     throw new HalfUndone([left, reasonOf(e)].filter(Boolean).join(' '))
   }
 }
@@ -430,14 +430,14 @@ export async function undoMove(client = api): Promise<void> {
   last = []
   statusNotice.busy = true
   statusNotice.undoable = false
-  statusNotice.message = `Undoing ${changes.length}…`
+  statusNotice.message = t.changes.undoing(changes.length)
   try {
     const outcome = await each(
       changes.map((change) => ({ id: change.after.id, change })),
       async ({ change }) => ({ before: change.after, after: await takeBack(change, client) }),
     )
     statusNotice.message =
-      outcome.refused === 0 ? 'Undone.' : `${outcome.refused} could not be put back: ${outcome.reason}`
+      outcome.refused === 0 ? t.changes.undone : t.changes.notPutBack(outcome.refused, outcome.reason)
     updateTasks(outcome.changes.map((c) => c.after))
     // A refused one is not as the views show it either: it changed elsewhere, or was left half way.
     if (outcome.changes.length + outcome.refused > 0) bump()

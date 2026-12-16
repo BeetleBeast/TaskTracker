@@ -45,7 +45,7 @@ public partial class TaskWorkflow
 
         var missing = wanted.Where(id => !batch.ContainsKey(id)).Order().ToList();
         if (missing.Count > 0)
-            errors.Add(nameof(BulkCompleteRequest.Ids), DoNotExist("Task", missing));
+            errors.Add(nameof(BulkCompleteRequest.Ids), Messages.DoNotExist(RefKind.Task, missing));
 
         if (!errors.IsEmpty)
             return errors.ToProblem();
@@ -91,7 +91,7 @@ public partial class TaskWorkflow
         }
 
         foreach (var id in stuck)
-            refused[id] = $"Task {id} is in a loop of tasks in this request that wait for each other (a subtask for its parent, a task for its blocker), or waits for one, so it can't go first.";
+            refused[id] = Messages.WaitsInLoop(id);
 
         // Whatever was completed before this is only in memory: nothing is saved, and the work is dropped with the request.
         if (refused.Count > 0)
@@ -110,7 +110,7 @@ public partial class TaskWorkflow
         if (await SaveGuard.SaveAsync(() => tasks.SaveChangesAsync(ct), null, What, recheck: async () =>
             {
                 var gone = wanted.Except(await tasks.GetExistingTaskIdsAsync(wanted, ct)).Order().ToList();
-                return gone.Count > 0 ? ServiceProblem.Validation(nameof(BulkCompleteRequest.Ids), DoNotExist("Task", gone)) : null;
+                return gone.Count > 0 ? ServiceProblem.Validation(nameof(BulkCompleteRequest.Ids), Messages.DoNotExist(RefKind.Task, gone)) : null;
             }) is { } failed)
             return failed;
 
@@ -121,7 +121,7 @@ public partial class TaskWorkflow
     private static ServiceProblem RefusedBatch(IReadOnlyList<int> refusedIds, Dictionary<int, string> why) =>
         ServiceProblem.Conflict(
             BatchRefused,
-            "Nothing was completed. " + string.Join(" ", refusedIds.Select(id => why[id])),
+            Messages.NothingCompleted(string.Join(" ", refusedIds.Select(id => why[id]))),
             refusedIds.ToDictionary(id => id.ToString(), id => new[] { why[id] }));
 
     // The open work of the tasks in a batch: read for all of them up front, in a fixed number of

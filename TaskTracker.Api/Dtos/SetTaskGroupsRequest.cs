@@ -12,7 +12,7 @@ namespace TaskTracker.Api.Dtos
         public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
         {
             if (GroupIds is { } ids && ids.Distinct().Count() > TaskInput.MaxGroups)
-                yield return new ValidationResult($"A task can be in at most {TaskInput.MaxGroups} groups.", [nameof(GroupIds)]);
+                yield return new ValidationResult(Messages.TooManyGroups(TaskInput.MaxGroups), [nameof(GroupIds)]);
         }
     }
 }

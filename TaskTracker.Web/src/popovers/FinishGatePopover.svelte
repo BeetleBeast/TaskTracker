@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte'
+  import { t } from '../i18n'
   import { createMilestone } from '../api/milestones'
   import { reasonOf } from '../api/unwrap'
   import { dayLabel } from '../lib/day-picks'
@@ -30,7 +31,6 @@
   let busy = $state(false)
   let answered = false
 
-  const tasksWord = (n: number) => (n === 1 ? 'task' : 'tasks')
 
   function answer(choice: { moveTo: number } | null) {
     answered = true
@@ -63,7 +63,7 @@
       answer({ moveTo: made.id })
     } catch (e) {
       if (handleApiError(e)) return
-      problems = [reasonOf(e) || 'Could not add the milestone.']
+      problems = [reasonOf(e) || t.form.addFailed.milestone]
     } finally {
       busy = false
     }
@@ -73,37 +73,36 @@
 {#if asking}
   <form class="manage" {onsubmit}>
     <p>
-      “{asking.finish.title}” finishes <strong>{asking.milestone.name}</strong>, which still has {asking.open.length} open
-      {tasksWord(asking.open.length)}:
+      {t.manage.finishes(asking.finish.title)} <strong>{asking.milestone.name}</strong>{t.manage.stillHas(asking.open.length)}
     </p>
     <ul class="open">
       {#each asking.open.slice(0, 12) as task (task.id)}
         <li><span class="title">{task.title}</span> <span class="note">{STATUS_LABELS[task.status]}</span></li>
       {/each}
     </ul>
-    {#if asking.open.length > 12}<p class="note">And {asking.open.length - 12} more.</p>{/if}
+    {#if asking.open.length > 12}<p class="note">{t.manage.andMore(asking.open.length - 12)}</p>{/if}
 
     <fieldset class="move">
-      <legend>Move them to</legend>
+      <legend>{t.manage.moveThemTo}</legend>
       {#if choices.length > 0}
         <label class="choice">
           <input type="radio" name="move-to" checked={!making} onchange={() => (making = false)} />
-          <select aria-label="Milestone to move them to" bind:value={moveTo} onfocus={() => (making = false)}>
+          <select aria-label={t.manage.milestoneToMoveTo} bind:value={moveTo} onfocus={() => (making = false)}>
             {#each choices as { id, label } (id)}
-              <option value={id}>{label}{id === next?.id ? ' (next)' : ''}</option>
+              <option value={id}>{id === next?.id ? t.manage.nextOne(label) : label}</option>
             {/each}
           </select>
         </label>
       {/if}
       <label class="choice">
         <input type="radio" name="move-to" checked={making} onchange={() => (making = true)} />
-        <span>A new milestone</span>
+        <span>{t.manage.aNewMilestone}</span>
       </label>
       {#if making}
         <div class="new">
           <!-- svelte-ignore a11y_autofocus -->
-          <input type="text" autocomplete="off" aria-label="New milestone name" placeholder="Name, such as v1.1" autofocus bind:value={name} />
-          <label class="date">Target date <input type="date" bind:value={targetDate} /></label>
+          <input type="text" autocomplete="off" aria-label={t.manage.newMilestoneName} placeholder={t.manage.newMilestoneHint} autofocus bind:value={name} />
+          <label class="date">{t.manage.targetDate} <input type="date" bind:value={targetDate} /></label>
           {#if targetDate}<span class="note">{dayLabel(targetDate)}</span>{/if}
         </div>
       {/if}
@@ -111,9 +110,9 @@
 
     <FormProblems {problems} />
     <div class="row actions">
-      <button type="submit" class="primary" disabled={busy || (!making && moveTo === null)}>Move &amp; finish</button>
+      <button type="submit" class="primary" disabled={busy || (!making && moveTo === null)}>{t.manage.moveAndFinish}</button>
       <span class="spacer"></span>
-      <button type="button" onclick={() => answer(null)}>Keep it open</button>
+      <button type="button" onclick={() => answer(null)}>{t.manage.keepOpen}</button>
     </div>
   </form>
 {/if}

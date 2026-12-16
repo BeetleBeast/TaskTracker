@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../../i18n'
   import FirstSteps from '../../components/FirstSteps.svelte'
   import { onDestroy, tick, untrack } from 'svelte'
   import { fade } from 'svelte/transition'
@@ -244,7 +245,7 @@
   // Keys, buttons and the task menu.
 
   function addSelectionToGroup(opener: HTMLElement | null) {
-    if (selected.size === 0) seek.note = 'Select tasks first, then press G to add them to a group.'
+    if (selected.size === 0) seek.note = t.views.selectThenG
     else {
       seek.note = ''
       openPopover('addToGroup', opener)
@@ -256,8 +257,8 @@
     if (bounds) {
       seek.stop()
       camera.flyTo(focusRect(bounds, camera.size))
-    } else if (selected.size === 0) seek.note = 'Select tasks first, then press F to show them.'
-    else seek.note = 'No selected task has a card on the map.'
+    } else if (selected.size === 0) seek.note = t.views.selectThenF
+    else seek.note = t.views.noCardSelected
   }
 
   function onwindowkeydown(event: KeyboardEvent) {
@@ -297,7 +298,7 @@
     // The button used goes away, and would take the focus with it.
     focusCard(taskId)
     const task = map.tasks.get(taskId)
-    if (changes.busy) seek.note = 'The last change is still saving. Try again.'
+    if (changes.busy) seek.note = t.views.savingTryAgain
     else if (task) void removeFromGroup(task, groupId)
   }
 
@@ -348,7 +349,7 @@
   const target = $derived(new Set(pointer.over))
   const preview = $derived(
     carried.length > 0 && pointer.over.length > 0
-      ? previewDrop(carried, pointer.over, parents, map.rects, (id) => groupsById.get(id)?.name ?? 'No group')
+      ? previewDrop(carried, pointer.over, parents, map.rects, (id) => groupsById.get(id)?.name ?? t.manage.noGroup)
       : null,
   )
   const landing = $derived(
@@ -390,7 +391,7 @@
     bind:this={surface}
     class={['surface', { dragging: pointer.panning, overview: lod === 'overview' }]}
     role="application"
-    aria-label="Map. Arrow keys move, plus and minus zoom, 0 shows everything, G adds the selected tasks to a group, F shows them. Zoomed far out, Tab goes through the groups and Enter zooms in."
+    aria-label={t.views.mapHelp}
     tabindex="0"
     bind:clientWidth={camera.width}
     bind:clientHeight={camera.height}
@@ -476,7 +477,7 @@
                       <!-- Three marks fit in the height of a card; past that, two and a count. -->
                       {@const shown = card.echoes.length > 3 ? 2 : card.echoes.length}
                       <span class={['echoes', { dimmed }]}>
-                        <span class="sr-only">Also in</span>
+                        <span class="sr-only">{t.views.alsoIn}</span>
                         {#each card.echoes.slice(0, shown) as echo (echo)}
                           {@const group = groupsById.get(echo)}
                           {#if group}
@@ -524,9 +525,9 @@
   <div class="messages">
     {#if map.error}
       <p class="error" role="alert">{map.error}</p>
-      <button type="button" onclick={reload}>Retry</button>
+      <button type="button" onclick={reload}>{t.views.retry}</button>
     {:else if !camera.ready || map.loadingSample}
-      <p role="status">Loading…</p>
+      <p role="status">{t.form.loading}</p>
     {/if}
     {#if pointer.note}
       <p role="status">{pointer.note}</p>
@@ -549,16 +550,16 @@
         aria-keyshortcuts="G"
         onclick={(event) => addSelectionToGroup(event.currentTarget)}
       >
-        Add to group
+        {t.views.addToGroup}
       </button>
     {/if}
     <button
       type="button"
-      title="Lay the groups out again"
+      title={t.views.layAgain}
       disabled={map.rects.size === 0 || map.loadingSample}
       onclick={onretidy}
     >
-      Re-tidy
+      {t.views.retidy}
     </button>
   </div>
 
@@ -606,7 +607,7 @@
     >
       <div class={['stack', { many: carried.length > 1 }]}>
         <span class="stack-title">{carried[0].title}</span>
-        <span class="count"><span class="sr-only">Tasks:</span> {carried.length}</span>
+        <span class="count"><span class="sr-only">{t.views.tasksSr}</span> {carried.length}</span>
       </div>
       {#if preview}
         <DropChip

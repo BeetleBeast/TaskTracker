@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../i18n'
   import type { Task } from '../api/types'
   import StatusGlyph from '../components/StatusGlyph.svelte'
   import { progressLabel, tally } from '../lib/subtasks'
@@ -29,26 +30,26 @@
 </script>
 
 {#if ours && (items.length > 0 || !locked || subtasks.loadFailed)}
-  <section aria-label="Subtasks">
-    <h3>{label ? `Subtasks · ${label}` : 'Subtasks'}</h3>
+  <section aria-label={t.form.subtasks}>
+    <h3>{label ? t.form.subtasksProgress(label) : t.form.subtasks}</h3>
     {#if count.total > 0}
       <div class="bar" aria-hidden="true"><span style:width="{(100 * count.done) / count.total}%"></span></div>
     {/if}
     {#if subtasks.loadFailed}
-      <p class="error" role="alert">Could not load the subtasks.</p>
+      <p class="error" role="alert">{t.form.subtasksFailed}</p>
     {/if}
     {#if items.length > 0}
       <ul>
         {#each items as sub (sub.id)}
           <li class:done={sub.status === 'Done'}>
             {#if sub.status === 'Cancelled'}
-              <span class="mark"><span class="dropped" role="img" aria-label="Cancelled" title="Cancelled"></span></span>
+              <span class="mark"><span class="dropped" role="img" aria-label={t.tasks.statuses.Cancelled} title={t.tasks.statuses.Cancelled}></span></span>
               <button type="button" class="title" onclick={() => onshow(sub.id)}><s>{sub.title}</s></button>
             {:else}
               <input
                 type="checkbox"
                 class="mark tick"
-                aria-label="{sub.title} done"
+                aria-label={t.form.subtaskDone(sub.title)}
                 checked={sub.status === 'Done'}
                 disabled={locked}
                 onclick={(event) => tick(event, sub)}
@@ -63,7 +64,7 @@
       </ul>
     {/if}
     {#if subtasks.total > items.length}
-      <p>Showing the first {items.length}.</p>
+      <p>{t.form.showingFirst(items.length)}</p>
     {/if}
     {#if !locked}
       <div class="add">
@@ -71,12 +72,12 @@
           type="text"
           autocomplete="off"
           maxlength="200"
-          aria-label="New subtask"
-          placeholder="Add a subtask…"
+          aria-label={t.form.newSubtask}
+          placeholder={t.form.addSubtask}
           bind:value={() => newTitles[task.id] ?? '', (value) => (newTitles[task.id] = value)}
           {onkeydown}
         />
-        <button type="button" disabled={subtasks.adding} onclick={() => addSubtask(task.id)}>Add</button>
+        <button type="button" disabled={subtasks.adding} onclick={() => addSubtask(task.id)}>{t.form.add}</button>
       </div>
       {#if subtasks.addProblem}
         <p class="error" role="alert">{subtasks.addProblem}</p>

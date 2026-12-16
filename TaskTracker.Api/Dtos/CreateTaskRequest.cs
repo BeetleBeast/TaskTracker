@@ -30,13 +30,13 @@ namespace TaskTracker.Api.Dtos
             // ahead of it. (A series that has run out becomes Done by being completed.)
             if (Status == StatusType.Done && !string.IsNullOrWhiteSpace(Recurrence))
                 yield return new ValidationResult(
-                    "A repeating task can't be created as Done: its series hasn't run. Create it without recurrence, or create it open and complete it.", [nameof(Status)]);
+                    Messages.RepeatingNotDone, [nameof(Status)]);
 
             if (CompletedAt is not null && Status != StatusType.Done)
                 yield return new ValidationResult(
-                    $"CompletedAt can only be set on a task created as Done, and this one would be {Status}.", [nameof(CompletedAt)]);
+                    Messages.CompletedAtOnlyDone(Status), [nameof(CompletedAt)]);
 
-            foreach (var result in ValidateWait(Status, "Create it with status Waiting to give it a wait."))
+            foreach (var result in ValidateWait(Status, Messages.CreateAsWaiting))
                 yield return result;
         }
     }

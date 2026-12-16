@@ -1,6 +1,7 @@
 // The phone app's native side: over-the-air updates of the screens, and the "Add task" shortcut. In a browser
 // (the preview) there is no native side, and all of this is skipped.
 
+import { t } from '../i18n'
 import { App } from '@capacitor/app'
 import { Capacitor, CapacitorHttp } from '@capacitor/core'
 import { CapacitorUpdater } from '@capgo/capacitor-updater'
@@ -78,10 +79,10 @@ export async function checkNow(): Promise<UpdateResult | 'unavailable'> {
     phone.needsInstall = result === 'needs-install'
     about.result =
       result === 'download'
-        ? 'New screens downloaded: they are used from the next start.'
+        ? t.phone.screensDownloaded
         : result === 'needs-install'
-          ? 'A new version of the app needs installing.'
-          : 'Up to date.'
+          ? t.phone.newVersion
+          : t.phone.upToDate
     return result
   } finally {
     about.checking = false

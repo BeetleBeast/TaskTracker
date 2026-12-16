@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../i18n'
   // Says what a change did, for 8 seconds, or for as long as it is `lasting`. It stays in the page while
   // empty, so that screen readers hear what is put into it.
   let {
@@ -24,7 +25,7 @@
     <div class="toast">
       <span>{message}</span>
       {#if onundo}
-        <button type="button" aria-keyshortcuts={shortcut} onclick={onundo}>Undo</button>
+        <button type="button" aria-keyshortcuts={shortcut} onclick={onundo}>{t.common.undo}</button>
       {/if}
     </div>
   {/if}

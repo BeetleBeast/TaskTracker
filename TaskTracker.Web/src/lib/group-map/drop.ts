@@ -1,3 +1,5 @@
+import { t } from '../../i18n'
+import { list } from '../../i18n/format'
 import { api, ChangedElsewhereError, UnauthorizedError } from '../../api/client'
 import { setTaskGroups } from '../../api/tasks'
 import type { Task } from '../../api/types'
@@ -143,29 +145,23 @@ export async function applyAddGroups(
 }
 
 /** "a", "a and b" or "a, b and c". */
-export const listOf = (names: string[]) =>
-  names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+export const listOf = (names: string[]) => list(names)
 
 /** What an undo did, in plain sentences. */
 export function summarizeUndo(r: DropResult): string {
   const saved = r.saved.length
-  const sentences = [
-    saved === 0
-      ? 'Nothing was undone.'
-      : `Undone: ${saved} ${saved === 1 ? 'task has its' : 'tasks have their'} earlier groups again.`,
-  ]
+  const sentences = [saved === 0 ? t.views.nothingUndone : t.views.undone(saved)]
   const changed = r.changedElsewhere.length
-  if (changed > 0) sentences.push(`${changed} changed elsewhere and ${changed === 1 ? 'was' : 'were'} skipped.`)
+  if (changed > 0) sentences.push(t.views.changedSkipped(changed))
   // Some of these stay undoable and some do not, so nothing is promised either way.
-  if (r.failed.length > 0) sentences.push(`${r.failed.length} could not be saved.`)
+  if (r.failed.length > 0) sentences.push(t.views.notSaved(r.failed.length))
   return sentences.join(' ')
 }
 
 /** What removing one group from one task did. */
 export function summarizeRemove(r: DropResult, groupName: string, title: string): string {
-  if (r.saved.length > 0) return `Removed ${groupName} from ${title}.`
-  const why = r.changedElsewhere.length > 0 ? 'it changed elsewhere' : 'it could not be saved'
-  return `Could not remove ${groupName} from ${title}: ${why}.`
+  if (r.saved.length > 0) return t.views.removedFrom(groupName, title)
+  return t.views.couldNotRemove(groupName, title, r.changedElsewhere.length > 0)
 }
 
 /** What taking one group off several tasks did. */
@@ -173,10 +169,10 @@ export function summarizeRemoveMany(r: DropResult, groupName: string): string {
   const saved = r.saved.length
   const elsewhere = r.changedElsewhere.length
   return [
-    saved > 0 ? `Removed ${groupName} from ${saved} ${saved === 1 ? 'task' : 'tasks'}.` : `${groupName} was not removed.`,
-    elsewhere > 0 ? `${elsewhere} changed elsewhere and ${elsewhere === 1 ? 'was' : 'were'} skipped.` : '',
-    r.failed.length > 0 ? `${r.failed.length} could not be saved.` : '',
-    r.capped > 0 ? `${r.capped} were left for another go.` : '',
+    saved > 0 ? t.views.removedFromMany(groupName, saved) : t.views.notRemoved(groupName),
+    elsewhere > 0 ? t.views.changedSkipped(elsewhere) : '',
+    r.failed.length > 0 ? t.views.notSaved(r.failed.length) : '',
+    r.capped > 0 ? t.views.leftForAnother(r.capped) : '',
   ]
     .filter(Boolean)
     .join(' ')
@@ -186,19 +182,11 @@ export function summarizeRemoveMany(r: DropResult, groupName: string): string {
 export function summarize(r: DropResult, groupNames: string[]): string {
   const names = listOf(groupNames)
   const saved = r.saved.length
-  const sentences = [
-    saved > 0 ? `Added ${names} to ${saved} ${saved === 1 ? 'task' : 'tasks'}.` : `Nothing was added to ${names}.`,
-  ]
-  const say = (count: number, one: string, more: string) => {
-    if (count > 0) sentences.push(`${count} ${count === 1 ? one : more}`)
-  }
-  const had = `already had ${groupNames.length === 1 ? 'it' : 'them'}.`
-  const tooMany = `would be in more than ${MAX_GROUPS} groups and`
-  const capped = `left out: at most ${BULK_CAP} tasks change at once.`
-  say(r.unchanged.length, had, had)
-  say(r.changedElsewhere.length, 'changed elsewhere and was skipped.', 'changed elsewhere and were skipped.')
-  say(r.tooMany.length, `${tooMany} was skipped.`, `${tooMany} were skipped.`)
-  say(r.failed.length, 'could not be saved.', 'could not be saved.')
-  say(r.capped, `more was ${capped}`, `more were ${capped}`)
+  const sentences = [saved > 0 ? t.views.added(names, saved) : t.views.nothingAdded(names)]
+  if (r.unchanged.length > 0) sentences.push(t.views.alreadyHad(r.unchanged.length, groupNames.length === 1))
+  if (r.changedElsewhere.length > 0) sentences.push(t.views.changedSkipped(r.changedElsewhere.length))
+  if (r.tooMany.length > 0) sentences.push(t.views.tooManySkipped(r.tooMany.length, MAX_GROUPS))
+  if (r.failed.length > 0) sentences.push(t.views.notSaved(r.failed.length))
+  if (r.capped > 0) sentences.push(t.views.cappedOut(r.capped, BULK_CAP))
   return sentences.join(' ')
 }

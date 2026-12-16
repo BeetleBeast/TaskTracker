@@ -1,4 +1,5 @@
 import { render } from 'svelte/server'
+import { loadIn } from '../i18n/load-in'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Task } from '../api/types'
 import { formOf } from '../lib/task-edit'
@@ -65,5 +66,18 @@ describe('TaskView', () => {
     expect(body).not.toContain('Half typed')
     expect(body).toContain('You have unsaved changes')
     expect(show()).not.toContain('unsaved changes')
+  })
+
+  it('reads in Dutch', async () => {
+    // The renderer too: it must be the same Svelte as the freshly loaded component's.
+    const [server, view, popover, list] = await loadIn('nl', () =>
+      Promise.all([import('svelte/server'), import('./TaskView.svelte'), import('../state/task-popover.svelte'), import('../state/subtasks.svelte')]),
+    )
+    popover.editor.task = task({ status: 'Done' })
+    popover.editor.form = formOf(popover.editor.task)
+    Object.assign(list.subtasks, { of: 1, items: [], total: 0, parent: null })
+    const body = server.render(view.default).body
+    for (const text of ['Klaar', 'Heropenen', 'Bewerken', 'Sluiten']) expect(body).toContain(text)
+    expect(body).not.toMatch(/>[^<]*\b(Done|Reopen|Edit|Close)\b/)
   })
 })

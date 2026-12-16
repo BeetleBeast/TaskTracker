@@ -25,11 +25,11 @@ public class Handover(TaskDbContext db)
 
         var members = await db.GroupMembers.IgnoreQueryFilters().AsNoTracking().Where(m => m.GroupId == groupId).ToListAsync(ct);
         if (members.All(m => m.UserId != newOwnerId))
-            return ServiceProblem.Validation("MemberId", "A project is handed to one of its members.");
+            return ServiceProblem.Validation("MemberId", Messages.HandOverToMember);
 
         if (await db.Groups.IgnoreQueryFilters().AnyAsync(g => g.OwnerId == newOwnerId && g.ParentId == null && g.Name == group.Name, ct))
             return ServiceProblem.Conflict("Group name already used",
-                $"The new owner already has a group called \"{group.Name}\". Rename one of the two first.");
+                Messages.NewOwnerHasGroup(group.Name));
 
         var links = await db.Groups.IgnoreQueryFilters().AsNoTracking().Where(g => g.OwnerId == from)
             .Select(g => new GroupLink(g.Id, g.ParentId)).ToListAsync(ct);
@@ -65,7 +65,7 @@ public class Handover(TaskDbContext db)
         foreach (var other in others)
             if (TasksIn(tree.SubtreeOf(other).ToArray()).Overlaps(tasks))
                 return ServiceProblem.Conflict("A task is in two shared projects",
-                    "A task of this project is in another shared project too. Take it out of one of them first.");
+                    Messages.TaskInTwoSharedProjects);
 
         var moved = tasks.ToArray();
         var milestones = await db.Milestones.IgnoreQueryFilters()

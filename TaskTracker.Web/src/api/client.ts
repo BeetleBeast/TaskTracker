@@ -1,3 +1,4 @@
+import { language } from '../i18n/language'
 import createClient, { type Middleware } from 'openapi-fetch'
 import { authFetch } from '../account/auth'
 import { requestCached, requestFailed, requestWorked } from '../state/health.svelte'
@@ -36,6 +37,8 @@ export const clientId = Math.random().toString(36).slice(2).padEnd(8, '0')
 const nameClient: Middleware = {
   onRequest({ request }) {
     request.headers.set(CLIENT_HEADER, clientId)
+    // What the server words its refusals in.
+    request.headers.set('Accept-Language', language)
     return request
   },
 }

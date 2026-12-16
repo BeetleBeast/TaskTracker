@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../../i18n'
   import { onDestroy } from 'svelte'
   import GroupMark from '../../components/GroupMark.svelte'
   import { groupOptions } from '../../lib/groups'
@@ -29,15 +30,15 @@
 </script>
 
 <!-- Folded, the Legend keeps its corner as a small pill, so it opens where it closed. -->
-<section aria-label="Legend" class={{ folded: !ui.keyOpen }}>
-  <button type="button" class="head" aria-expanded={ui.keyOpen} aria-controls="legend-entries" title={ui.keyOpen ? 'Hide the legend' : 'Show the legend'} onclick={toggle}>
-    <span>Legend</span>
+<section aria-label={t.views.legend} class={{ folded: !ui.keyOpen }}>
+  <button type="button" class="head" aria-expanded={ui.keyOpen} aria-controls="legend-entries" title={ui.keyOpen ? t.views.hideLegend : t.views.showLegend} onclick={toggle}>
+    <span>{t.views.legend}</span>
     <svg class="chevron" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M3 7.5 6 4.5l3 3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
   </button>
   {#if !ui.keyOpen}
     <!-- Only the head shows. -->
   {:else if data.groups.length === 0}
-    <p>{data.loading ? 'Loading…' : 'No groups yet.'}</p>
+    <p>{data.loading ? t.form.loading : t.manage.noGroupsYet}</p>
   {:else}
     <ul id="legend-entries">
       {#each groupOptions(data.groups) as { id, label } (id)}
@@ -47,7 +48,7 @@
             type="button"
             class={{ target: dropTarget === id }}
             data-group-id={id}
-            title="Show {label} on the map"
+            title={t.views.showOnMap(label)}
             onclick={() => onpick(id)}
             onpointerenter={() => highlight(id)}
             onpointerleave={() => highlight(null)}
@@ -59,9 +60,9 @@
             <span class="name">{label}</span>
             {#if stats}
               <span class="counts">
-                <span title="Open tasks">{stats.open}<span class="sr-only"> open</span></span>
+                <span title={t.views.openTasks}>{stats.open}<span class="sr-only"> {t.views.openWord}</span></span>
                 {#if stats.overdue > 0}
-                  <span class="overdue" title="Overdue tasks"><span aria-hidden="true">!</span>{stats.overdue}<span class="sr-only"> overdue</span></span>
+                  <span class="overdue" title={t.views.overdueTasks}><span aria-hidden="true">!</span>{stats.overdue}<span class="sr-only"> {t.views.overdueWord}</span></span>
                 {/if}
               </span>
             {/if}

@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Task } from '../api/types'
+  import { t } from '../i18n'
   import { resultHint } from '../lib/group-map/find'
   import { SEARCH_DEBOUNCE_MS } from '../lib/filter'
   import { groupsOf } from '../lib/groups'
@@ -16,6 +17,8 @@
   let list = $state<HTMLUListElement>()
   /** Whether the list is wanted: from typing or focusing until Escape, a choice or leaving. */
   let open = $state(false)
+
+  const words = t.shell.search
 
   /** A touch screen has no Ctrl+K to name. */
   const touch = globalThis.matchMedia?.('(hover: none)').matches === true
@@ -89,9 +92,9 @@
 <div class="search" bind:this={box} {onfocusout}>
   <input
     type="search"
-    aria-label="Search tasks"
+    aria-label={words.tasks}
     aria-keyshortcuts="Control+K"
-    placeholder={touch ? 'Search' : 'Search (Ctrl+K)'}
+    placeholder={touch ? words.placeholder : words.placeholderKeys}
     bind:this={input}
     bind:value={filter.search}
     onfocus={() => (open = true)}
@@ -105,19 +108,19 @@
     <div class="results" onmousedown={(event) => event.preventDefault()} onkeydown={onlistkeydown}>
       <p role="status">
         {#if !current}
-          Searching…
+          {words.searching}
         {:else if search.failed}
-          Could not search.
+          {words.failed}
         {:else if search.results.length === 0}
-          No matching tasks.
+          {words.none}
         {:else if search.total > search.results.length}
-          {search.results.length} of {search.total} matches. Choose one to go to it.
+          {words.some(search.results.length, search.total)}
         {:else}
-          Choose a task to go to it.
+          {words.choose}
         {/if}
       </p>
       {#if current && search.results.length > 0}
-        <ul aria-label="Matching tasks" bind:this={list}>
+        <ul aria-label={words.results} bind:this={list}>
           {#each search.results as task (task.id)}
             <li>
               <button type="button" onclick={() => pick(task)}>

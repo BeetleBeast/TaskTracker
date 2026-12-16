@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../i18n'
   import { closePopover } from '../state/popover.svelte'
   import { changePassword, MIN_PASSWORD } from '../state/session.svelte'
   import FormProblems from './FormProblems.svelte'
@@ -13,7 +14,7 @@
   async function onsubmit(event: SubmitEvent) {
     event.preventDefault()
     if (next !== again) {
-      problems = ['The two new passwords are not the same.']
+      problems = [t.account.passwordsDiffer]
       return
     }
     busy = true
@@ -26,29 +27,29 @@
 </script>
 
 {#if done}
-  <p role="status">Password changed. Other browsers and phones are signed out.</p>
+  <p role="status">{t.account.passwordChanged}</p>
   <div class="form-footer">
     <span></span>
-    <button type="button" class="primary" onclick={closePopover}>Close</button>
+    <button type="button" class="primary" onclick={closePopover}>{t.common.close}</button>
   </div>
 {:else}
   <form {onsubmit}>
     <label>
-      Current password
+      {t.account.currentPassword}
       <input type="password" autocomplete="current-password" required bind:value={current} />
     </label>
     <label>
-      New password
+      {t.account.newPassword}
       <input type="password" autocomplete="new-password" required minlength={MIN_PASSWORD} bind:value={next} />
     </label>
     <label>
-      New password again
+      {t.account.newPasswordAgain}
       <input type="password" autocomplete="new-password" required bind:value={again} />
     </label>
     <FormProblems {problems} />
     <div class="form-footer">
-      <span>At least {MIN_PASSWORD} characters.</span>
-      <button type="submit" class="primary" disabled={busy}>Change password</button>
+      <span>{t.account.atLeast(MIN_PASSWORD)}</span>
+      <button type="submit" class="primary" disabled={busy}>{t.account.changePassword}</button>
     </div>
   </form>
 {/if}

@@ -80,7 +80,7 @@ namespace TaskTracker.Api.Controllers
             // Binding refuses names that aren't in the enum, but accepts any number.
             if (!Enum.IsDefined(dates))
             {
-                ModelState.AddModelError(nameof(dates), $"'{dates:D}' is not a choice of dates. Use one of: {string.Join(", ", Enum.GetNames<CalendarDates>())}.");
+                ModelState.AddModelError(nameof(dates), Messages.NotADateChoice($"{dates:D}", string.Join(", ", Enum.GetNames<CalendarDates>())));
                 return ValidationProblem(ModelState);
             }
 
@@ -97,7 +97,7 @@ namespace TaskTracker.Api.Controllers
             var task = await calendar.FindTaskAsync(id, ct);
             if (task is null) return NotFound();
             if (task.DueDate is null && task.ScheduledDate is null)
-                return Problem(statusCode: StatusCodes.Status404NotFound, detail: "This task has no due or scheduled date.");
+                return Problem(statusCode: StatusCodes.Status404NotFound, detail: Messages.NoDueOrScheduled);
 
             return Calendar([task], CalendarDates.Both, $"task-{id}.ics");
         }

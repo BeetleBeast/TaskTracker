@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { t } from '../i18n'
+  import { formatDateTime } from '../i18n/format'
   import { tick, untrack } from 'svelte'
   import { getTask } from '../api/tasks'
   import type { Task } from '../api/types'
@@ -42,7 +44,7 @@
   )
 
   const when = (value: string) =>
-    new Date(value).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+    formatDateTime(new Date(value), { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 
   // Read again whenever something was saved.
   $effect(() => {
@@ -107,20 +109,20 @@
 <svelte:window {onkeydown} />
 
 {#if editor.loading}
-  <p>Loading…</p>
+  <p>{t.form.loading}</p>
 {:else if !task}
   <FormProblems problems={editor.problems} />
 {:else}
   <div class="window">
     {#if unsaved}
-      <p class="note">You have unsaved changes. <button type="button" class="link" onclick={startEditing}>Continue editing</button></p>
+      <p class="note">{t.form.unsavedChanges} <button type="button" class="link" onclick={startEditing}>{t.form.continueEditing}</button></p>
     {/if}
     <div class="cols">
       <div class="main">
         {#if parent}
           <button type="button" class="back link" onclick={() => show(parent.id)}>← {parent.title}</button>
         {:else if task.hiddenParent}
-          <p class="muted">Part of a private task</p>
+          <p class="muted">{t.form.privateParent}</p>
         {/if}
         <h3 class="title"><StatusGlyph status={task.status} size={18} /> <span>{task.title}</span></h3>
         {#if task.description}
@@ -128,8 +130,8 @@
         {/if}
 
         {#if items.length > 0}
-          <section aria-label="Subtasks">
-            <h4>Subtasks{count.total > 0 ? ` · ${progressLabel(count.done, count.total)}` : ''}</h4>
+          <section aria-label={t.form.subtasks}>
+            <h4>{count.total > 0 ? t.form.subtasksProgress(progressLabel(count.done, count.total)) : t.form.subtasks}</h4>
             <ul class="subtasks">
               {#each items as sub (sub.id)}
                 <li>
@@ -139,32 +141,32 @@
               {/each}
             </ul>
             {#if subtasks.total > items.length}
-              <p class="muted">Showing the first {items.length}.</p>
+              <p class="muted">{t.form.showingFirst(items.length)}</p>
             {/if}
           </section>
         {/if}
 
-        <div class="tabs" role="tablist" aria-label="More about this task">
+        <div class="tabs" role="tablist" aria-label={t.form.about}>
           <button type="button" role="tab" aria-selected={tab === 'notes'} onclick={() => (tab = 'notes')}>
-            Notes{notes.length ? ` ${notes.length}` : ''}
+            {t.form.notes}{notes.length ? ` ${notes.length}` : ''}
           </button>
           <button type="button" role="tab" aria-selected={tab === 'links'} onclick={() => (tab = 'links')}>
-            Links{links.length ? ` ${links.length}` : ''}
+            {t.form.links}{links.length ? ` ${links.length}` : ''}
           </button>
-          <button type="button" role="tab" aria-selected={tab === 'history'} onclick={() => (tab = 'history')}>History</button>
+          <button type="button" role="tab" aria-selected={tab === 'history'} onclick={() => (tab = 'history')}>{t.form.history}</button>
         </div>
         <div role="tabpanel">
           {#if extras.loadFailed && tab !== 'links'}
-            <p class="error" role="alert">Could not load the notes and history.</p>
+            <p class="error" role="alert">{t.form.extrasFailed}</p>
           {/if}
           {#if tab === 'notes'}
             {#if notes.length === 0}
-              <p class="muted">No notes yet.</p>
+              <p class="muted">{t.form.noNotes}</p>
             {:else}
               <ul class="notes">
                 {#each notes as note (note.id)}
                   <li>
-                    <p>{note.body}{#if note.kind}<span class="kind">{note.kind}</span>{/if}</p>
+                    <p>{note.body}{#if note.kind}<span class="kind">{t.form.noteKinds[note.kind]}</span>{/if}</p>
                     <small>{when(note.createdAt)}</small>
                   </li>
                 {/each}
@@ -172,7 +174,7 @@
             {/if}
           {:else if tab === 'links'}
             {#if links.length === 0}
-              <p class="muted">No links yet.</p>
+              <p class="muted">{t.form.noLinks}</p>
             {:else}
               <ul class="links">
                 {#each links as link, i (`${link.url}${i}`)}
@@ -202,10 +204,10 @@
 
     <!-- Stays in sight however long the task is. -->
     <div class="footer">
-      <button type="button" class="primary" disabled={statusNotice.busy} onclick={(event) => move(event, task)}>{finished ? 'Reopen' : 'Complete'}</button>
-      <button type="button" aria-keyshortcuts="E" onclick={startEditing}>Edit</button>
+      <button type="button" class="primary" disabled={statusNotice.busy} onclick={(event) => move(event, task)}>{finished ? t.tasks.moves.Reopen : t.tasks.moves.Complete}</button>
+      <button type="button" aria-keyshortcuts="E" onclick={startEditing}>{t.tasks.menu.edit}</button>
       <span class="spacer"></span>
-      <button type="button" class="quiet" onclick={closeTask}>Close</button>
+      <button type="button" class="quiet" onclick={closeTask}>{t.common.close}</button>
     </div>
   </div>
 {/if}

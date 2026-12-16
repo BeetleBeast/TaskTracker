@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../i18n'
   import { SEARCH_DEBOUNCE_MS } from '../lib/filter'
   import { matching, suggestKey } from '../lib/suggest'
 
@@ -67,19 +68,19 @@
     aria-expanded={open}
     aria-controls={id}
     aria-activedescendant={open && shown.length > 0 ? `${id}-${highlighted}` : undefined}
-    aria-label="Username of the person to add"
+    aria-label={t.manage.personName}
     autocomplete="off"
     autocapitalize="off"
     spellcheck="false"
     maxlength="30"
-    placeholder="Find by username…"
+    placeholder={t.manage.findByName}
     bind:value
     oninput={() => ((dismissed = false), (active = 0))}
     onfocus={() => (dismissed = false)}
     {onkeydown}
   />
   {#if open && shown.length > 0}
-    <ul {id} role="listbox" aria-label="People found">
+    <ul {id} role="listbox" aria-label={t.manage.peopleFound}>
       {#each shown as name, index (name)}
         <!-- The keyboard works from the field, which keeps the focus. -->
         <!-- svelte-ignore a11y_click_events_have_key_events -->
@@ -94,7 +95,7 @@
       {/each}
     </ul>
   {:else if open}
-    <p class="nobody" {id} role="status">Nobody to add matches “{value.trim()}”.</p>
+    <p class="nobody" {id} role="status">{t.manage.nobodyMatches(value.trim())}</p>
   {/if}
 </div>
 

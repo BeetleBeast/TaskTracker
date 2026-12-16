@@ -5,6 +5,7 @@ import { currentAccount, onSignedIn } from '../account/auth'
 import { createTaskOnce } from '../api/tasks'
 import type { Task } from '../api/types'
 import { data } from '../state/data.svelte'
+import type { AddKind } from '../state/popover.svelte'
 import { handleApiError, phoneData } from '../state/session.svelte'
 import type { AddForm } from './add'
 import { createOutbox, type OutboxEntry } from './outbox'
@@ -41,6 +42,8 @@ export const phone = $state({
   undo: null as (() => void) | null,
   /** The Add sheet: open, and the parked outbox entry it is fixing, if any. */
   adding: false,
+  /** What the Add sheet is adding. */
+  addKind: 'task' as AddKind,
   editing: null as OutboxEntry | null,
   /** The task whose progress sheet is open. */
   progressTask: null as Task | null,
@@ -99,11 +102,13 @@ export function openAdd(editing: OutboxEntry | null = null): void {
   // Asked again while open (the home screen shortcut), the sheet keeps what it has.
   if (!phone.adding || phone.editing?.key !== editing?.key) phone.addDraft = null
   phone.editing = editing
+  phone.addKind = 'task'
   phone.adding = true
 }
 
 export function closeAdd(): void {
   phone.adding = false
+  phone.addKind = 'task'
   phone.editing = null
   phone.addDraft = null
 }

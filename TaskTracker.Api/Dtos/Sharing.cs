@@ -11,7 +11,7 @@ namespace TaskTracker.Api.Dtos
     {
         // Letters, digits, dot, dash and underscore only, so a username can never be an email address.
         [Required, RegularExpression("^[A-Za-z0-9._-]{3,30}$",
-            ErrorMessage = "A username is 3 to 30 letters, digits, dots, dashes or underscores.")]
+            ErrorMessageResourceType = typeof(Messages), ErrorMessageResourceName = nameof(Messages.UsernameRule))]
         [Description("3 to 30 letters, digits, dot, dash or underscore. Unique, ignoring case.")]
         public required string Username { get; set; }
     }

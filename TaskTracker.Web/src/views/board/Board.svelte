@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy } from 'svelte'
+  import { t } from '../../i18n'
   import FirstSteps from '../../components/FirstSteps.svelte'
   import type { Status, Task } from '../../api/types'
   import { BOARD_STATUSES, sortQuery } from '../../lib/board'
@@ -70,7 +71,7 @@
   <div
     class={['done', { over: overDone }]}
     role="group"
-    aria-label="Drop here to complete"
+    aria-label={t.views.dropToComplete}
     ondragover={(event) => {
       event.preventDefault()
       overDone = true
@@ -81,7 +82,7 @@
       ondroptasks('Done')
     }}
   >
-    ✓ Drop here to complete
+    ✓ {t.views.dropToComplete}
   </div>
 {/if}
 

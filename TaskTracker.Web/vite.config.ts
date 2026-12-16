@@ -98,6 +98,8 @@ export default defineConfig(({ mode }) => {
       alias: {
         'vitest-environment-svelte-client': fileURLToPath(new URL('./vitest-environment-svelte-client.js', import.meta.url)),
       },
+      // English, whatever the language of the machine running the tests.
+      setupFiles: ['./src/i18n/test-setup.ts'],
       // Away from UTC, so that dates built from UTC fields instead of local ones fail the tests.
       env: { TZ: 'Pacific/Auckland' },
       // Tests read the theme colours from app.css; vitest blanks stylesheets otherwise.

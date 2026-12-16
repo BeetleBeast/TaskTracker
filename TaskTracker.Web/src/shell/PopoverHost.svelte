@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { t } from '../i18n'
   import AddGroupPopover from '../popovers/AddGroupPopover.svelte'
   import AddMilestonePopover from '../popovers/AddMilestonePopover.svelte'
+  import AddSwitch from '../popovers/AddSwitch.svelte'
   import AddTaskPopover from '../popovers/AddTaskPopover.svelte'
   import AddToGroupPopover from '../popovers/AddToGroupPopover.svelte'
   import AppPopover from '../popovers/AppPopover.svelte'
@@ -16,28 +18,12 @@
   import TaskView from '../popovers/TaskView.svelte'
   import UsernamePopover from '../popovers/UsernamePopover.svelte'
   import WaitingPopover from '../popovers/WaitingPopover.svelte'
+  import { health } from '../state/health.svelte'
   import { closeGroup, closeMilestone } from '../state/manage.svelte'
-  import { closePopover, popover, type PopoverKind } from '../state/popover.svelte'
+  import { closePopover, openPopover, popover, type PopoverKind } from '../state/popover.svelte'
   import { closeTask } from '../state/task-popover.svelte'
 
-  const titles: Record<PopoverKind, string> = {
-    task: 'Add task',
-    group: 'Add group',
-    milestone: 'Add milestone',
-    addToGroup: 'Add to group',
-    view: 'Task',
-    edit: 'Edit task',
-    editGroup: 'Group',
-    editMilestone: 'Milestone',
-    waiting: 'Waiting on',
-    shortcuts: 'Keyboard and mouse shortcuts',
-    calendar: 'Calendar feed',
-    app: 'Alerts and app',
-    finishGate: 'Can’t finish yet',
-    password: 'Change password',
-    username: 'Username',
-    requests: 'Waiting for approval',
-  }
+  const titles: Record<PopoverKind, string> = t.shell.popovers
 
   /** Closing an open task, group or milestone keeps what was typed about it. */
   const closers: Partial<Record<PopoverKind, () => void>> = { view: closeTask, edit: closeTask, editGroup: closeGroup, editMilestone: closeMilestone }
@@ -53,6 +39,13 @@
       size={popover.open === 'view' || popover.open === 'edit' || popover.open === 'shortcuts' ? 'wide' : medium.includes(popover.open) ? 'medium' : 'narrow'}
     >
       {#snippet children()}
+        {#if popover.switching && (popover.open === 'task' || popover.open === 'group' || popover.open === 'milestone')}
+          <AddSwitch
+            kind={popover.open}
+            away={health.cachedAt !== null || health.problem !== null}
+            onpick={(kind) => openPopover(kind, popover.opener, true)}
+          />
+        {/if}
         {#if popover.open === 'task'}
           <AddTaskPopover />
         {:else if popover.open === 'group'}

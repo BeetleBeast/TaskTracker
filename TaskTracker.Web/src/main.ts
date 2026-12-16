@@ -1,6 +1,7 @@
 import { mount } from 'svelte'
 import './app.css'
 import App from './App.svelte'
+import { language } from './i18n/language'
 import { isPhone } from './phone/config'
 import { bump, loadReference } from './state/data.svelte'
 // Sets a chosen theme before the app is drawn.
@@ -8,6 +9,8 @@ import './state/theme.svelte'
 
 // The phone app (vite mode "phone") has its own shell and no service worker: it carries its files itself. It is
 // loaded only in that build (isPhone is fixed at build time), so the web app never carries Capacitor or the outbox.
+// Screen readers and the browser's own translation offer go by it.
+document.documentElement.lang = language
 const target = document.getElementById('app')!
 // MODE, not isPhone: Vite writes MODE in as text, so the web build drops this branch and the phone files with it.
 const app =

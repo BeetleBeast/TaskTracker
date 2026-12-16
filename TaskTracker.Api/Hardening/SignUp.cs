@@ -122,9 +122,9 @@ internal static class SignUpEndpoints
         var email = request.Email?.Trim() ?? "";
         var username = request.Username?.Trim() ?? "";
         var password = request.Password ?? "";
-        if (email.Length > 256 || !new EmailAddressAttribute().IsValid(email)) return Invalid("Enter an email address.");
+        if (email.Length > 256 || !new EmailAddressAttribute().IsValid(email)) return Invalid(Messages.EnterEmail);
         if (AccountTool.UsernameRuleProblem(username) is { } rule) return Invalid(rule);
-        if (password.Length < MinPasswordLength) return Invalid($"The password needs at least {MinPasswordLength} characters.");
+        if (password.Length < MinPasswordLength) return Invalid(Messages.PasswordNeeds(MinPasswordLength));
 
         await Gate.WaitAsync(ct);
         try
@@ -133,7 +133,7 @@ internal static class SignUpEndpoints
                 return await IsSameRequestAsync(users, holder, email, password) ? Results.Accepted() : Taken(username);
 
             if (await db.Users.CountAsync(u => u.RequestedAt != null, ct) >= SignUpDefaults.MaxWaiting)
-                return Refused("No more requests can be taken for now. Try again later.");
+                return Refused(Messages.NoMoreSignUps);
 
             var user = new AppUser
             {
@@ -176,5 +176,5 @@ internal static class SignUpEndpoints
     private static IResult Refused(string detail) =>
         Results.Problem(title: "Conflict", detail: detail, statusCode: StatusCodes.Status409Conflict);
 
-    private static IResult Taken(string username) => Refused($"The username {username} is taken.");
+    private static IResult Taken(string username) => Refused(Messages.UsernameTaken(username));
 }

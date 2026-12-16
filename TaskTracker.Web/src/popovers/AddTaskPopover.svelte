@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../i18n'
   import { OPEN_STATUSES } from '../api/types'
   import CalendarIcon from '../components/CalendarIcon.svelte'
   import StatusGlyph from '../components/StatusGlyph.svelte'
@@ -73,16 +74,16 @@
     class="title"
     type="text"
     autocomplete="off"
-    aria-label="Title"
+    aria-label={t.form.title}
     aria-required="true"
-    placeholder="What needs doing?"
+    placeholder={t.form.whatNeeds}
     bind:this={title}
     bind:value={drafts.task.title}
   />
-  <textarea class="description" rows="2" aria-label="Description" placeholder="Add a description…" bind:value={drafts.task.description}></textarea>
+  <textarea class="description" rows="2" aria-label={t.form.description} placeholder={t.form.addDescription} bind:value={drafts.task.description}></textarea>
 
-  <div class="chips" role="group" aria-label="Details">
-    <Dropdown class="chip" filled title="Status">
+  <div class="chips" role="group" aria-label={t.form.details}>
+    <Dropdown class="chip" filled title={t.tasks.facts.status}>
       {#snippet label()}<StatusGlyph status={form.status} size={14} /> {STATUS_LABELS[form.status]}{/snippet}
       {#snippet children(close)}
         {#each OPEN_STATUSES as status (status)}
@@ -93,29 +94,29 @@
       {/snippet}
     </Dropdown>
 
-    <Dropdown class="chip" filled={form.dueDate !== ''} title="Due date">
-      {#snippet label()}<CalendarIcon /> {form.dueDate ? `${dayLabel(form.dueDate)}${form.dueTime ? ` ${form.dueTime}` : ''}` : 'Due'}{/snippet}
+    <Dropdown class="chip" filled={form.dueDate !== ''} title={t.form.dueDate}>
+      {#snippet label()}<CalendarIcon /> {form.dueDate ? `${dayLabel(form.dueDate)}${form.dueTime ? ` ${form.dueTime}` : ''}` : t.tasks.facts.due}{/snippet}
       {#snippet children(close)}
         {#each picks as pick (pick.label)}
           <button type="button" class="option" role="menuitemradio" aria-checked={form.dueDate === pick.date} onclick={() => ((drafts.task.dueDate = pick.date), close())}>
             {pick.label} <span class="hint">{dayLabel(pick.date)}</span>
           </button>
         {/each}
-        <label class="pick">Pick a date <input type="date" bind:value={drafts.task.dueDate} /></label>
-        <label class="pick">Time <input type="time" disabled={form.dueDate === ''} bind:value={drafts.task.dueTime} /></label>
+        <label class="pick">{t.form.pickDate} <input type="date" bind:value={drafts.task.dueDate} /></label>
+        <label class="pick">{t.form.time} <input type="time" disabled={form.dueDate === ''} bind:value={drafts.task.dueTime} /></label>
         {#if form.dueDate}
-          <button type="button" class="option" onclick={() => ((drafts.task.dueDate = ''), (drafts.task.dueTime = ''), close())}>No date</button>
+          <button type="button" class="option" onclick={() => ((drafts.task.dueDate = ''), (drafts.task.dueTime = ''), close())}>{t.form.noDate}</button>
         {/if}
       {/snippet}
     </Dropdown>
 
-    <Dropdown class="chip" filled={form.groupIds.length > 0} title="Groups">
-      {#snippet label()}<span class="cut">{groupNames || 'Group'}</span>{/snippet}
+    <Dropdown class="chip" filled={form.groupIds.length > 0} title={t.tasks.facts.groups}>
+      {#snippet label()}<span class="cut">{groupNames || t.form.group}</span>{/snippet}
       {#snippet children()}<GroupChecks bind:selected={drafts.task.groupIds} offered={groupsForNew(form.groupIds, data.groups)} />{/snippet}
     </Dropdown>
 
-    <Dropdown class="chip" filled={form.priority !== ''} title="Priority">
-      {#snippet label()}⚑ {form.priority ? priorityLabel(Number(form.priority)) : 'Priority'}{/snippet}
+    <Dropdown class="chip" filled={form.priority !== ''} title={t.tasks.facts.priority}>
+      {#snippet label()}⚑ {form.priority ? priorityLabel(Number(form.priority)) : t.tasks.facts.priority}{/snippet}
       {#snippet children(close)}
         {#each PRIORITY_BANDS as { label, values } (label)}
           <div class="band" role="group" aria-label={label}>
@@ -125,30 +126,30 @@
             {/each}
           </div>
         {/each}
-        <button type="button" class="option" onclick={() => ((drafts.task.priority = ''), close())}>None</button>
+        <button type="button" class="option" onclick={() => ((drafts.task.priority = ''), close())}>{t.tasks.menu.none}</button>
       {/snippet}
     </Dropdown>
 
-    <Dropdown class="chip" filled={form.milestoneId !== null} title="Milestone">
-      {#snippet label()}◇ <span class="cut">{milestoneName || 'Milestone'}</span>{/snippet}
+    <Dropdown class="chip" filled={form.milestoneId !== null} title={t.tasks.facts.milestone}>
+      {#snippet label()}◇ <span class="cut">{milestoneName || t.tasks.facts.milestone}</span>{/snippet}
       {#snippet children(close)}
-        {#if milestones.length === 0}<p class="none">No milestones yet.</p>{/if}
+        {#if milestones.length === 0}<p class="none">{t.form.noMilestones}</p>{/if}
         {#each milestones as { id, label } (id)}
           <button type="button" class="option" role="menuitemradio" aria-checked={form.milestoneId === id} onclick={() => ((drafts.task.milestoneId = id), close())}>{label}</button>
         {/each}
         {#if form.milestoneId !== null}
-          <button type="button" class="option" onclick={() => ((drafts.task.milestoneId = null), close())}>None</button>
+          <button type="button" class="option" onclick={() => ((drafts.task.milestoneId = null), close())}>{t.form.noMilestone}</button>
         {/if}
       {/snippet}
     </Dropdown>
 
-    <button type="button" class="chip add" aria-expanded={more} onclick={() => (more = !more)}>{more ? '− Less' : '+ More'}</button>
+    <button type="button" class="chip add" aria-expanded={more} onclick={() => (more = !more)}>{more ? t.form.less : t.form.more}</button>
   </div>
 
   {#if form.status === 'Waiting'}
     <div class="more">
-      <label class="prop"><span>Waiting on</span><input type="text" autocomplete="off" maxlength="200" bind:value={drafts.task.waitingOn} /></label>
-      <label class="prop"><span>Chase up</span><input type="date" bind:value={drafts.task.followUpDate} /></label>
+      <label class="prop"><span>{t.tasks.facts.waitingOn}</span><input type="text" autocomplete="off" maxlength="200" bind:value={drafts.task.waitingOn} /></label>
+      <label class="prop"><span>{t.tasks.facts.chaseUp}</span><input type="date" bind:value={drafts.task.followUpDate} /></label>
     </div>
   {/if}
   {#if more}
@@ -159,8 +160,8 @@
 
   <FormProblems problems={submission.task.problems} />
   <div class="footer">
-    <span class="keys"><kbd>Enter</kbd> add <kbd>⇧ Enter</kbd> add another <kbd>Ctrl Enter</kbd> add and open</span>
-    <button type="submit" class="primary" disabled={submission.task.busy}>Add task</button>
+    <span class="keys"><kbd>Enter</kbd> {t.form.keyAdd} <kbd>⇧ Enter</kbd> {t.form.keyAnother} <kbd>Ctrl Enter</kbd> {t.form.keyOpen}</span>
+    <button type="submit" class="primary" disabled={submission.task.busy}>{t.form.addTask}</button>
   </div>
 </form>
 

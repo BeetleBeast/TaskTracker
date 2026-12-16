@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { api } from '../api/client'
 import type { Task } from '../api/types'
 import {
@@ -50,7 +51,7 @@ function refresh(result: DropResult, client: typeof api, changed: number[] | nul
   if (changed && result.changedElsewhere.length + result.failed.length === 0) recountGroups(changed, since)
 }
 
-const nameOf = (groupId: number) => data.groups.find((g) => g.id === groupId)?.name ?? 'a group'
+const nameOf = (groupId: number) => data.groups.find((g) => g.id === groupId)?.name ?? t.changes.aGroup
 
 /**
  * Saves one change to the tasks in `before` with `send`, records what saved for undo under `label`,
@@ -65,7 +66,7 @@ async function save(
   client: typeof api,
 ): Promise<void> {
   changes.busy = true
-  changes.message = sending > 0 ? `Saving ${sending}…` : ''
+  changes.message = sending > 0 ? t.changes.saving(sending) : ''
   changes.undoable = false
   const record = (result: DropResult) => recordChange(label(result.saved.length), before, result.saved)
   try {
@@ -97,7 +98,7 @@ export async function addToGroups(tasks: Task[], add: number[], client = api, pa
     tasks,
     Math.min(sending, BULK_CAP),
     () => applyAddGroups(tasks, add, client, parents),
-    (count) => `Added ${names.join(', ')} to ${count} ${count === 1 ? 'task' : 'tasks'}`,
+    (count) => t.changes.addedLabel(names.join(', '), count),
     (result) => summarize(result, names),
     client,
   )
@@ -115,7 +116,7 @@ export async function removeFromGroup(task: Task, groupId: number, client = api)
     [task],
     1,
     () => saveGroups([{ id, version, groupIds: removeGroupIds(task.groupIds, groupId) }], client),
-    () => `Removed ${name} from ${title}`,
+    () => t.changes.removedLabel(name, title),
     (result) => summarizeRemove(result, name, title),
     client,
   )
@@ -137,7 +138,7 @@ export async function removeFromGroups(tasks: Task[], groupId: number, client = 
         client,
         { ...emptyResult(), capped: members.length - batch.length },
       ),
-    (count) => `Removed ${name} from ${count} ${count === 1 ? 'task' : 'tasks'}`,
+    (count) => t.changes.removedManyLabel(name, count),
     (result) => summarizeRemoveMany(result, name),
     client,
   )
@@ -147,7 +148,7 @@ export async function removeFromGroups(tasks: Task[], groupId: number, client = 
 export async function undoChange(client = api): Promise<void> {
   if (changes.busy || undo.entries.length === 0) return
   changes.busy = true
-  changes.message = `Undoing ${undo.entries[undo.entries.length - 1].changes.length}…`
+  changes.message = t.changes.undoing(undo.entries[undo.entries.length - 1].changes.length)
   changes.undoable = false
   const changed = undoChanges()
   try {

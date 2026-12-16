@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Globalization;
 using System.Reflection;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Mvc;
@@ -13,6 +14,10 @@ using TaskTracker.Api.Infrastructure;
 using TaskTracker.Api.Repositories;
 using TaskTracker.Api.Service;
 
+// English unless a request asks for another language (see Localization/), also on a server set up in Dutch:
+// the account commands and anything outside a request stay English.
+CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.GetCultureInfo("en");
+
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
@@ -20,7 +25,11 @@ var builder = WebApplication.CreateBuilder(args);
 // Enums travel as names ("InProgress"), never as numbers. MVC (the controllers) and the OpenAPI
 // generator read separate JSON settings, so both get the same rule: without the second one the
 // OpenAPI document would describe enums as plain integers with no values.
-builder.Services.AddControllers(options => options.Filters.Add<AccessResultFilter>())
+builder.Services.AddControllers(options =>
+    {
+        options.Filters.Add<AccessResultFilter>();
+        LocalizedValidation.Add(options);
+    })
     .AddJsonOptions(options =>
         options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter(allowIntegerValues: false)));
 builder.Services.ConfigureHttpJsonOptions(options =>
@@ -117,6 +126,8 @@ if (args is [var command, ..] && AccountTool.IsCommand(command))
 
 // First, so it also covers everything below it: unhandled exception -> 500, empty 404/405/415 -> problem+json.
 app.UseApiErrorHandling();
+// What follows words its refusals in the request's language (Accept-Language).
+app.UseRequestLanguage();
 
 // This must come before Swagger. Otherwise the Swagger page is served over http while the
 // OpenAPI document it fetches is redirected to https, which the browser blocks as a

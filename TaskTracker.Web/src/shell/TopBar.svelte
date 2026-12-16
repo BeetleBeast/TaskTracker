@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
+  import { t } from '../i18n'
+  import { chooseLanguage, language, LANGUAGE_NAMES, LANGUAGES } from '../i18n/language'
   import { addressOf } from '../lib/address'
   import { filter } from '../state/filter.svelte'
   import { openPopover, popover } from '../state/popover.svelte'
@@ -14,8 +16,8 @@
   import ViewSwitcher from './ViewSwitcher.svelte'
 
   const addMore = [
-    { kind: 'group', label: 'Group', key: 'G' },
-    { kind: 'milestone', label: 'Milestone', key: 'M' },
+    { kind: 'group', label: t.shell.group, key: 'G' },
+    { kind: 'milestone', label: t.shell.milestone, key: 'M' },
   ] as const
 
   let bar: HTMLElement
@@ -42,11 +44,10 @@
   async function onsignout() {
     signOutError = ''
     const waiting = phoneData.waiting()
-    const kept = waiting === 1 ? '1 task is not sent yet. It stays' : `${waiting} tasks are not sent yet. They stay`
-    if (waiting > 0 && !confirm(`${kept} on this phone until you sign in again.`)) return
+    if (waiting > 0 && !confirm(t.shell.unsentStay(waiting))) return
     // A reload drops the signed-out user's drafts, filter and loaded data before anyone else signs in.
     if (await signOut()) reloadForNextUser()
-    else signOutError = 'Could not sign out. Try again.'
+    else signOutError = t.shell.signOutFailed
   }
 </script>
 
@@ -70,10 +71,10 @@
           aria-haspopup="dialog"
           aria-expanded={popover.open === 'task'}
           aria-keyshortcuts="N"
-          onclick={(event) => openPopover('task', event.currentTarget)}>+<span class="words">&nbsp;New task</span></button
+          onclick={(event) => openPopover('task', event.currentTarget)}>+<span class="words">&nbsp;{t.shell.newTask}</span></button
         >
-        <Dropdown class="new-more" title="Add a group or milestone">
-          {#snippet label()}<span aria-hidden="true">▾</span><span class="sr-only">Add a group or milestone</span>{/snippet}
+        <Dropdown class="new-more" title={t.shell.addMore}>
+          {#snippet label()}<span aria-hidden="true">▾</span><span class="sr-only">{t.shell.addMore}</span>{/snippet}
           {#snippet children(close)}
             {#each addMore as { kind, label, key } (kind)}
               <button
@@ -96,30 +97,30 @@
       <button
         type="button"
         class="icon-button"
-        title="Calendar feed"
+        title={t.shell.calendarFeed}
         data-popover="calendar"
         aria-haspopup="dialog"
         aria-expanded={popover.open === 'calendar'}
         onclick={(event) => openPopover('calendar', event.currentTarget)}
       >
         <CalendarIcon size={16} />
-        <span class="sr-only">Calendar feed</span>
+        <span class="sr-only">{t.shell.calendarFeed}</span>
       </button>
 
       <button
         type="button"
         class="icon-button"
-        title="Alerts and app"
+        title={t.shell.alertsAndApp}
         data-popover="app"
         aria-haspopup="dialog"
         aria-expanded={popover.open === 'app'}
         onclick={(event) => openPopover('app', event.currentTarget)}
       >
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 11.25c.9-.9 1-1.9 1-4.25a3.5 3.5 0 0 1 7 0c0 2.35.1 3.35 1 4.25Z" /><path d="M6.75 13.25a1.35 1.35 0 0 0 2.5 0" /></svg>
-        <span class="sr-only">Alerts and app</span>
+        <span class="sr-only">{t.shell.alertsAndApp}</span>
       </button>
 
-      <Dropdown class="icon-button" title="Theme">
+      <Dropdown class="icon-button" title={t.shell.themeAndLanguage}>
         {#snippet label()}
           <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
             {#if theme.choice === 'light'}
@@ -130,19 +131,25 @@
               <circle cx="8" cy="8" r="5.75" fill="none" stroke="currentColor" stroke-width="1.5" /><path d="M8 2.25a5.75 5.75 0 0 1 0 11.5Z" fill="currentColor" />
             {/if}
           </svg>
-          <span class="sr-only">Theme: {THEME_LABELS[theme.choice]}</span>
+          <span class="sr-only">{t.shell.themeNow(THEME_LABELS[theme.choice])}</span>
         {/snippet}
         {#snippet children(close)}
           {#each THEMES as choice (choice)}
             <button type="button" class="option" role="menuitemradio" aria-checked={theme.choice === choice} onclick={() => (chooseTheme(choice), close())}>{THEME_LABELS[choice]}</button>
           {/each}
+          <div class="languages" role="group" aria-label={t.shell.language}>
+            <span class="hint">{t.shell.language}</span>
+            {#each LANGUAGES as choice (choice)}
+              <button type="button" class="option" role="menuitemradio" lang={choice} aria-checked={language === choice} onclick={() => (close(), chooseLanguage(choice))}>{LANGUAGE_NAMES[choice]}</button>
+            {/each}
+          </div>
         {/snippet}
       </Dropdown>
 
       <button
         type="button"
         class="icon-button"
-        title="Keyboard shortcuts"
+        title={t.shell.shortcuts}
         data-popover="shortcuts"
         aria-haspopup="dialog"
         aria-expanded={popover.open === 'shortcuts'}
@@ -150,15 +157,15 @@
         onclick={(event) => openPopover('shortcuts', event.currentTarget)}
       >
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="1.75" y="4" width="12.5" height="8" rx="1.5" /><path d="M4.5 6.5h.01M7 6.5h.01M9.5 6.5h.01M12 6.5h.01M5.5 9.5h5" stroke-linecap="round" /></svg>
-        <span class="sr-only">Keyboard shortcuts</span>
+        <span class="sr-only">{t.shell.shortcuts}</span>
       </button>
 
       {#if session.accountsOn}
-        <Dropdown class="account icon-button" title="Account">
+        <Dropdown class="account icon-button" title={t.shell.account}>
           {#snippet label()}
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="5.5" r="2.75" /><path d="M2.75 14c.6-2.9 2.7-4.25 5.25-4.25S12.65 11.1 13.25 14" stroke-linecap="round" /></svg>
             {#if requests.waiting.length}<span class="waiting-count" aria-hidden="true">{requests.waiting.length}</span>{/if}
-            <span class="sr-only">Account{requests.waiting.length ? `, ${requests.waiting.length} waiting for approval` : ''}</span>
+            <span class="sr-only">{requests.waiting.length ? t.shell.accountWaiting(requests.waiting.length) : t.shell.account}</span>
           {/snippet}
           {#snippet children(close)}
             {#if requests.admin}
@@ -170,7 +177,7 @@
                   const opener = bar.querySelector<HTMLElement>('.account')
                   close()
                   openPopover('requests', opener ?? event.currentTarget)
-                }}>Waiting for approval{requests.waiting.length ? ` (${requests.waiting.length})` : ''}</button
+                }}>{requests.waiting.length ? t.shell.waitingForApprovalCount(requests.waiting.length) : t.shell.waitingForApproval}</button
               >
             {/if}
             <button
@@ -181,7 +188,7 @@
                 const opener = bar.querySelector<HTMLElement>('.account')
                 close()
                 openPopover('password', opener ?? event.currentTarget)
-              }}>Change password</button
+              }}>{t.shell.changePassword}</button
             >
             <button
               type="button"
@@ -191,9 +198,9 @@
                 const opener = bar.querySelector<HTMLElement>('.account')
                 close()
                 openPopover('username', opener ?? event.currentTarget)
-              }}>Username</button
+              }}>{t.shell.username}</button
             >
-            <button type="button" class="option" onclick={onsignout}>Sign out</button>
+            <button type="button" class="option" onclick={onsignout}>{t.shell.signOut}</button>
           {/snippet}
         </Dropdown>
         {#if signOutError}
@@ -206,6 +213,20 @@
 </header>
 
 <style>
+  /* The language, under its own heading in the theme's menu. */
+  .languages {
+    display: grid;
+    gap: 0.125rem;
+    padding-top: 0.25rem;
+    border-top: 1px solid var(--border);
+  }
+
+  .languages .hint {
+    padding: 0.125rem 0.5rem;
+    color: var(--muted);
+    font-size: 0.75rem;
+  }
+
   .waiting-count {
     min-width: 1rem;
     padding: 0 0.25rem;

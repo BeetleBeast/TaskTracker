@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import type { Group, Milestone, Task } from '../api/types'
 import type { Option } from './groups'
 
@@ -117,4 +118,4 @@ export function parentsFor(group: Shareable, choices: readonly Option[], all: re
   })
 }
 
-export const privateTasks = (count: number): string => (count === 1 ? 'a private task' : `${count} private tasks`)
+export const privateTasks = (count: number): string => t.tasks.facts.privateTasks(count)

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { listTasks } from '../api/tasks'
   import { OPEN_STATUSES, type Task } from '../api/types'
+  import { t } from '../i18n'
   import { data } from '../state/data.svelte'
   import { handleApiError } from '../state/session.svelte'
   import { phone, snapshots } from './app-state.svelte'
@@ -43,11 +44,11 @@
   const rows = $derived(loaded?.rows ?? [])
 </script>
 
-<section class="screen" aria-label="Progress">
+<section class="screen" aria-label={t.phone.progress}>
   <header>
-    <h1>Progress</h1>
+    <h1>{t.phone.progress}</h1>
     <div class="sub">
-      <span>{loaded ? `${rows.length} ${rows.length === 1 ? 'task' : 'tasks'} with a target` : ''}</span>
+      <span>{loaded ? t.phone.withTarget(rows.length) : ''}</span>
     </div>
   </header>
 
@@ -56,13 +57,13 @@
   <div class="scroll">
     {#if failed && !loaded}
       <div class="empty-state">
-        <p>Can’t reach the server, and there is no copy of the progress list on this phone yet.</p>
-        <button type="button" onclick={() => void load()}>Try again</button>
+        <p>{t.phone.noProgressCopy}</p>
+        <button type="button" onclick={() => void load()}>{t.phone.tryAgain}</button>
       </div>
     {:else if !loaded}
-      <p class="quiet" aria-busy="true">{loading ? 'Loading…' : ''}</p>
+      <p class="quiet" aria-busy="true">{loading ? t.form.loading : ''}</p>
     {:else if rows.length === 0}
-      <p class="quiet">No open task has a target. Give one a target in All to track it here.</p>
+      <p class="quiet">{t.phone.noTargets}</p>
     {:else}
       <ul>
         {#each rows as task (task.id)}

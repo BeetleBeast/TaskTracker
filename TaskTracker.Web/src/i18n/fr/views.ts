@@ -1,0 +1,155 @@
+import type { views as source } from '../en/views'
+
+/** "1 ouverte", "2 ouvertes"; the count arrives as text, with a + when there are more than were counted. */
+const opened = (count: string) => `${count} ${count === '0' || count === '1' ? 'ouverte' : 'ouvertes'}`
+
+/** French counts 0 and 1 in the singular. */
+const s = (count: number) => (count < 2 ? '' : 's')
+const taches = (count: number) => `${count} tâche${s(count)}`
+const jours = (count: number) => `${count} jour${s(count)}`
+
+export const views: typeof source = {
+  dropToComplete: 'Déposez ici pour terminer',
+  parentBelow: ', tâche parente des tâches ci-dessous',
+  columnFailed: 'Chargement impossible.',
+  retry: 'Réessayer',
+  noTasks: 'Aucune tâche.',
+  manualLimit: (most) => `L’ordre manuel ne charge que les ${most} premières tâches ouvertes.`,
+  selectedTasks: 'Tâches sélectionnées',
+  confirmDeleteMany: (count) => `Supprimer ${taches(count)} ? C’est irréversible.`,
+  selectedCount: (count) => `${count} sélectionnée${s(count)}`,
+  elsewhere: (count) => `${count} autre${s(count)} hors du tableau ${count < 2 ? 'reste telle quelle' : 'restent telles quelles'}`,
+  moveToMenu: 'Déplacer vers ▾',
+  addToGroup: 'Ajouter à un groupe',
+
+  dashboardFailed: 'Impossible de charger le tableau de bord.',
+  editGroup: 'Modifier, archiver ou supprimer',
+  shared: 'partagé',
+  byOwner: (name) => `de ${name ?? 'quelqu’un'}`,
+  newMore: '+ Nouveau',
+  everyArchived: 'Tous les groupes sont archivés.',
+  countsIgnore: 'Ces nombres ne tiennent pas compte de la recherche ni du filtre.',
+  archivedCount: (count) => `Archivés (${count})`,
+  noDateTick: 'sans date',
+  landsHere: 'Où il arrive à ce rythme',
+  todayMark: 'aujourd’hui',
+  reachedOn: (date) => ` le ${date}`,
+  reachedOnTarget: (date) => ` le ${date}, le jour prévu`,
+  reachedOff: (date, days, late) => ` le ${date}, ${jours(days)} ${late ? 'de retard' : 'd’avance'}`,
+  reachedWhen: (note) => `Atteint${note}`,
+  reachedSummary: (count) => `Atteints (${count}) · dernier :`,
+  editMilestone: 'Modifier, terminer ou supprimer',
+  milestones: 'Jalons',
+  noOpenMilestones: 'Aucun jalon ouvert.',
+  filteredNotOpen: 'Le jalon filtré n’est pas ouvert.',
+  progressNamed: (name) => `Avancement de ${name}`,
+  setByYou: (percent) => `${percent} % · réglé par vous`,
+  countAgain: 'Calculer de nouveau l’avancement d’après les tâches',
+  noTasksYet: 'Pas encore de tâches',
+  addedAfterTarget: 'Tâches ajoutées après avoir fixé la date visée',
+  sinceTarget: (count) => `+${count} depuis la date visée`,
+  finishPill: 'Terminer cette tâche atteint le jalon',
+  waitsOnTasks: (count) => `attend ${taches(count)}`,
+  readyToFinish: 'prêt à terminer',
+  everyHasDay: 'Chaque tâche ouverte a un jour.',
+  showFewer: 'En afficher moins',
+  showAll: (count) => `Afficher les ${count}`,
+  thisWeek: 'Cette semaine',
+  range: (first, last) => `du ${first} au ${last}`,
+  yourWeek: 'Votre semaine',
+  overdueCount: (count) => `${count} en retard`,
+  previousWeek: 'Semaine précédente',
+  nextWeek: 'Semaine suivante',
+  dueToday: 'échéance aujourd’hui',
+  daysFromTarget: (days, late) => (late ? `${jours(days)} de retard` : `encore ${jours(days)}`),
+
+  weekdaysShort: ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'],
+  overdueBy: (count, unit) => `${unit === 'hour' ? `${count} heure${s(count)}` : jours(count)} de retard`,
+  minutesOverdue: (count) => `${count} min de retard`,
+  chaseSince: (day) => `à relancer depuis ${day}`,
+  planned: (day) => `prévue ${day}`,
+  dueAt: (time) => `échéance à ${time}`,
+  dueThisDay: 'échéance ce jour',
+  dueOn: (day, time) => `échéance ${day}${time ? ` ${time}` : ''}`,
+
+  alreadyIn: (names) => `Déjà dans ${names}`,
+  alreadyHave: (count, oneGroup) => `${count} ${count < 2 ? 'a' : 'ont'} déjà ${oneGroup ? 'ce groupe' : 'ces groupes'}`,
+  wouldBeTooMany: (count, most) => `${count} ${count < 2 ? 'serait' : 'seraient'} dans plus de ${most} groupes`,
+  atMost: (most, left) => `${most} tâches au plus changent à la fois ; ${left} ${left < 2 ? 'est laissée' : 'sont laissées'} de côté`,
+  willEcho: (all, severalEchoes, oneCard, main, marks) =>
+    `${all} ne se chevauchent pas${severalEchoes ? ' tous' : ''} ; ${oneCard ? 'la carte s’affichera' : 'les cartes s’afficheront'} dans ${main} avec ${severalEchoes ? `des échos dans ${marks}` : `un écho dans ${marks}`}`,
+  moreEcho: (count) => `${taches(count)} de plus ${count < 2 ? 'aura' : 'auront'} aussi des échos`,
+  notOnMap: (count) =>
+    count === 1
+      ? '1 tâche sélectionnée n’est pas sur la carte et reste telle quelle'
+      : `${count} tâches sélectionnées ne sont pas sur la carte et restent telles quelles`,
+  dropIgnored: 'La dernière modification est encore en cours d’enregistrement, ce dépôt serait donc ignoré',
+  nothingToAdd: (names) => `Rien à ajouter à ${names}`,
+  addsTo: (names, count) => `Ajoute ${names} à ${taches(count)}, le reste est gardé`,
+  loaded: (name, loaded, total) => `${name} : ${loaded}${total === null ? '' : ` sur ${total}`} chargées`,
+
+  milestoneToday: (name) => `${name} : échéance aujourd’hui`,
+  milestoneDays: (name, days, late) => `${name} : ${late ? `${jours(days)} de retard` : `encore ${jours(days)}`}`,
+
+  nothingUndone: 'Rien n’a été annulé.',
+  undone: (count) => `Annulé : ${taches(count)} ${count < 2 ? 'retrouve ses anciens groupes' : 'retrouvent leurs anciens groupes'}.`,
+  changedSkipped: (count) => `${count} ${count < 2 ? 'modifiée ailleurs a été passée' : 'modifiées ailleurs ont été passées'}.`,
+  notSaved: (count) => `${count} ${count < 2 ? 'n’a pas pu être enregistrée' : 'n’ont pas pu être enregistrées'}.`,
+  removedFrom: (group, title) => `${group} a été retiré de ${title}.`,
+  couldNotRemove: (group, title, changedElsewhere) =>
+    `Impossible de retirer ${group} de ${title} : ${changedElsewhere ? 'la tâche a été modifiée ailleurs' : 'l’enregistrement a échoué'}.`,
+  removedFromMany: (group, count) => `${group} a été retiré de ${taches(count)}.`,
+  notRemoved: (group) => `${group} n’a pas été retiré.`,
+  leftForAnother: (count) => `${count} ${count < 2 ? 'a été laissée' : 'ont été laissées'} pour une prochaine fois.`,
+  added: (names, count) => `${names} ajouté à ${taches(count)}.`,
+  nothingAdded: (names) => `Rien n’a été ajouté à ${names}.`,
+  alreadyHad: (count, oneGroup) => `${count} ${count < 2 ? 'avait' : 'avaient'} déjà ${oneGroup ? 'ce groupe' : 'ces groupes'}.`,
+  tooManySkipped: (count, most) =>
+    `${count} ${count < 2 ? 'aurait été' : 'auraient été'} dans plus de ${most} groupes et ${count < 2 ? 'a été passée' : 'ont été passées'}.`,
+  cappedOut: (count, most) =>
+    `${count} de plus ${count < 2 ? 'a été laissée' : 'ont été laissées'} de côté : ${most} tâches au plus changent à la fois.`,
+
+  offMapStatus: (title, status) => `« ${title} » est ${status.toLowerCase()}. La carte ne montre que les tâches ouvertes.`,
+  offMapSubtask: (title) => `« ${title} » est une sous-tâche. La carte ne montre que les tâches principales.`,
+  noRoom: (title, group) => `« ${title} » n’a pas de place sur la carte : elle est comptée dans le « + de plus » de ${group}.`,
+  notFoundCapped: (title, group) => `« ${title} » est introuvable sur la carte : ${group} a plus de tâches que la carte n’en charge.`,
+  notFoundFailed: (title) => `« ${title} » est introuvable sur la carte : certaines tâches n’ont pas été chargées.`,
+  notFound: (title, filtered) => `« ${title} » est introuvable sur la carte.${filtered ? ' Le filtre la masque peut-être.' : ''}`,
+  subtask: 'Sous-tâche',
+
+  layoutFailed: 'Impossible de charger la carte des groupes.',
+  retidyFailed: 'Impossible de réorganiser la carte.',
+  tasksFailed: 'Impossible de charger certaines tâches.',
+  countsFailed: 'Impossible de charger les nombres par groupe.',
+
+  legend: 'Légende',
+  hideLegend: 'Masquer la légende',
+  showLegend: 'Afficher la légende',
+  showOnMap: (name) => `Voir ${name} sur la carte`,
+  openTasks: 'Tâches ouvertes',
+  openWord: 'ouvertes',
+  overdueTasks: 'Tâches en retard',
+  overdueWord: 'en retard',
+
+  zoomHint: (name) => `${name}. Cliquez pour zoomer.`,
+  zoomSummary: (name, open, overdue) => `${name} : ${opened(open)}${overdue ? `, ${overdue} en retard` : ''}. Cliquez pour zoomer.`,
+  openCount: (count) => opened(count),
+  lateCount: (count) => `${count} en retard`,
+  plusMore: (count) => `+${count} de plus`,
+  hiddenOnMap: (count) => `${taches(count)} de plus ne ${count < 2 ? 'figure' : 'figurent'} pas sur la carte`,
+  waiting: (count, chase) => `${count} en attente${chase > 0 ? `, ${chase} à relancer` : ''}`,
+  dueWord: 'échéance',
+  inThisWeek: (count) => `${count} cette semaine`,
+
+  mapHelp:
+    'Carte. Les flèches déplacent, plus et moins zooment, 0 montre tout, G ajoute les tâches sélectionnées à un groupe, F les montre. Très dézoomé, Tab parcourt les groupes et Enter zoome.',
+  layAgain: 'Disposer de nouveau les groupes',
+  retidy: 'Réorganiser',
+  alsoIn: 'Aussi dans',
+  tasksSr: 'Tâches :',
+  selectThenG: 'Sélectionnez d’abord des tâches, puis appuyez sur G pour les ajouter à un groupe.',
+  selectThenF: 'Sélectionnez d’abord des tâches, puis appuyez sur F pour les montrer.',
+  noCardSelected: 'Aucune tâche sélectionnée n’a de carte sur la carte.',
+  savingTryAgain: 'La dernière modification est encore en cours d’enregistrement. Réessayez.',
+  lookingFor: (title) => `Recherche de « ${title} »…`,
+}

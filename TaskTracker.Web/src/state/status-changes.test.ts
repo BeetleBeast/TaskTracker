@@ -5,6 +5,7 @@ import { data } from './data.svelte'
 import { popover } from './popover.svelte'
 import { clearSelection, selected, selectMany } from './selection.svelte'
 import { session } from './session.svelte'
+import { loadIn } from '../i18n/load-in'
 import { askWait, deleteTasks, editTasks, moveTasks, planTasks, reorderTask, skipOccurrence, statusNotice, undoMove, waiting } from './status-changes.svelte'
 
 const task = (id: number, status: string, more: Partial<Task> = {}) =>
@@ -120,7 +121,7 @@ describe('skipOccurrence', () => {
     await skipOccurrence(repeating(), client)
 
     expect(short(calls)).toEqual(['POST 1/skip "V1"'])
-    const day = new Date('2026-12-14T09:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+    const day = new Date('2026-12-14T09:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
     expect(statusNotice).toMatchObject({ busy: false, undoable: false, message: `Skipped “t1”: next due ${day}.` })
     expect(data.revision).toBe(revision + 1)
   })
@@ -485,5 +486,22 @@ describe('planTasks', () => {
     const { client, calls } = patched()
     await planTasks([task(1, 'ToDo', { scheduledDate: '2026-12-11T00:00:00' })], '2026-12-11', 'drop', client)
     expect(calls).toHaveLength(0)
+  })
+})
+
+describe('in Dutch', () => {
+  it('says what was refused, with the reason the server gave', async () => {
+    const [changes, clients] = await loadIn('nl', () => Promise.all([import('./status-changes.svelte'), import('../api/client')]))
+    const client = clients.createApi(async () => json({ title: 'Task cannot be skipped', detail: 'Reden van de server.' }, 409), 'http://localhost')
+
+    await changes.skipOccurrence(task(1, 'ToDo', { title: 'Huur', recurrence: 'FREQ=WEEKLY' }), client)
+
+    expect(changes.statusNotice.message).toBe('Kon “Huur” niet overslaan. Reden van de server.')
+  })
+
+  it('words a change made elsewhere itself', async () => {
+    const [unwrap, clients] = await loadIn('nl', () => Promise.all([import('../api/unwrap'), import('../api/client')]))
+
+    expect(unwrap.reasonOf(new clients.ChangedElsewhereError(undefined, 412))).toBe('Het is ergens anders gewijzigd.')
   })
 })

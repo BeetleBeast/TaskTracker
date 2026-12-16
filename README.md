@@ -188,7 +188,7 @@ The keys that sign the session cookies are kept in the `app-keys` volume, so a r
 
 With accounts on, you can share a group with other people who have an account on your server. What is shared is the group, its subgroups, the tasks in them with their subtasks, their milestones, notes and links. Everything else stays yours.
 
-**Sharing.** Everyone who shares needs a username (account icon → Username): 3 to 30 letters, digits, dot, dash or underscore. It is what others see; your email is never shown, and you still sign in with it. Then open the group, and under **People** type two or more letters of their username, pick them from the list and add them. That search is open to every owner and co-owner, so people with an account on your server can find each other's usernames; it never shows an email.
+**Sharing.** Everyone who shares needs a username (account icon → Username): 3 to 30 letters, digits, dot, dash or underscore. It is what others see; your email is never shown, and you still sign in with it. Then open the group, and under **People** type two or more letters of their username, pick them from the list and add them. You can also add people while creating a group, in the **People** box of the Add group form. That search is open to everyone who is signed in, so people with an account on your server can find each other's usernames; it never shows an email.
 
 | | Owner | Co-owner | Member |
 |---|---|---|---|
@@ -316,7 +316,7 @@ The phone app can't use that cookie, so it signs in with `POST /api/account/devi
 
 ## The phone app
 
-`TaskTracker.Phone` is an Android app (Capacitor) for the three things done on the phone: checking the week, updating progress and adding a task. It opens on the Week; Progress lists the open tasks with a target; All is the full web app. Adding works without the server: the task waits on the phone, is sent once the server answers, and is created only once however often that is retried (the `Idempotency-Key` header, see "Sending a task once"). The Week and Progress show the copy read last when the server can't be reached; changing progress needs the server. A long press on the app icon offers **Add task**.
+`TaskTracker.Phone` is an Android app (Capacitor) for the three things done on the phone: checking the week, updating progress and adding a task. It opens on the Week; Progress lists the open tasks with a target; All is the full web app. Adding works without the server: the task waits on the phone, is sent once the server answers, and is created only once however often that is retried (the `Idempotency-Key` header, see "Sending a task once"). The Week and Progress show the copy read last when the server can't be reached; changing progress needs the server. A long press on the app icon offers **Add task**. The round **+** on every screen starts on a new task; the switch at its top turns it into Add group or Add milestone, and those two need the server.
 
 With accounts on, the app asks you to sign in once. A task still waiting to be sent belongs to the account that added it: it is not sent or shown while someone else is signed in, and signing out with tasks waiting asks first.
 
@@ -347,6 +347,20 @@ $env:TASKTRACKER_KEYSTORE_PASSWORD = ConvertFrom-SecureString (Read-Host 'Keysto
 **Installing it:** on the phone, with Tailscale on, open `https://tasks.beetlebeast.eu/app-update/apk/TaskTracker.apk` and allow the browser to install apps once. Installing a newer APK over it keeps the app's data.
 
 **Updates:** every `docker compose up -d --build` also builds the phone screens and publishes them at `/app-update/` (`latest.json` and a zip). The app looks there when it starts and when it comes back to the front, downloads newer screens in the background, and uses them from the next start; About in the All tab's app menu shows both versions and can look right away. Only a change to the native side (plugins, Android settings) needs a new APK: raise `versionName` in `TaskTracker.Phone/android/app/build.gradle` and `MIN_NATIVE` in `TaskTracker.Web/scripts/pack-phone-bundle.mjs` together, and an app that is too old says it needs installing instead of loading screens it can't run.
+
+## Language
+
+The app is in English, Dutch (Nederlands) and French (Français), in the browser and on the phone. Pick one in the menu with the theme, or on the sign-in screen. The choice is kept on that device, like the theme; until one is made, the device's own language decides (anything but Dutch or French gives English). Changing it reloads the app, so an unsaved form is lost. What you type yourself (titles, notes, group and milestone names) is never translated, and the keyboard shortcuts are the same in every language.
+
+**API clients** get error texts in the language of the `Accept-Language` header (`en`, `nl` or `fr`), and in English without one. Only the `detail` of a problem and its field messages change: titles, field names, status values and everything the API accepts or stores stay as documented here.
+
+**What stays as it is:**
+
+- The calendar that opens from a date field, a browser confirmation's buttons and its "please fill in this field" bubble follow the browser's or phone's language.
+- The **Add task** shortcut on the phone's app icon follows the phone's language, and gets its Dutch and French texts with the next APK install, not with a screen update.
+- Calendar event names ("Due: …"), the note left on a task moved from a reached milestone, the server's account commands and logs, and this README are in English. So are the messages the web framework writes itself when a request can't be read at all.
+
+The screen texts are in `TaskTracker.Web/src/i18n/`, English being the source; the server's are in `TaskTracker.Api/Localization/`. A missing Dutch or French text fails `npm run check` or the API tests.
 
 ## The task
 

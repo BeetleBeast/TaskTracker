@@ -1,3 +1,4 @@
+import { loadIn } from '../i18n/load-in'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { checkSignUp, signUp, signup } from './sign-up-state.svelte'
 
@@ -73,5 +74,18 @@ describe('signUp', () => {
   it('names any other failure by its status', async () => {
     expect(await signUp(details, server(500).fetchFn)).toBe('Sign-up failed (500).')
     expect(await signUp(details, server(409).fetchFn)).toBe('Sign-up failed (409).')
+  })
+})
+
+describe('asking for an account in another language', () => {
+  it('asks the server to answer in it, and says so itself when there is no answer', async () => {
+    const { signUp: vraag } = await loadIn('nl', () => import('./sign-up-state.svelte'))
+    let asked: string | null = null
+    const unreachable = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      asked = new Headers(init?.headers).get('Accept-Language')
+      throw new TypeError('Failed to fetch')
+    }) as typeof fetch
+    expect(await vraag({ email: 'a@b.c', username: 'abc', password: 'x' }, unreachable)).toBe('De server is niet bereikbaar.')
+    expect(asked).toBe('nl')
   })
 })

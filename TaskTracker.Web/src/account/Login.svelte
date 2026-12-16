@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte'
+  import { t } from '../i18n'
   import { isPhone } from '../phone/config'
+  import LanguageChoice from './LanguageChoice.svelte'
   import { requestFailed, requestWorked } from '../state/health.svelte'
   import { signIn } from './auth'
   import SignUp from './SignUp.svelte'
@@ -29,11 +31,11 @@
     else if (result.status === null || result.status >= 500) void requestFailed()
 
     if (result.ok) onsignedin(email)
-    else if (result.status === null) error = 'Could not reach the server.'
-    else if (result.status === 403) error = 'Waiting for approval.'
-    else if (result.status === 401) error = 'Wrong email or password, or the account is locked for a few minutes.'
-    else if (result.status === 429) error = 'Too many attempts, try again in a minute.'
-    else error = `Sign-in failed (${result.status}).`
+    else if (result.status === null) error = t.account.noServer
+    else if (result.status === 403) error = t.account.waiting
+    else if (result.status === 401) error = t.account.wrong
+    else if (result.status === 429) error = t.account.tooMany
+    else error = t.account.signInFailed(result.status)
   }
 </script>
 
@@ -41,19 +43,20 @@
   <SignUp onback={() => (creating = false)} />
 {:else}
   <form onsubmit={submit}>
-    <h1>Sign in</h1>
+    <h1>{t.account.signIn}</h1>
     <label>
-      Email
+      {t.account.email}
       <input type="email" autocomplete="username" required bind:value={email} />
     </label>
     <label>
-      Password
+      {t.account.password}
       <input type="password" autocomplete="current-password" required bind:value={password} />
     </label>
-    <button type="submit" disabled={busy}>Sign in</button>
+    <button type="submit" disabled={busy}>{t.account.signIn}</button>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     {#if signup.open && !isPhone}
-      <button type="button" class="link" onclick={() => (creating = true)}>Create an account</button>
+      <button type="button" class="link" onclick={() => (creating = true)}>{t.account.createLink}</button>
     {/if}
+    <LanguageChoice />
   </form>
 {/if}

@@ -29,39 +29,39 @@ namespace TaskTracker.Api.Dtos
             if (links is null) yield break;
 
             if (links.Count > MaxLinks)
-                yield return new ValidationResult($"At most {MaxLinks} links are allowed.", [field]);
+                yield return new ValidationResult(Messages.TooManyLinks(MaxLinks), [field]);
 
             for (var i = 0; i < links.Count; i++)
             {
                 var link = links[i];
                 if (link is null)
                 {
-                    yield return new ValidationResult($"Link {i} is null.", [field]);
+                    yield return new ValidationResult(Messages.LinkIsNull(i), [field]);
                     continue;
                 }
 
                 if (UrlProblem(link.Url, required: true) is { } urlProblem)
-                    yield return new ValidationResult($"Link {i}: url {urlProblem}", [field]);
+                    yield return new ValidationResult(Messages.LinkUrl(i, urlProblem), [field]);
 
                 if (UrlProblem(link.ThumbnailUrl, required: false) is { } thumbProblem)
-                    yield return new ValidationResult($"Link {i}: thumbnailUrl {thumbProblem}", [field]);
+                    yield return new ValidationResult(Messages.LinkThumbnail(i, thumbProblem), [field]);
 
                 if (link.Label is { } label && label.Trim().Length > MaxLabelLength)
-                    yield return new ValidationResult($"Link {i}: label must be at most {MaxLabelLength} characters.", [field]);
+                    yield return new ValidationResult(Messages.LinkLabelTooLong(i, MaxLabelLength), [field]);
             }
         }
 
         private static string? UrlProblem(string? value, bool required)
         {
             if (string.IsNullOrWhiteSpace(value))
-                return required ? "is required." : null;
+                return required ? Messages.UrlRequired : null;
 
             var url = value.Trim();
             if (url.Length > MaxUrlLength)
-                return $"must be at most {MaxUrlLength} characters.";
+                return Messages.UrlTooLong(MaxUrlLength);
 
             if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
-                return "must be an absolute http or https URL.";
+                return Messages.UrlNotHttp;
 
             return null;
         }

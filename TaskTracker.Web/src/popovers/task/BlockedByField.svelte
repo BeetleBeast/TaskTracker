@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../../i18n'
   import { getTask, listTasks } from '../../api/tasks'
   import type { Task } from '../../api/types'
   import { SEARCH_DEBOUNCE_MS } from '../../lib/filter'
@@ -32,7 +33,7 @@
   $effect(() => {
     for (const id of ids) {
       if (titles[id] !== undefined) continue
-      titles[id] = `Task ${id}`
+      titles[id] = t.tasks.number(id)
       getTask(id)
         .then((task) => (titles[id] = task.title))
         .catch(() => {})
@@ -58,7 +59,7 @@
     return () => clearTimeout(timer)
   })
 
-  const choices = $derived(results.filter((t) => !ids.includes(t.id) && offer(t)))
+  const choices = $derived(results.filter((found) => !ids.includes(found.id) && offer(found)))
 
   function add(task: Task) {
     titles[task.id] = task.title
@@ -76,19 +77,19 @@
 </script>
 
 <div class="blocked">
-  {#if hidden > 0}<p class="hidden">And {privateTasks(hidden)}.</p>{/if}
+  {#if hidden > 0}<p class="hidden">{t.form.andHidden(privateTasks(hidden))}</p>{/if}
   {#if ids.length > 0}
     <ul>
       {#each ids as id (id)}
         <li>
-          <span>{titles[id] ?? `Task ${id}`}</span>
-          <button type="button" class="remove" aria-label="Not blocked by {titles[id]}" {disabled} onclick={() => (ids = ids.filter((x) => x !== id))}>×</button>
+          <span>{titles[id] ?? t.tasks.number(id)}</span>
+          <button type="button" class="remove" aria-label={t.form.notBlockedBy(titles[id])} {disabled} onclick={() => (ids = ids.filter((x) => x !== id))}>×</button>
         </li>
       {/each}
     </ul>
   {/if}
   {#if !disabled && ids.length < MAX}
-    <input type="search" autocomplete="off" placeholder="Find a task…" aria-label="Add a task this one waits for" bind:value={query} {onkeydown} />
+    <input type="search" autocomplete="off" placeholder={t.form.findTask} aria-label={t.form.addBlocker} bind:value={query} {onkeydown} />
     {#if choices.length > 0}
       <ul class="results">
         {#each choices as task (task.id)}
@@ -96,7 +97,7 @@
         {/each}
       </ul>
     {:else if query.trim() && searched === query.trim()}
-      <p class="none">No other task matches.</p>
+      <p class="none">{t.form.noMatch}</p>
     {/if}
   {/if}
 </div>

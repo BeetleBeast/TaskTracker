@@ -2,7 +2,11 @@ import { emptyGroupDraft, emptyMilestoneDraft, emptyTaskDraft } from '../lib/for
 
 export type PopoverKind = 'task' | 'group' | 'milestone' | 'addToGroup' | 'view' | 'edit' | 'editGroup' | 'editMilestone' | 'waiting' | 'shortcuts' | 'calendar' | 'app' | 'finishGate' | 'password' | 'username' | 'requests'
 
-export const popover = $state<{ open: PopoverKind | null; opener: HTMLElement | null }>({ open: null, opener: null })
+/** What the phone's + can add. */
+export type AddKind = 'task' | 'group' | 'milestone'
+
+/** `switching`: opened by the phone's +, so it has the Task / Group / Milestone switch. */
+export const popover = $state<{ open: PopoverKind | null; opener: HTMLElement | null; switching: boolean }>({ open: null, opener: null, switching: false })
 
 const idle = () => ({ busy: false, problems: [] as string[] })
 
@@ -13,12 +17,17 @@ export const submission = $state({ task: idle(), group: idle(), milestone: idle(
 /** Forms whose latest attempt failed after they were closed, so nobody has seen the message. */
 export const unseenFailures = new Set<PopoverKind>()
 
-export function openPopover(kind: PopoverKind, opener: HTMLElement | null): void {
-  // Messages about the last attempt do not belong to a newly opened form.
+/** Messages about the last attempt do not belong to a newly opened form, unless nobody has seen them. */
+export function freshForm(kind: PopoverKind): void {
   const unseen = unseenFailures.delete(kind)
   if (!unseen && (kind === 'task' || kind === 'group' || kind === 'milestone')) submission[kind].problems = []
+}
+
+export function openPopover(kind: PopoverKind, opener: HTMLElement | null, switching = false): void {
+  freshForm(kind)
   popover.open = kind
   popover.opener = opener
+  popover.switching = switching
 }
 
 /** Closes the popover and returns focus to whatever opened it. */
@@ -26,6 +35,7 @@ export function closePopover(): void {
   const opener = popover.opener
   popover.open = null
   popover.opener = null
+  popover.switching = false
   opener?.focus()
 }
 

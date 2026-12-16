@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
+  import { t } from '../../i18n'
   import type { Task } from '../../api/types'
   import { dayName, type Week } from '../../lib/week'
   import PlanCard from './PlanCard.svelte'
@@ -37,17 +38,17 @@
 
   const first = $derived(week.days[0].day)
   const last = $derived(week.days[6].day)
-  const heading = $derived(offset === 0 ? 'This week' : `${dayName(first, true)} to ${dayName(last, true)}`)
+  const heading = $derived(offset === 0 ? t.views.thisWeek : t.views.range(dayName(first, true), dayName(last, true)))
 
   function label(day: string, index: number): string {
-    return offset === 0 && index === 0 ? 'Today' : dayName(day, false)
+    return offset === 0 && index === 0 ? t.tasks.days.today : dayName(day, false)
   }
 </script>
 
-<section class="week" aria-label="Your week">
+<section class="week" aria-label={t.views.yourWeek}>
   {#if week.overdue.length > 0}
-    <div class="strip" role="group" aria-label="Overdue" data-day="overdue">
-      <h2><span aria-hidden="true">!</span> {week.overdue.length} overdue</h2>
+    <div class="strip" role="group" aria-label={t.tasks.card.overdue} data-day="overdue">
+      <h2><span aria-hidden="true">!</span> {t.views.overdueCount(week.overdue.length)}</h2>
       <ul>
         {#each week.overdue as task (task.id)}
           <PlanCard {task} {now} shownOn={null} {listed} {drag} />
@@ -59,9 +60,9 @@
   {@render between?.()}
 
   <div class="nav">
-    <button type="button" aria-label="Previous week" disabled={offline || offset === 0} onclick={() => onoffset(offset - 1)}>‹</button>
+    <button type="button" aria-label={t.views.previousWeek} disabled={offline || offset === 0} onclick={() => onoffset(offset - 1)}>‹</button>
     <h2>{heading}</h2>
-    <button type="button" aria-label="Next week" disabled={offline} onclick={() => onoffset(offset + 1)}>›</button>
+    <button type="button" aria-label={t.views.nextWeek} disabled={offline} onclick={() => onoffset(offset + 1)}>›</button>
   </div>
 
   <ol class="days">
