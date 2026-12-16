@@ -8,6 +8,7 @@ export const shell = {
   milestone: 'Milestone',
   calendarFeed: 'Calendar feed',
   alertsAndApp: 'Alerts and app',
+  theme: 'Theme',
   themeAndLanguage: 'Theme and language',
   themeNow: (name: string) => `Theme: ${name}`,
   themes: { system: 'Same as the system', light: 'Light', dark: 'Dark' },

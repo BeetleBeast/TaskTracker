@@ -9,6 +9,7 @@ export const shell: typeof source = {
   milestone: 'Mijlpaal',
   calendarFeed: 'Agendafeed',
   alertsAndApp: 'Meldingen en app',
+  theme: 'Thema',
   themeAndLanguage: 'Thema en taal',
   themeNow: (name: string) => `Thema: ${name}`,
   themes: { system: 'Zoals het systeem', light: 'Licht', dark: 'Donker' },
