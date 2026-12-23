@@ -9,6 +9,8 @@ namespace TaskTracker.Api.Service;
 /// </summary>
 public static class SaveGuard
 {
+    private const int MaxDeadlockAttempts = 3;
+
     /// <summary>
     /// Returns null when the save worked; otherwise nothing was saved.
     /// <list type="bullet">
@@ -28,26 +30,35 @@ public static class SaveGuard
         Func<Task<ServiceProblem?>>? recheck = null,
         Func<Task<ServiceProblem?>>? onConcurrency = null)
     {
-        try
+        for (var attempt = 1; ; attempt++)
         {
-            await save();
-            return null;
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            if (onConcurrency is not null && await onConcurrency() is { } answer)
-                return answer;
+            try
+            {
+                await save();
+                return null;
+            }
+            catch (Exception ex) when (DbErrors.IsDeadlock(ex) && attempt < MaxDeadlockAttempts)
+            {
+                // Lost a deadlock: SQL Server rolled the save back and the other request is still finishing its own,
+                // so a recheck now could see neither of its changes. Saving again runs after its locks are gone and
+                // fails on its change like any other race (below), or works.
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                if (onConcurrency is not null && await onConcurrency() is { } answer)
+                    return answer;
 
-            return string.IsNullOrWhiteSpace(ifMatch) ? ServiceProblem.ChangedMeanwhile(what) : ServiceProblem.PreconditionFailed(what);
-        }
-        catch (Exception ex) when (DbErrors.IsConstraintConflict(ex))
-        {
-            if (recheck is not null && await recheck() is { } answer)
-                return answer;
+                return string.IsNullOrWhiteSpace(ifMatch) ? ServiceProblem.ChangedMeanwhile(what) : ServiceProblem.PreconditionFailed(what);
+            }
+            catch (Exception ex) when (DbErrors.IsConstraintConflict(ex))
+            {
+                if (recheck is not null && await recheck() is { } answer)
+                    return answer;
 
-            return ServiceProblem.Conflict(
-                "Conflicting change",
-                Messages.ConflictingChange);
+                return ServiceProblem.Conflict(
+                    "Conflicting change",
+                    Messages.ConflictingChange);
+            }
         }
     }
 }
