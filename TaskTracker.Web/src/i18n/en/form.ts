@@ -108,7 +108,7 @@ export const form = {
   removeReminder: 'Remove this reminder',
   addReminder: '+ Add reminder',
   alertsOn: 'Alerts show while the app is open.',
-  alertsOff: 'For alerts, switch them on with the bell in the top bar.',
+  alertsOff: 'For alerts, switch them on under Alerts and app in the menu at the top right.',
   quick: { days: 'Daily', weeks: 'Weekly', months: 'Monthly', years: 'Yearly' },
   quickPicks: 'Quick picks',
   never: 'never',

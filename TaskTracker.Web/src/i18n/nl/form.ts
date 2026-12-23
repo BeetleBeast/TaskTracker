@@ -108,7 +108,7 @@ export const form: typeof source = {
   removeReminder: 'Deze herinnering weghalen',
   addReminder: '+ Herinnering toevoegen',
   alertsOn: 'Meldingen verschijnen terwijl de app open is.',
-  alertsOff: 'Zet meldingen aan met de bel in de bovenbalk.',
+  alertsOff: 'Zet meldingen aan via Meldingen en app in het menu rechtsboven.',
   quick: { days: 'Dagelijks', weeks: 'Wekelijks', months: 'Maandelijks', years: 'Jaarlijks' },
   quickPicks: 'Snelle keuzes',
   never: 'nooit',

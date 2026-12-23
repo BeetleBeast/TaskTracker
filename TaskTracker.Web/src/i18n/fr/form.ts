@@ -108,7 +108,7 @@ export const form: typeof source = {
   removeReminder: 'Retirer ce rappel',
   addReminder: '+ Ajouter un rappel',
   alertsOn: 'Les alertes s’affichent tant que l’application est ouverte.',
-  alertsOff: 'Pour recevoir des alertes, activez-les avec la cloche de la barre du haut.',
+  alertsOff: 'Pour recevoir des alertes, activez-les sous Alertes et application dans le menu en haut à droite.',
   quick: { days: 'Chaque jour', weeks: 'Chaque semaine', months: 'Chaque mois', years: 'Chaque année' },
   quickPicks: 'Choix rapides',
   never: 'jamais',

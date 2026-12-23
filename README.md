@@ -178,7 +178,7 @@ Anyone you invite also needs to reach the server: share the `tasks` device with 
 ADMIN_EMAIL=you@example.com
 ```
 
-The sign-in screen then has **Create an account** (email, username, password). The account can do nothing until you approve it: your account button shows how many are waiting, and **Waiting for approval** in its menu lists them with **Approve** and **Decline**. Declining deletes the request. Nothing is sent by email, so tell them yourself. At most 10 requests wait at once. `enable-user <email>` also approves a waiting account, and `delete-user <email> --yes` also declines it.
+The sign-in screen then has **Create an account** (email, username, password). The account can do nothing until you approve it: the menu button at the top right shows how many are waiting, and **Waiting for approval** in its menu lists them with **Approve** and **Decline**. Declining deletes the request. Nothing is sent by email, so tell them yourself. At most 10 requests wait at once. `enable-user <email>` also approves a waiting account, and `delete-user <email> --yes` also declines it.
 
 Only you can approve, and only signed in (browser or phone), not with an API key. With `ADMIN_EMAIL` empty, or naming no active account, there is no sign-up. People still need the `tasks` device shared with them in Tailscale to reach the screen. Someone on that screen can find out whether an email already has an account.
 
@@ -310,7 +310,7 @@ dotnet run --project TaskTracker.Api -- create-user you@example.com --username a
 
 The other account commands (`reset-password`, `disable-user`, `enable-user`, `delete-user`) are listed under "Accounts in Docker". Each account has a list of its own, and tasks, groups and milestones without an owner are seen by nobody while accounts are on; the log says at start how many there are. Five wrong passwords lock an account for 5 minutes.
 
-Sign-in is `POST /api/account/login?useCookies=true` with `{ "email", "password" }`, and `POST /api/account/logout` signs out. `POST /api/account/manage/info` with `{ "oldPassword", "newPassword" }` changes the password, as "Change password" in the account menu does. The session cookie is `tt_session` (`HttpOnly`, `Secure`, `SameSite=Strict`, 30 days, sliding), so use HTTPS: `dotnet run --project TaskTracker.Api --launch-profile https` serves `https://localhost:7025/`. A failed call is `401` `application/problem+json`, never a redirect. Only `login`, `logout`, `manage/info` and `device` exist under `/api/account`.
+Sign-in is `POST /api/account/login?useCookies=true` with `{ "email", "password" }`, and `POST /api/account/logout` signs out. `POST /api/account/manage/info` with `{ "oldPassword", "newPassword" }` changes the password, as "Change password" in the menu at the top right does. The session cookie is `tt_session` (`HttpOnly`, `Secure`, `SameSite=Strict`, 30 days, sliding), so use HTTPS: `dotnet run --project TaskTracker.Api --launch-profile https` serves `https://localhost:7025/`. A failed call is `401` `application/problem+json`, never a redirect. Only `login`, `logout`, `manage/info` and `device` exist under `/api/account`.
 
 The phone app can't use that cookie, so it signs in with `POST /api/account/device` `{ "email", "password" }`, gets a token and sends it as `Authorization: Bearer <token>`; `DELETE /api/account/device` ends that one sign-in. Only the token's hash is stored. It stops working when unused for 90 days, or when the account's password changes or the account is disabled.
 
@@ -350,7 +350,7 @@ $env:TASKTRACKER_KEYSTORE_PASSWORD = ConvertFrom-SecureString (Read-Host 'Keysto
 
 ## Language
 
-The app is in English, Dutch (Nederlands) and French (Français), in the browser and on the phone. Pick one in the menu with the theme, or on the sign-in screen. The choice is kept on that device, like the theme; until one is made, the device's own language decides (anything but Dutch or French gives English). Changing it reloads the app, so an unsaved form is lost. What you type yourself (titles, notes, group and milestone names) is never translated, and the keyboard shortcuts are the same in every language.
+The app is in English, Dutch (Nederlands) and French (Français), in the browser and on the phone. Pick one in the menu at the top right, or on the sign-in screen. The choice is kept on that device, like the theme; until one is made, the device's own language decides (anything but Dutch or French gives English). Changing it reloads the app, so an unsaved form is lost. What you type yourself (titles, notes, group and milestone names) is never translated, and the keyboard shortcuts are the same in every language.
 
 **API clients** get error texts in the language of the `Accept-Language` header (`en`, `nl` or `fr`), and in English without one. Only the `detail` of a problem and its field messages change: titles, field names, status values and everything the API accepts or stores stay as documented here.
 
