@@ -51,7 +51,7 @@
     // ? lists the shortcuts. It takes Shift on most keyboards, so it is checked on its own.
     if (event.key === '?' && !event.ctrlKey && !event.metaKey && !event.altKey && !typing && popover.open === null && !event.defaultPrevented) {
       event.preventDefault()
-      openPopover('shortcuts', document.querySelector<HTMLElement>('[data-popover="shortcuts"]'))
+      openPopover('shortcuts', document.querySelector<HTMLElement>('.main-menu'))
       return
     }
     const plain = !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && !event.repeat

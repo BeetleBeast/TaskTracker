@@ -10,18 +10,21 @@ import { reloadForNextUser } from './view.svelte'
 
 // Sign out is offered once we know accounts are on: the API answered 401 in this session,
 // or a returning user's cookie is still good (manage/info answers 200).
-export const session = $state({ accountsOn: false, needsLogin: false })
+export const session = $state({
+  accountsOn: false,
+  needsLogin: false,
+  /** Who is, or was last, signed in on this page; '' while that is not known. */
+  email: '',
+})
 
 /** The server's rule for passwords (AccountsExtensions). */
 export const MIN_PASSWORD = 12
 
-/** Who is, or was last, signed in on this page; '' while that is not known. */
-let user = ''
 const normalised = (email: string) => email.trim().toLowerCase()
 
 /** The phone knows who was signed in even when the server can no longer say. */
 export function rememberUser(email: string | null): void {
-  if (email) user = normalised(email)
+  if (email) session.email = normalised(email)
 }
 
 /** What the phone app holds for the person signed in; the app sets these. The web app holds nothing. */
@@ -58,7 +61,7 @@ export async function checkSignedIn(fetchFn: typeof fetch = fetch): Promise<void
     if (!response.ok) return
     session.accountsOn = true
     const { email } = (await response.json()) as { email?: unknown }
-    if (typeof email === 'string') user = normalised(email)
+    if (typeof email === 'string') session.email = normalised(email)
   } catch {
     // Not knowing only hides the button; the tasks still show.
   }
@@ -122,9 +125,9 @@ export async function changePassword(current: string, next: string, fetchFn: typ
  * on with; they are the last user's, so another one gets a freshly loaded page.
  */
 export function signedIn(email: string, reload: () => void = reloadForNextUser): void {
-  const before = user
-  user = normalised(email)
-  if (before && before !== user) reload()
+  const before = session.email
+  session.email = normalised(email)
+  if (before && before !== session.email) reload()
   else {
     session.needsLogin = false
     live.restart()

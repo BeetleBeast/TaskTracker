@@ -14,6 +14,7 @@
     heading,
     disabled = false,
     filled = false,
+    tall = false,
   }: {
     label: Snippet
     /** Gets a function that closes the panel and gives the focus back. */
@@ -27,6 +28,8 @@
     disabled?: boolean
     /** Shown as set (a chip with a value). */
     filled?: boolean
+    /** A long menu: as high as the screen allows before it scrolls. */
+    tall?: boolean
   } = $props()
 
   let open = $state(false)
@@ -107,7 +110,7 @@
     onclick={toggle}>{@render label()}</button
   >
   {#if open}
-    <div class="panel" id={panelId} bind:this={panel} style:top="{place.top}px" style:left="{place.left}px">
+    <div class="panel" class:tall id={panelId} bind:this={panel} style:top="{place.top}px" style:left="{place.left}px">
       {#if heading}<p class="heading">{heading}</p>{/if}
       {@render children(close)}
     </div>
@@ -137,6 +140,13 @@
     border-radius: 0.6rem;
     box-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 0.3);
     font-size: 0.875rem;
+  }
+
+  .panel.tall {
+    /* Set, not taken from what is in it, so a scrollbar takes its room from the rows. */
+    grid-template-columns: minmax(0, 1fr);
+    width: 19.25rem;
+    max-height: calc(100dvh - 1rem);
   }
 
   .heading {
